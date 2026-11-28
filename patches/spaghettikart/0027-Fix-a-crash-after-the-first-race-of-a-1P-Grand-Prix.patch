@@ -1,0 +1,95 @@
+From 6bb4decf0e0decdc07ed5cee299f1f4eb445f630 Mon Sep 17 00:00:00 2001
+From: T3chnobone <98963290+T3chnobone@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 16:23:01 +0000
+Subject: [PATCH] Fix a crash after the first race of a 1P Grand Prix
+
+At the end of a 1P Grand Prix race the stock game sets
+gPlayerCountSelection1 to 2 while it shrinks the view for the results.
+The LAN big-race loops took that as a second human driver, so when CPU
+player 2 crossed the line during the results it looked up player 2's
+Lakitu, which a 1P race never spawns, and crashed on a null pointer.
+
+A 1P race outside a LAN big race now always counts one human, and the
+Lakitu calls skip a driver that has no Lakitu instead of crashing.
+---
+ src/port/Game.cpp          | 23 +++++++++++++++++++----
+ src/port/netplay/netrace.c |  6 ++++++
+ 2 files changed, 25 insertions(+), 4 deletions(-)
+
+diff --git a/src/port/Game.cpp b/src/port/Game.cpp
+index 891bff63d..51329449d 100644
+--- a/src/port/Game.cpp
++++ b/src/port/Game.cpp
+@@ -702,33 +702,48 @@ void CM_SpawnStarterLakitu() {
+     }
+ }
+ 
++// Only human drivers have a Lakitu. Look it up without adding an empty entry,
++// so a CPU crossing the line can't reach a missing one.
++static OLakitu* FindLakitu(s32 playerId) {
++    auto it = GetWorld()->Lakitus.find(playerId);
++    return (it != GetWorld()->Lakitus.end()) ? it->second : nullptr;
++}
++
+ // Checkered flag lakitu
+ void CM_ActivateFinishLakitu(s32 playerId) {
+     if ((gDemoMode) || (gGamestate == CREDITS_SEQUENCE)) {
+         return;
+     }
+-    GetWorld()->Lakitus[playerId]->Activate(OLakitu::LakituType::FINISH);
++    if (OLakitu* lakitu = FindLakitu(playerId)) {
++        lakitu->Activate(OLakitu::LakituType::FINISH);
++    }
+ }
+ 
+ void CM_ActivateSecondLapLakitu(s32 playerId) {
+     if ((gDemoMode) || (gGamestate == CREDITS_SEQUENCE)) {
+         return;
+     }
+-    GetWorld()->Lakitus[playerId]->Activate(OLakitu::LakituType::SECOND_LAP);
++    if (OLakitu* lakitu = FindLakitu(playerId)) {
++        lakitu->Activate(OLakitu::LakituType::SECOND_LAP);
++    }
+ }
+ 
+ void CM_ActivateFinalLapLakitu(s32 playerId) {
+     if ((gDemoMode) || (gGamestate == CREDITS_SEQUENCE)) {
+         return;
+     }
+-    GetWorld()->Lakitus[playerId]->Activate(OLakitu::LakituType::FINAL_LAP);
++    if (OLakitu* lakitu = FindLakitu(playerId)) {
++        lakitu->Activate(OLakitu::LakituType::FINAL_LAP);
++    }
+ }
+ 
+ void CM_ActivateReverseLakitu(s32 playerId) {
+     if ((gDemoMode) || (gGamestate == CREDITS_SEQUENCE)) {
+         return;
+     }
+-    GetWorld()->Lakitus[playerId]->Activate(OLakitu::LakituType::REVERSE);
++    if (OLakitu* lakitu = FindLakitu(playerId)) {
++        lakitu->Activate(OLakitu::LakituType::REVERSE);
++    }
+ }
+ 
+ size_t GetCupCursorPosition() {
+diff --git a/src/port/netplay/netrace.c b/src/port/netplay/netrace.c
+index abb9c550a..dab4c1da7 100644
+--- a/src/port/netplay/netrace.c
++++ b/src/port/netplay/netrace.c
+@@ -43,6 +43,12 @@ s32 netrace_human_loop_count(void) {
+     if (netrace_active()) {
+         return gNetHumanCount;
+     }
++    // A 1P race has one human. At the end of a 1P Grand Prix the stock game
++    // sets gPlayerCountSelection1 to 2 while it shrinks the view for the
++    // results, but player 2 is still a CPU with no Lakitu or HUD of its own.
++    if (gScreenModeSelection == SCREEN_MODE_1P) {
++        return 1;
++    }
+     return gPlayerCountSelection1;
+ }
+ 
+-- 
+2.43.0
+
