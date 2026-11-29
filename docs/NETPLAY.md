@@ -63,6 +63,13 @@ network (a few KB/s per player).
 - Desync detection: every 30 frames each PC hashes the RNG seed, menu state and
   every kart's position, velocity, type and item. The host compares them and
   everyone is warned if they differ.
+- Host state with every frame (protocol 3): during a race the host also sends
+  its karts, race progress, places, battle balloons and RNG seed with each
+  frame's inputs, and every other PC adopts them just before running that
+  frame. Some kart state is changed while drawing, and each PC draws different
+  views, so without this the PCs slowly drifted apart (other players' karts
+  hitting walls on a guest's screen, places that disagreed with the host).
+  About 2-7 KB per frame for each joined PC, fine on a wired or decent Wi-Fi LAN.
 
 ### Big race internals
 
