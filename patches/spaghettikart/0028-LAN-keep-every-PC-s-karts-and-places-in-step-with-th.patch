@@ -1,0 +1,459 @@
+From e0723aea29dd88a59a45aa84c0fda4318689c604 Mon Sep 17 00:00:00 2001
+From: T3chnobone <98963290+T3chnobone@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 13:29:26 +0000
+Subject: [PATCH] LAN: keep every PC's karts and places in step with the host
+
+Lockstep only keeps PCs together while every simulation is exactly the same,
+but some kart state is also changed while drawing, and each PC draws different
+views. Guests drifted: other players' karts drove into walls on their screens
+and the places disagreed with the host.
+
+The host now sends its karts, race progress and standings, battle balloons and
+the RNG seed with every frame's inputs (protocol 3), and every other PC adopts
+them just before running that frame. Each PC keeps its own per-view drawing
+state. Also read every player's input in netplay even when this PC started
+without a controller 1.
+---
+ src/main.c                       |   4 +-
+ src/port/netplay/Netplay.cpp     |   7 +
+ src/port/netplay/NetplayCore.cpp |  18 ++-
+ src/port/netplay/NetplayCore.h   |   8 +-
+ src/port/netplay/netsync.c       | 246 +++++++++++++++++++++++++++++++
+ src/port/netplay/netsync.h       |  35 +++++
+ 6 files changed, 312 insertions(+), 6 deletions(-)
+ create mode 100644 src/port/netplay/netsync.c
+ create mode 100644 src/port/netplay/netsync.h
+
+diff --git a/src/main.c b/src/main.c
+index 827aeb002..ed3fdbc3b 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -352,7 +352,9 @@ void update_controller(s32 index) {
+     struct Controller* controller = &gControllers[index];
+     u16 stick;
+ 
+-    if (sIsController1Unplugged) {
++    // LAN netplay: every PC must see every player's input, whatever this PC
++    // had plugged in when it started.
++    if (sIsController1Unplugged && !Netplay_IsInGame()) {
+         return;
+     }
+ 
+diff --git a/src/port/netplay/Netplay.cpp b/src/port/netplay/Netplay.cpp
+index 383c3d957..75d72f8fd 100644
+--- a/src/port/netplay/Netplay.cpp
++++ b/src/port/netplay/Netplay.cpp
+@@ -17,6 +17,7 @@ extern "C" {
+ #include <defines.h>
+ #include "port/netplay/netrace.h"
+ #include "port/couch/couch.h"
++#include "port/netplay/netsync.h"
+ }
+ 
+ namespace {
+@@ -401,6 +402,12 @@ void EnsureHooks() {
+     hooks.captureStartState = CaptureStartState;
+     hooks.applyStartState = ApplyStartState;
+     hooks.stateHash = StateHash;
++    hooks.captureFrameState = [] {
++        std::vector<uint8_t> state(netsync_max_size());
++        state.resize(netsync_capture(state.data(), state.size()));
++        return state;
++    };
++    hooks.applyFrameState = [](const std::vector<uint8_t>& state) { netsync_apply(state.data(), state.size()); };
+     hooks.onSessionEnd = RestoreOverrides;
+     Get().SetHooks(std::move(hooks));
+ }
+diff --git a/src/port/netplay/NetplayCore.cpp b/src/port/netplay/NetplayCore.cpp
+index 4cc3d7484..76a5b7af4 100644
+--- a/src/port/netplay/NetplayCore.cpp
++++ b/src/port/netplay/NetplayCore.cpp
+@@ -49,7 +49,7 @@ namespace Netplay {
+ namespace {
+ 
+ constexpr uint32_t kMagic = 0x4D4B3634; // "MK64"
+-constexpr uint16_t kProtocolVersion = 2; // 2: several players per PC
++constexpr uint16_t kProtocolVersion = 3; // 2: several players per PC; 3: host state with each frame
+ constexpr uint32_t kMaxMessage = 1u << 20;
+ 
+ enum MsgType : uint8_t {
+@@ -59,7 +59,7 @@ enum MsgType : uint8_t {
+     MSG_LOBBY,      // H->C  input delay, player table
+     MSG_START,      // H->C  your slot, player count, input delay, start state
+     MSG_INPUT,      // C->H  frame, pad
+-    MSG_FRAME,      // H->C  frame, pads
++    MSG_FRAME,      // H->C  frame, pads, host state
+     MSG_HASH,       // C->H  frame, hash
+     MSG_DESYNC,     // H->C  frame
+     MSG_BYE,        // any   reason
+@@ -800,8 +800,9 @@ void Session::HandleMessage(Conn& c, int slotIndex, uint8_t type, const uint8_t*
+             for (int i = 0; i < n && i < kMaxPlayers; i++) {
+                 pads[i] = r.PadV();
+             }
++            std::vector<uint8_t> state = r.Blob();
+             if (r.ok && mPhase == Phase::InGame) {
+-                StoreFrame(frame, pads);
++                StoreFrame(frame, pads, std::move(state));
+             }
+             break;
+         }
+@@ -1011,12 +1012,13 @@ void Session::StoreInput(uint32_t frame, int player, const Pad& pad) {
+     s.haveMask |= (uint8_t) (1u << player);
+ }
+ 
+-void Session::StoreFrame(uint32_t frame, const FramePads& pads) {
++void Session::StoreFrame(uint32_t frame, const FramePads& pads, std::vector<uint8_t> state) {
+     if (frame < mFrame || frame > mFrame + kRing / 2) {
+         return;
+     }
+     InputSlot& s = SlotFor(frame);
+     s.pads = pads;
++    s.state = std::move(state);
+     s.haveMask = ExpectedMask();
+ }
+ 
+@@ -1114,7 +1116,15 @@ bool Session::ExchangeInputs(const Pad* local, FramePads& out) {
+         for (int i = 0; i < mPlayerCount; i++) {
+             w.PadV(s.pads[i]);
+         }
++        // The host's state at the start of this frame: every PC runs the frame
++        // from the same place, so nothing that drifted can build up.
++        w.Blob(mHooks.captureFrameState ? mHooks.captureFrameState() : std::vector<uint8_t>{});
+         Broadcast(MSG_FRAME, w.buf);
++    } else if (!s.state.empty()) {
++        if (mHooks.applyFrameState) {
++            mHooks.applyFrameState(s.state);
++        }
++        s.state.clear();
+     }
+     out = s.pads;
+     for (int i = mPlayerCount; i < kMaxPlayers; i++) {
+diff --git a/src/port/netplay/NetplayCore.h b/src/port/netplay/NetplayCore.h
+index 5eb4bf1b3..da45345bc 100644
+--- a/src/port/netplay/NetplayCore.h
++++ b/src/port/netplay/NetplayCore.h
+@@ -62,6 +62,11 @@ struct Hooks {
+     std::function<bool(const std::vector<uint8_t>& state, std::string& err)> applyStartState;
+     // Hash of the simulation state, checked periodically to detect desyncs.
+     std::function<uint32_t()> stateHash;
++    // Host: state the other PCs adopt before running the frame about to run
++    // (sent with that frame's inputs; empty = nothing this frame).
++    std::function<std::vector<uint8_t>()> captureFrameState;
++    // Client: adopt the host's state for the frame about to run.
++    std::function<void(const std::vector<uint8_t>& state)> applyFrameState;
+     // Called when a session ends (for whatever reason) so the game can restore
+     // anything it overrode.
+     std::function<void()> onSessionEnd;
+@@ -182,6 +187,7 @@ class Session {
+         uint32_t frame = UINT32_MAX;
+         uint8_t haveMask = 0;
+         FramePads pads{};
++        std::vector<uint8_t> state; // client: the host's state for this frame
+     };
+     static constexpr uint32_t kRing = 256;
+ 
+@@ -198,7 +204,7 @@ class Session {
+     void PumpDiscovery();
+     InputSlot& SlotFor(uint32_t frame);
+     void StoreInput(uint32_t frame, int player, const Pad& pad);
+-    void StoreFrame(uint32_t frame, const FramePads& pads);
++    void StoreFrame(uint32_t frame, const FramePads& pads, std::vector<uint8_t> state);
+     void RecordHash(uint32_t frame, int player, uint32_t hash);
+     uint8_t ExpectedMask() const;
+     uint8_t PcMask() const;
+diff --git a/src/port/netplay/netsync.c b/src/port/netplay/netsync.c
+new file mode 100644
+index 000000000..28d765cc7
+--- /dev/null
++++ b/src/port/netplay/netsync.c
+@@ -0,0 +1,246 @@
++#include "netsync.h"
++
++#include <string.h>
++#include <macros.h>
++#include <common_structs.h>
++#include <defines.h>
++#include "main.h"
++#include "code_800029B0.h"
++#include "port/couch/couch.h"
++
++// Race progress, by player (code_80005FD0.c and friends).
++extern u16 gNearestPathPointByPlayerId[12];
++extern u16 gPathIndexByPlayerId[12];
++extern s32 gLapCountByPlayerId[10];
++extern s32 gNumPathPointsTraversed[10];
++extern f32 gCourseCompletionPercentByPlayerId[10];
++extern f32 gLapCompletionPercentByPlayerId[10];
++extern f32 gTimePlayerLastTouchedFinishLine[NUM_PLAYERS];
++extern f32 gPreviousPlayerZ[10];
++extern s32 gGPCurrentRaceRankByPlayerId[10];
++extern s32 gPreviousGPCurrentRaceRankByPlayerId[10];
++extern s16 gGPCurrentRacePlayerIdByRank[12];
++extern s32 gGPCurrentRaceRankByPlayerIdDup[10];
++extern s16 D_80164378[12];
++extern s16 gPlayerPositionLUT[8];
++extern u16 gWrongDirectionCounter[12];
++extern u16 gIsPlayerWrongDirection[12];
++extern s32 gPreviousLapProgressScore[10];
++extern f32 gCourseCompletionPercentByRank[NUM_PLAYERS];
++extern u16 gPlayersTrackSectionId[12];
++extern u16 D_80163240[12];
++extern f32 gTrackPositionFactor[10];
++extern u16 gRandomSeed16;
++// Battle balloons.
++extern Vec3f gPlayerBalloonPosX[8];
++extern Vec3f gPlayerBalloonPosY[8];
++extern Vec3f gPlayerBalloonPosZ[8];
++extern u16 gPlayerBalloonStatus[8][3];
++extern s16 gPlayerBalloonCount[8];
++extern Vec3s gPlayerBalloonDepartingTimer[8];
++
++#define NETSYNC_MAGIC 0x434E534Bu // "KSNC"
++#define NETSYNC_VERSION 1
++
++typedef struct {
++    void* ptr;
++    size_t size;
++} Region;
++
++#define R(x) { (void*) &(x), sizeof(x) }
++
++static const Region sRegions[] = {
++    R(gNearestPathPointByPlayerId),
++    R(gPathIndexByPlayerId),
++    R(gLapCountByPlayerId),
++    R(gNumPathPointsTraversed),
++    R(gCourseCompletionPercentByPlayerId),
++    R(gLapCompletionPercentByPlayerId),
++    R(gTimePlayerLastTouchedFinishLine),
++    R(gPreviousPlayerZ),
++    R(gGPCurrentRaceRankByPlayerId),
++    R(gPreviousGPCurrentRaceRankByPlayerId),
++    R(gGPCurrentRacePlayerIdByRank),
++    R(gGPCurrentRaceRankByPlayerIdDup),
++    R(D_80164378),
++    R(gPlayerPositionLUT),
++    R(gWrongDirectionCounter),
++    R(gIsPlayerWrongDirection),
++    R(gPreviousLapProgressScore),
++    R(gCourseCompletionPercentByRank),
++    R(gPlayersTrackSectionId),
++    R(D_80163240),
++    R(gTrackPositionFactor),
++    R(gRandomSeed16),
++    R(gPlayerBalloonPosX),
++    R(gPlayerBalloonPosY),
++    R(gPlayerBalloonPosZ),
++    R(gPlayerBalloonStatus),
++    R(gPlayerBalloonCount),
++    R(gPlayerBalloonDepartingTimer),
++};
++
++// The kart itself: everything up to the particle pools (drawing only), and
++// the fields after them.
++#define KART_HEAD_SIZE offsetof(Player, particlePool0)
++#define KART_TAIL_START offsetof(Player, unk_D98)
++#define KART_TAIL_SIZE (sizeof(Player) - KART_TAIL_START)
++
++typedef struct {
++    u32 magic;
++    u16 version;
++    u16 gamestate;
++    s16 courseId;
++    s16 mode;
++    u32 playerSize;
++    u32 kartMask; // the karts that follow (the ones in the race)
++} Header;
++
++static size_t regions_size(void) {
++    size_t n = 0;
++    size_t i;
++    for (i = 0; i < ARRAY_COUNT(sRegions); i++) {
++        n += sRegions[i].size;
++    }
++    return n;
++}
++
++size_t netsync_max_size(void) {
++    return sizeof(Header) + NUM_PLAYERS * (KART_HEAD_SIZE + KART_TAIL_SIZE) + regions_size();
++}
++
++static size_t karts_in(u32 mask) {
++    size_t n = 0;
++    s32 i;
++    for (i = 0; i < NUM_PLAYERS; i++) {
++        n += (mask >> i) & 1;
++    }
++    return n;
++}
++
++static bool sync_wanted(void) {
++    // Only races: the menus are kept in step by the inputs alone.
++    return gGamestate == RACING;
++}
++
++static void fill_header(Header* h) {
++    memset(h, 0, sizeof(*h));
++    h->magic = NETSYNC_MAGIC;
++    h->version = NETSYNC_VERSION;
++    h->gamestate = (u16) gGamestate;
++    h->courseId = gCurrentCourseId;
++    h->mode = (s16) gModeSelection;
++    h->playerSize = (u32) sizeof(Player);
++}
++
++static u32 kart_mask(void) {
++    u32 mask = 0;
++    s32 i;
++    for (i = 0; i < NUM_PLAYERS; i++) {
++        if (gPlayers[i].type & PLAYER_EXISTS) {
++            mask |= 1u << i;
++        }
++    }
++    return mask;
++}
++
++size_t netsync_capture(u8* out, size_t capacity) {
++    Header h;
++    u8* p = out;
++    size_t i;
++
++    if (!sync_wanted() || capacity < netsync_max_size()) {
++        return 0;
++    }
++    fill_header(&h);
++    h.kartMask = kart_mask();
++    memcpy(p, &h, sizeof(h));
++    p += sizeof(h);
++    for (i = 0; i < NUM_PLAYERS; i++) {
++        if (!(h.kartMask & (1u << i))) {
++            continue;
++        }
++        const u8* kart = (const u8*) &gPlayers[i];
++        memcpy(p, kart, KART_HEAD_SIZE);
++        p += KART_HEAD_SIZE;
++        memcpy(p, kart + KART_TAIL_START, KART_TAIL_SIZE);
++        p += KART_TAIL_SIZE;
++    }
++    for (i = 0; i < ARRAY_COUNT(sRegions); i++) {
++        memcpy(p, sRegions[i].ptr, sRegions[i].size);
++        p += sRegions[i].size;
++    }
++    return (size_t) (p - out);
++}
++
++// Per-view drawing state of a kart: each PC works these out for the views it
++// draws, so they stay this PC's own.
++typedef struct {
++    u32 unk_002;
++    s16 unk_048[8];
++    s16 unk_050[8];
++    s16 unk_0CC[8];
++    s16 unk_0D4[8];
++    u16 animFrameSelector[8];
++    u16 animGroupSelector[8];
++} ViewState;
++
++static void save_view_state(const Player* player, ViewState* v) {
++    v->unk_002 = player->unk_002;
++    memcpy(v->unk_048, player->unk_048, sizeof(v->unk_048));
++    memcpy(v->unk_050, player->unk_050, sizeof(v->unk_050));
++    memcpy(v->unk_0CC, player->unk_0CC, sizeof(v->unk_0CC));
++    memcpy(v->unk_0D4, player->unk_0D4, sizeof(v->unk_0D4));
++    memcpy(v->animFrameSelector, player->animFrameSelector, sizeof(v->animFrameSelector));
++    memcpy(v->animGroupSelector, player->animGroupSelector, sizeof(v->animGroupSelector));
++}
++
++static void restore_view_state(Player* player, const ViewState* v) {
++    player->unk_002 = v->unk_002;
++    memcpy(player->unk_048, v->unk_048, sizeof(v->unk_048));
++    memcpy(player->unk_050, v->unk_050, sizeof(v->unk_050));
++    memcpy(player->unk_0CC, v->unk_0CC, sizeof(v->unk_0CC));
++    memcpy(player->unk_0D4, v->unk_0D4, sizeof(v->unk_0D4));
++    memcpy(player->animFrameSelector, v->animFrameSelector, sizeof(v->animFrameSelector));
++    memcpy(player->animGroupSelector, v->animGroupSelector, sizeof(v->animGroupSelector));
++}
++
++void netsync_apply(const u8* data, size_t length) {
++    Header h;
++    Header mine;
++    const u8* p = data;
++    size_t i;
++
++    if (data == NULL || length < sizeof(h) || !sync_wanted()) {
++        return;
++    }
++    memcpy(&h, p, sizeof(h));
++    p += sizeof(h);
++    fill_header(&mine);
++    mine.kartMask = h.kartMask;
++    if (memcmp(&h, &mine, sizeof(h)) != 0) {
++        return; // not the same race (or a different build)
++    }
++    if (length != sizeof(h) + karts_in(h.kartMask) * (KART_HEAD_SIZE + KART_TAIL_SIZE) + regions_size()) {
++        return;
++    }
++    for (i = 0; i < NUM_PLAYERS; i++) {
++        Player* player = &gPlayers[i];
++        if (!(h.kartMask & (1u << i))) {
++            continue;
++        }
++        u8* kart = (u8*) player;
++        ViewState view;
++
++        save_view_state(player, &view);
++        memcpy(kart, p, KART_HEAD_SIZE);
++        p += KART_HEAD_SIZE;
++        memcpy(kart + KART_TAIL_START, p, KART_TAIL_SIZE);
++        p += KART_TAIL_SIZE;
++        restore_view_state(player, &view);
++    }
++    for (i = 0; i < ARRAY_COUNT(sRegions); i++) {
++        memcpy(sRegions[i].ptr, p, sRegions[i].size);
++        p += sRegions[i].size;
++    }
++}
+diff --git a/src/port/netplay/netsync.h b/src/port/netplay/netsync.h
+new file mode 100644
+index 000000000..9d2746726
+--- /dev/null
++++ b/src/port/netplay/netsync.h
+@@ -0,0 +1,35 @@
++#ifndef SPAGHETTI_NETSYNC_H
++#define SPAGHETTI_NETSYNC_H
++
++// LAN races: the host's kart and standings state, sent with every frame's
++// inputs so the other PCs can't drift away from it.
++//
++// Lockstep keeps every PC in step only while the simulations stay exactly the
++// same. Some of the game's per-kart state is also changed by drawing (which
++// karts each PC has on screen differs), so small differences creep in and
++// grow: other players' karts then drive into walls on a guest's screen and
++// the places disagree. The host therefore attaches its state at the start of
++// each frame to that frame's input bundle, and every other PC adopts it just
++// before running the same frame.
++
++#include <libultraship.h>
++#include <stddef.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// Host: the state at the start of the frame about to run. Returns the bytes
++// written to `out` (0 when there is nothing to sync, e.g. on the menus).
++size_t netsync_capture(u8* out, size_t capacity);
++// Biggest capture.
++size_t netsync_max_size(void);
++// Client: adopt the host's state for the frame about to run. Ignored unless
++// this PC is in the same race.
++void netsync_apply(const u8* data, size_t length);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+-- 
+2.43.0
+
