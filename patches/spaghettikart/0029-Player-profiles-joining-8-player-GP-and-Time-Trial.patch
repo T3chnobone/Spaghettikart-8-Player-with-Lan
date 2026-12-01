@@ -1,4 +1,4 @@
-From b595be76d126f8a71ca3338fd4cd150c98127b2f Mon Sep 17 00:00:00 2001
+From 42e1cfa3bc374371e80282cfca79c805d1c01a0f Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -16,7 +16,7 @@ the right face button goes back in menus.
  src/camera.c                             |    6 +-
  src/code_80057C60.c                      |    7 +
  src/data/textures.c                      |   10 +-
- src/menu_items.c                         |  376 ++++--
+ src/menu_items.c                         |  381 +++++--
  src/menu_items.h                         |    2 +
  src/menus.c                              |   72 +-
  src/player_controller.c                  |   12 +
@@ -26,7 +26,8 @@ the right face button goes back in menus.
  src/port/leaderboard/Leaderboard.h       |   16 +-
  src/port/leaderboard/LeaderboardGame.cpp |  481 +++++---
  src/port/leaderboard/leaderboard_game.h  |    3 +
- src/port/localplay/localplay_render.c    |  110 ++
+ src/port/localplay/ViewLayout.cpp        |    6 +
+ src/port/localplay/localplay_render.c    |  160 +++
  src/port/netplay/Netplay.cpp             |    1 -
  src/port/netplay/netrace.c               |    5 +-
  src/port/profiles/ProfileGhosts.cpp      |  268 +++++
@@ -49,7 +50,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 38 files changed, 3029 insertions(+), 312 deletions(-)
+ 39 files changed, 3090 insertions(+), 312 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -143,7 +144,7 @@ index 6e518ba03..ee812e63e 100644
  };
  
 diff --git a/src/menu_items.c b/src/menu_items.c
-index fa4cbabdf..e12d24e4b 100644
+index fa4cbabdf..370c7d452 100644
 --- a/src/menu_items.c
 +++ b/src/menu_items.c
 @@ -1,8 +1,11 @@
@@ -481,7 +482,7 @@ index fa4cbabdf..e12d24e4b 100644
  }
  
  void func_800A90D4(UNUSED s32 arg0, MenuItem* arg1) {
-@@ -10871,6 +11000,50 @@ void func_800AAB90(MenuItem* arg0) {
+@@ -10871,6 +11000,55 @@ void func_800AAB90(MenuItem* arg0) {
      }
  }
  
@@ -524,7 +525,12 @@ index fa4cbabdf..e12d24e4b 100644
 +            copy.column = (s32) (grid->column + (spot->column - grid->column) * progress);
 +            copy.row = (s32) (grid->row + (spot->row - grid->row) * progress);
 +            func_800A12BC(&copy, D_800E7D54[character]);
-+            func_8009A76C(copy.D_8018DEE0_index, copy.column, copy.row, copy.param1);
++            // The frame the portrait is showing now (drawing it through
++            // func_8009A76C would step the animation again).
++            if (D_8018DEE0[copy.D_8018DEE0_index].visible & 0x80000000) {
++                gDisplayListHead = func_8009C434(gDisplayListHead, &D_8018DEE0[copy.D_8018DEE0_index], copy.column,
++                                                 copy.row, copy.param1);
++            }
 +        }
 +    }
 +}
@@ -532,7 +538,7 @@ index fa4cbabdf..e12d24e4b 100644
  // Where a picked character's portrait goes once everyone has picked. Stock:
  // the 1-4 player spots. Couch Party: where that player's view will be on the
  // split screen, so everyone can see where they'll be racing.
-@@ -10941,28 +11114,82 @@ void func_800AAC18(MenuItem* arg0) {
+@@ -10941,28 +11119,82 @@ void func_800AAC18(MenuItem* arg0) {
  
  // Couch Party cursors, for all 8 players: a thick frame in the player's colour
  // around the highlighted portrait and a numbered tag in its corner.
@@ -628,7 +634,7 @@ index fa4cbabdf..e12d24e4b 100644
          s32 t = gGlobalTimer % 16;
          alpha = 0x9F + ((t >= 8) ? ((16 - t) * 12) : (t * 12));
          if (alpha > 255) {
-@@ -10978,29 +11205,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
+@@ -10978,29 +11210,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
          gDisplayListHead = custom_texture_draw(gDisplayListHead, CUSTOM_TEX_CHARACTER_HIGHLIGHT, x0, y0, x1 - x0,
                                                 y1 - y0, c[0], c[1], c[2], alpha);
      } else {
@@ -679,7 +685,7 @@ index fa4cbabdf..e12d24e4b 100644
  }
  
  void update_couch_cursor(MenuItem* arg0) {
-@@ -12474,6 +12701,29 @@ void func_800ADF48(MenuItem* arg0) {
+@@ -12474,6 +12706,29 @@ void func_800ADF48(MenuItem* arg0) {
      UNUSED s32 stackPadding;
      struct Controller* controller;
  
@@ -1931,8 +1937,25 @@ index 635ab6db6..341daf28b 100644
  // The player's name for one of the game's own records (a race time, or the
  // best lap), if the leaderboard has it; NULL otherwise.
  const char* leaderboard_record_name(u32 timeCs, s32 character, bool lap, bool dataScreen);
+diff --git a/src/port/localplay/ViewLayout.cpp b/src/port/localplay/ViewLayout.cpp
+index fd350cccf..36aa0a046 100644
+--- a/src/port/localplay/ViewLayout.cpp
++++ b/src/port/localplay/ViewLayout.cpp
+@@ -55,6 +55,12 @@ void ChooseGrid(int count, float areaAspect, float targetAspect, int& cols, int&
+ 
+ void GridForStyle(SplitStyle style, int count, float areaAspect, float targetAspect, int& cols, int& rows) {
+     count = std::max(count, 1);
++    if (count == 2) {
++        // Two players: always one above the other.
++        cols = 1;
++        rows = 2;
++        return;
++    }
+     switch (style) {
+         case SplitStyle::SideBySide:
+             cols = count;
 diff --git a/src/port/localplay/localplay_render.c b/src/port/localplay/localplay_render.c
-index b550d48ad..26791305a 100644
+index b550d48ad..7572496e4 100644
 --- a/src/port/localplay/localplay_render.c
 +++ b/src/port/localplay/localplay_render.c
 @@ -11,12 +11,16 @@
@@ -1952,12 +1975,56 @@ index b550d48ad..26791305a 100644
  
  int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t native_width, uint32_t native_height,
                             uint8_t resize, bool forceFixedAspect);
-@@ -153,6 +157,110 @@ void localplay_capture_jumbotron(void* buffer) {
+@@ -153,6 +157,154 @@ void localplay_capture_jumbotron(void* buffer) {
      gDPSetScissor(gDisplayListHead++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
  }
  
 +// Races and battles: each other human driver's profile name, just above
 +// their kart, in this view. The projection is the one the race camera uses.
++// Two players, one above the other: the HUD as in the original game's
++// 2-player split. TIME stays top right and the place bottom left; LAP goes to
++// the bottom right, and the item box sits by the line between the two views
++// (the bottom of the top view, the top of the bottom view).
++static s16 sSavedLapX, sSavedLap1X, sSavedLap2X, sSavedLapY, sSavedItemY;
++
++static void hud_two_player_begin(s32 p, s32 view) {
++    hud_player* hud;
++    s32 lapShift;
++
++    if ((p < 0) || (p >= HUD_PLAYERS_SIZE)) {
++        return;
++    }
++    hud = &playerHUD[p];
++    sSavedLapX = hud->lapX;
++    sSavedLap1X = hud->lapAfterImage1X;
++    sSavedLap2X = hud->lapAfterImage2X;
++    sSavedLapY = hud->lapY;
++    sSavedItemY = hud->itemBoxY;
++    // The lap counter rests at x 0x53 (0x16 in Time Trial); move it to 0xF0.
++    lapShift = 0xF0 - ((gModeSelection == TIME_TRIALS) ? 0x16 : 0x53);
++    hud->lapX += lapShift;
++    hud->lapAfterImage1X += lapShift;
++    hud->lapAfterImage2X += lapShift;
++    hud->lapY = 0xCE;
++    if (view == 0) {
++        hud->itemBoxY += 0xBA - 0x22; // top view: down by the line
++    }
++}
++
++static void hud_two_player_end(s32 p) {
++    hud_player* hud;
++
++    if ((p < 0) || (p >= HUD_PLAYERS_SIZE)) {
++        return;
++    }
++    hud = &playerHUD[p];
++    hud->lapX = sSavedLapX;
++    hud->lapAfterImage1X = sSavedLap1X;
++    hud->lapAfterImage2X = sSavedLap2X;
++    hud->lapY = sSavedLapY;
++    hud->itemBoxY = sSavedItemY;
++}
++
 +static s32 i_strlen(const char* t) {
 +    s32 n = 0;
 +    while (t[n] != 0) {
@@ -2063,12 +2130,22 @@ index b550d48ad..26791305a 100644
  void localplay_render_views(void) {
      LPRect rects[NETRACE_MAX_HUMANS];
      s32 count = gNetHumanCount;
-@@ -211,6 +319,8 @@ void localplay_render_views(void) {
+@@ -207,10 +359,18 @@ void localplay_render_views(void) {
+         gNetViewPlayer = p; // the HUD shows this player's item, laps, place
+ 
+         view_hud_begin(p); // this player's own map / speedometer / positions choice
++        if (count == 2) {
++            hud_two_player_begin(p, v);
++        }
+ 
          gsSPSetFB(gDisplayListHead++, fb);
          render_screens(screen, RENDER_SCREEN_MODE_1P_PLAYER_ONE, 0, p);
          func_800591B4(); // minimap and other overlays, per view
 +        render_name_tags(p);
 +        leaderboard_render_view(p); // finished: the course's best times over this view
++        if (count == 2) {
++            hud_two_player_end(p);
++        }
          gsSPResetFB(gDisplayListHead++);
          drawn[v] = 1;
      }

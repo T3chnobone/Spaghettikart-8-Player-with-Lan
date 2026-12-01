@@ -16,7 +16,8 @@
   joined there (B before picking still lets a player leave).
 
 ## Game modes
-- GRAND PRIX: 1 to 8 players.
+- GRAND PRIX: 1 to 8 players. With 2 players the screen is always split top
+  and bottom, with the HUD placed as in the original 2-player split.
 - TIME TRIAL: 1 to 8 players. Everyone races as ghosts and nobody can bump
   anyone. The others' ghosts only appear once they have left the start line.
   Times are saved under each player's profile. As each player crosses the
