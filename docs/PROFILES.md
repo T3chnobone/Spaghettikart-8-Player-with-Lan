@@ -43,8 +43,10 @@
   positions mean nothing there.
 - Every player can zoom their own camera out (C-Up / right stick up).
 - Players may always pick the same character, in every mode.
-- In races, battles and Time Trials, other human players' profile names float
-  above their kart, on a dark strip in their colour.
+- In races, battles and Time Trials, other human players have a small pointer
+  in their colour above their kart, with their profile name in plain white
+  letters above it. Both get smaller the further away the kart is; far-off
+  karts show just the pointer.
 
 ## Pausing (2-8 players)
 - Anyone can pause. The top of the screen, in the middle, shows whose profile
