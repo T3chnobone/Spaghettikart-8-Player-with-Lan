@@ -30,6 +30,10 @@
   picks whose ghost to race: any profile's best, or NONE. Ghosts are kept in
   the ghosts folder next to Spaghettify.exe.
 - VERSUS and LOCAL LAN as before.
+- BATTLE on a split screen: one shared minimap, placed in an empty corner of
+  the screen if there is one, otherwise where the views meet (one per display
+  when the game spans several).
+- Every player can zoom their own camera out (C-Up / right stick up).
 - Players may always pick the same character, in every mode.
 - In races, battles and Time Trials, other human players' profile names float
   above their kart, on a dark strip in their colour.

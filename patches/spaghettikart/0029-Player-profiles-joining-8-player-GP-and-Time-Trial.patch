@@ -1,4 +1,4 @@
-From 0a5bfc335a3a501434775905e35d3a2018ccede6 Mon Sep 17 00:00:00 2001
+From c9957a5a0686ec52fa95e2f6894a583e065dde6b Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -14,6 +14,7 @@ the right face button goes back in menus.
  libultraship                             |    2 +-
  src/actors/kiwano_fruit/update.inc.c     |    2 +-
  src/camera.c                             |    6 +-
+ src/code_80005FD0.c                      |    7 +
  src/code_80057C60.c                      |    7 +
  src/data/textures.c                      |   10 +-
  src/menu_items.c                         |  381 +++++--
@@ -27,7 +28,9 @@ the right face button goes back in menus.
  src/port/leaderboard/LeaderboardGame.cpp |  481 +++++---
  src/port/leaderboard/leaderboard_game.h  |    3 +
  src/port/localplay/ViewLayout.cpp        |    6 +
- src/port/localplay/localplay_render.c    |  160 +++
+ src/port/localplay/localplay.cpp         |   83 ++
+ src/port/localplay/localplay.h           |    2 +
+ src/port/localplay/localplay_render.c    |  193 ++++
  src/port/netplay/Netplay.cpp             |    1 -
  src/port/netplay/netrace.c               |    5 +-
  src/port/profiles/ProfileGhosts.cpp      |  268 +++++
@@ -50,7 +53,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 39 files changed, 3098 insertions(+), 313 deletions(-)
+ 42 files changed, 3223 insertions(+), 313 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -97,6 +100,28 @@ index 2654cad81..fdcdb9d2c 100644
                  camera->mode = 3;
              } else {
                  if (gIsGamePaused == 1) {
+diff --git a/src/code_80005FD0.c b/src/code_80005FD0.c
+index 78bdc9ad1..1271e5d52 100644
+--- a/src/code_80005FD0.c
++++ b/src/code_80005FD0.c
+@@ -1,3 +1,4 @@
++#include "port/netplay/netrace.h"
+ #include "port/couch/couch.h"
+ #include <libultraship.h>
+ #include <macros.h>
+@@ -6726,6 +6727,12 @@ void func_80019FB4(s32 cameraId) {
+     struct Controller* controller;
+ 
+     controller = &gControllerOne[cameraId];
++    if (gNetLocalViews && netrace_active() && (cameras[cameraId].playerId >= 0) &&
++        (cameras[cameraId].playerId < NETRACE_MAX_HUMANS)) {
++        // A view per player: each camera answers to the player it follows
++        // (C-Up / right stick up zooms out for everyone, not just player 1).
++        controller = get_player_controller(cameras[cameraId].playerId);
++    }
+     if (controller->buttonPressed & 2) {
+         D_801645D0[cameraId] += 1;
+     } else {
 diff --git a/src/code_80057C60.c b/src/code_80057C60.c
 index 41b15fe4e..d565fc106 100644
 --- a/src/code_80057C60.c
@@ -1954,11 +1979,118 @@ index fd350cccf..36aa0a046 100644
      switch (style) {
          case SplitStyle::SideBySide:
              cols = count;
+diff --git a/src/port/localplay/localplay.cpp b/src/port/localplay/localplay.cpp
+index b301a8d65..d7c3fb47e 100644
+--- a/src/port/localplay/localplay.cpp
++++ b/src/port/localplay/localplay.cpp
+@@ -292,6 +292,89 @@ extern "C" int localplay_get_layout(int count, LPRect* out) {
+     return n;
+ }
+ 
++// Where a shared minimap goes (battles): one spot per display the game spans
++// (or one for the window), as fractions of the window. An empty grid cell if
++// there is one; otherwise where the views meet nearest the middle, or the
++// end of the line between them, so it covers as little of anyone as it can.
++extern "C" int localplay_map_spots(int count, float* fx, float* fy, int max) {
++    using namespace LocalPlay;
++    std::vector<Rect> views = CurrentLayout(count);
++    std::vector<Rect> areas;
++    if (sSpan.applied && sSpan.window.Width() > 0 && sSpan.window.Height() > 0) {
++        float ww = (float) sSpan.window.Width(), wh = (float) sSpan.window.Height();
++        for (size_t i = 0; i < sSpan.monitors.size(); i++) {
++            if (i < 32 && !(sSpan.mask & (1u << i))) {
++                continue;
++            }
++            const MonitorRect& m = sSpan.monitors[i];
++            float l = std::max(0.0f, (m.left - sSpan.window.left) / ww);
++            float t = std::max(0.0f, (m.top - sSpan.window.top) / wh);
++            float r = std::min(1.0f, (m.right - sSpan.window.left) / ww);
++            float b = std::min(1.0f, (m.bottom - sSpan.window.top) / wh);
++            if (r > l && b > t) {
++                areas.push_back({ l, t, r - l, b - t });
++            }
++        }
++    }
++    if (areas.empty()) {
++        areas.push_back({ 0.0f, 0.0f, 1.0f, 1.0f });
++    }
++    auto inside = [](const Rect& r, float x, float y) {
++        return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
++    };
++    int n = 0;
++    for (const Rect& area : areas) {
++        if (n >= max) {
++            break;
++        }
++        std::vector<Rect> mine;
++        for (const Rect& v : views) {
++            if (inside(area, v.x + v.w * 0.5f, v.y + v.h * 0.5f)) {
++                mine.push_back(v);
++            }
++        }
++        if (mine.empty()) {
++            continue;
++        }
++        float cw = mine[0].w, ch = mine[0].h;
++        float cx = area.x + area.w * 0.5f, cy = area.y + area.h * 0.5f;
++        bool found = false;
++        // An empty cell of the grid.
++        for (float y = mine[0].y - std::floor((mine[0].y - area.y) / ch + 1e-3f) * ch; !found && y + ch * 0.5f < area.y + area.h; y += ch) {
++            for (float x = mine[0].x - std::floor((mine[0].x - area.x) / cw + 1e-3f) * cw; x + cw * 0.5f < area.x + area.w; x += cw) {
++                float mx = x + cw * 0.5f, my = y + ch * 0.5f;
++                bool covered = false;
++                for (const Rect& v : views) {
++                    covered |= inside(v, mx, my);
++                }
++                if (!covered && inside(area, mx, my)) {
++                    fx[n] = mx;
++                    fy[n] = my;
++                    found = true;
++                    break;
++                }
++            }
++        }
++        if (!found) {
++            // The lines between views nearest the middle.
++            float bx = -1.0f, by = -1.0f;
++            for (const Rect& v : mine) {
++                if (v.x > area.x + 0.01f && (bx < 0 || std::fabs(v.x - cx) < std::fabs(bx - cx))) {
++                    bx = v.x;
++                }
++                if (v.y > area.y + 0.01f && (by < 0 || std::fabs(v.y - cy) < std::fabs(by - cy))) {
++                    by = v.y;
++                }
++            }
++            // One row or one column: the end of the line, at the edge.
++            fx[n] = bx >= 0 ? bx : area.x + area.w - 0.08f * area.w;
++            fy[n] = by >= 0 ? by : area.y + area.h - 0.14f * area.h;
++        }
++        n++;
++    }
++    return n;
++}
++
+ extern "C" float localplay_render_scale(void) {
+     return LocalPlay::RenderScale();
+ }
+diff --git a/src/port/localplay/localplay.h b/src/port/localplay/localplay.h
+index 8a39fc97b..c23d06d5b 100644
+--- a/src/port/localplay/localplay.h
++++ b/src/port/localplay/localplay.h
+@@ -20,6 +20,8 @@ extern float gLocalViewAspectOverride;
+ 
+ // True while a local multi-view race is on screen.
+ bool localplay_views_active(void);
++// Battles: where the one shared minimap goes, per display (fractions of the window).
++int localplay_map_spots(int count, float* fx, float* fy, int max);
+ void localplay_capture_jumbotron(void* buffer); // TV screens: first player's view only
+ 
+ // Once per frame, before the game frame: applies settings, assigns gamepads,
 diff --git a/src/port/localplay/localplay_render.c b/src/port/localplay/localplay_render.c
-index b550d48ad..7572496e4 100644
+index b550d48ad..b5b3accac 100644
 --- a/src/port/localplay/localplay_render.c
 +++ b/src/port/localplay/localplay_render.c
-@@ -11,12 +11,16 @@
+@@ -11,12 +11,17 @@
  #include "camera.h"
  #include "code_800029B0.h"
  #include "code_80057C60.h"
@@ -1971,11 +2103,12 @@ index b550d48ad..7572496e4 100644
  #include "localplay_internal.h"
 +#include "menu_items.h"
 +#include "port/leaderboard/leaderboard_game.h"
++#include "render_objects.h"
 +#include <math.h>
  
  int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t native_width, uint32_t native_height,
                             uint8_t resize, bool forceFixedAspect);
-@@ -153,6 +157,154 @@ void localplay_capture_jumbotron(void* buffer) {
+@@ -153,6 +158,180 @@ void localplay_capture_jumbotron(void* buffer) {
      gDPSetScissor(gDisplayListHead++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
  }
  
@@ -2023,6 +2156,32 @@ index b550d48ad..7572496e4 100644
 +    hud->lapAfterImage2X = sSavedLap2X;
 +    hud->lapY = sSavedLapY;
 +    hud->itemBoxY = sSavedItemY;
++}
++
++// Battles with several views on one screen: one minimap for everyone.
++static bool shared_battle_map(s32 count) {
++    return (count > 1) && (gModeSelection == BATTLE) && couch_race_active() && (gHUDDisable == 0) &&
++           (gIsHUDVisible != 0);
++}
++
++static void render_shared_battle_map(s32 count) {
++    float fx[8], fy[8];
++    s32 n = localplay_map_spots(count, fx, fy, 8);
++    s32 i;
++    float wide = SCREEN_HEIGHT * OTRGetAspectRatio();
++    IVector2D saved = CM_GetProps()->Minimap.Pos[0];
++
++    func_80057C60();
++    gSPDisplayList(gDisplayListHead++, D_0D0076F8);
++    gSPClearGeometryMode(gDisplayListHead++, G_ZBUFFER);
++    for (i = 0; i < n; i++) {
++        // The minimap is placed from the right edge of the screen.
++        CM_GetProps()->Minimap.Pos[0].X = (s32) (SCREEN_WIDTH - wide + fx[i] * wide);
++        CM_GetProps()->Minimap.Pos[0].Y = (s32) (fy[i] * SCREEN_HEIGHT);
++        func_8004EE54(0);
++        func_8004F3E4(0);
++    }
++    CM_GetProps()->Minimap.Pos[0] = saved;
 +}
 +
 +static s32 i_strlen(const char* t) {
@@ -2130,12 +2289,15 @@ index b550d48ad..7572496e4 100644
  void localplay_render_views(void) {
      LPRect rects[NETRACE_MAX_HUMANS];
      s32 count = gNetHumanCount;
-@@ -207,10 +359,18 @@ void localplay_render_views(void) {
+@@ -207,10 +386,21 @@ void localplay_render_views(void) {
          gNetViewPlayer = p; // the HUD shows this player's item, laps, place
  
          view_hud_begin(p); // this player's own map / speedometer / positions choice
 +        if (count == 2) {
 +            hud_two_player_begin(p, v);
++        }
++        if (shared_battle_map(count)) {
++            D_801657E8 = false; // the battle minimap is drawn once, over all the views
 +        }
  
          gsSPSetFB(gDisplayListHead++, fb);
@@ -2149,6 +2311,14 @@ index b550d48ad..7572496e4 100644
          gsSPResetFB(gDisplayListHead++);
          drawn[v] = 1;
      }
+@@ -234,4 +424,7 @@ void localplay_render_views(void) {
+         }
+     }
+     init_rdp();
++    if (shared_battle_map(count)) {
++        render_shared_battle_map(count);
++    }
+ }
 diff --git a/src/port/netplay/Netplay.cpp b/src/port/netplay/Netplay.cpp
 index 75d72f8fd..bf9e906af 100644
 --- a/src/port/netplay/Netplay.cpp
