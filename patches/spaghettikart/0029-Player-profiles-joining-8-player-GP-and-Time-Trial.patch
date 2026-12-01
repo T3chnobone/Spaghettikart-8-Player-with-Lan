@@ -1,4 +1,4 @@
-From 77b0f9a0acadb4ef1f6bfd27d1f08886328aebbe Mon Sep 17 00:00:00 2001
+From aa0cdb27ec9c1ac6fee1cef7170787e7e48cd955 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -17,7 +17,8 @@ the right face button goes back in menus.
  src/camera.c                             |   10 +-
  src/code_80005FD0.c                      |   19 +-
  src/code_80005FD0.h                      |    1 +
- src/code_80057C60.c                      |   37 +-
+ src/code_80057C60.c                      |   60 +-
+ src/code_80057C60.h                      |    2 +
  src/data/textures.c                      |   10 +-
  src/menu_items.c                         |  462 ++++++--
  src/menu_items.h                         |    3 +
@@ -31,9 +32,9 @@ the right face button goes back in menus.
  src/port/leaderboard/LeaderboardGame.cpp |  489 +++++---
  src/port/leaderboard/leaderboard_game.h  |    3 +
  src/port/localplay/ViewLayout.cpp        |    6 +
- src/port/localplay/localplay.cpp         |   83 ++
- src/port/localplay/localplay.h           |    2 +
- src/port/localplay/localplay_render.c    |  274 +++++
+ src/port/localplay/localplay.cpp         |   96 ++
+ src/port/localplay/localplay.h           |    4 +
+ src/port/localplay/localplay_render.c    |  304 +++++
  src/port/netplay/Netplay.cpp             |    1 -
  src/port/netplay/netrace.c               |    5 +-
  src/port/profiles/ProfileGhosts.cpp      |  268 +++++
@@ -58,7 +59,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 47 files changed, 3513 insertions(+), 329 deletions(-)
+ 48 files changed, 3581 insertions(+), 331 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -223,18 +224,41 @@ index 68deca13f..e7ef8a7c7 100644
  void calculate_camera_up_vector(Camera*, s32);
  void func_8001530C(void);
 diff --git a/src/code_80057C60.c b/src/code_80057C60.c
-index 41b15fe4e..f33ca3ddc 100644
+index 41b15fe4e..f828f53b3 100644
 --- a/src/code_80057C60.c
 +++ b/src/code_80057C60.c
-@@ -1334,6 +1334,7 @@ static s8 sViewHudMode[NETRACE_MAX_HUMANS];
+@@ -740,7 +740,9 @@ void func_80058F78(void) {
+             draw_item_window(view);
+             // No race timer or laps in a Couch Party battle (stock battles have none either).
+             if ((gHUDModes != 2) && !(couch_race_active() && (gModeSelection == BATTLE))) {
+-                render_hud_timer(view);
++                if (!gViewHudNoTimer) {
++                    render_hud_timer(view);
++                }
+                 draw_simplified_lap_count(view);
+                 func_8004EB38(view);
+                 if (D_801657E6 != false) {
+@@ -847,7 +849,7 @@ void func_800591B4(void) {
+                     }
+                 }
+             }
+-            if ((gHUDModes != 2) && (gModeSelection == GRAND_PRIX) && (D_8018D2BC != 0)) {
++            if ((gHUDModes != 2) && (gModeSelection == GRAND_PRIX) && (D_8018D2BC != 0) && !gViewHudNoRankBar) {
+                 func_80050320();
+             }
+             func_800590D4();
+@@ -1334,6 +1336,10 @@ static s8 sViewHudMode[NETRACE_MAX_HUMANS];
  static s8 sSavedHudModes;
  static bool sSavedE6, sSavedE8, sSavedF0;
  static bool sViewHudSaved = false;
++// Split-screen views: no race timer / speedometer, and (3+ views) no rank icons.
++s32 gViewHudNoTimer = false;
++s32 gViewHudNoRankBar = false;
 +static s32 sSavedMapY;
  // Each player's own speedometer needle (the stock one follows player 1).
  static u16 sViewNeedle[NETRACE_MAX_HUMANS];
  static u8 sViewNeedleJitter[NETRACE_MAX_HUMANS];
-@@ -1346,11 +1347,22 @@ static void hud_set_1p_layout(s32 mode) {
+@@ -1346,11 +1352,22 @@ static void hud_set_1p_layout(s32 mode) {
      D_801657F0 = (mode == 2);
  }
  
@@ -253,11 +277,11 @@ index 41b15fe4e..f33ca3ddc 100644
      bool changed = false;
 +    // Split screen: the race positions are always along the split line, so
 +    // C-right only swaps the map and the speedometer.
-+    s32 layouts = (view_hud_local_count() > 1) ? 2 : 3;
++    s32 layouts = (view_hud_local_count() > 1) ? 2 : 3; // split: map on / off
  
      couch_local_players(&first, &count); // LAN GAME: only this PC's players
      for (p = first; (p < first + count) && (p < gNetHumanCount) && (p < NETRACE_MAX_HUMANS); p++) {
-@@ -1358,7 +1370,7 @@ static bool view_hud_toggle(void) {
+@@ -1358,7 +1375,7 @@ static bool view_hud_toggle(void) {
              continue;
          }
          if (get_player_controller(p)->buttonPressed & R_CBUTTONS) {
@@ -266,7 +290,7 @@ index 41b15fe4e..f33ca3ddc 100644
                  sViewHudMode[p] = 0;
              }
              changed = true;
-@@ -1376,9 +1388,18 @@ void view_hud_begin(s32 playerId) {
+@@ -1376,9 +1393,30 @@ void view_hud_begin(s32 playerId) {
          sSavedE6 = D_801657E6;
          sSavedE8 = D_801657E8;
          sSavedF0 = D_801657F0;
@@ -274,27 +298,41 @@ index 41b15fe4e..f33ca3ddc 100644
          sViewHudSaved = true;
      }
 -    hud_set_1p_layout(sViewHudMode[playerId]);
-+    // The minimap sits on the middle right of each view.
-+    CM_GetProps()->Minimap.Pos[0].Y = SCREEN_HEIGHT / 2;
 +    {
++        s32 views = view_hud_local_count();
 +        s32 mode = sViewHudMode[playerId];
-+        if ((gModeSelection == BATTLE) || ((mode == 2) && (view_hud_local_count() > 1))) {
-+            mode = 0; // battle: map only; split screen: positions are on the split line
++        gViewHudNoTimer = (views > 1);   // split screen: no TIME, no speedometer
++        gViewHudNoRankBar = (views > 2); // 3+ players: no rank icons down the side either
++        if (gModeSelection == BATTLE) {
++            mode = 0; // battle: map only
++        } else if (views > 2) {
++            mode = 1; // 3+ players: no minimap (a spare quarter shows it)
++        } else if (views == 2) {
++            mode = (mode & 1) ? 1 : 0; // 2 players: C-Right turns the map on and off
++        }
++        if (views <= 1) {
++            // One view: the minimap sits on the middle right.
++            CM_GetProps()->Minimap.Pos[0].Y = SCREEN_HEIGHT / 2;
 +        }
 +        hud_set_1p_layout(mode);
++        if (views > 1) {
++            D_801657E6 = false; // no speedometer in split screen
++        }
 +    }
  }
  
  void view_hud_end(void) {
-@@ -1387,6 +1408,7 @@ void view_hud_end(void) {
+@@ -1387,6 +1425,9 @@ void view_hud_end(void) {
          D_801657E6 = sSavedE6;
          D_801657E8 = sSavedE8;
          D_801657F0 = sSavedF0;
 +        CM_GetProps()->Minimap.Pos[0].Y = sSavedMapY;
++        gViewHudNoTimer = false;
++        gViewHudNoRankBar = false;
          sViewHudSaved = false;
      }
  }
-@@ -1426,6 +1448,10 @@ void func_8005A3C0(void) {
+@@ -1426,6 +1467,10 @@ void func_8005A3C0(void) {
      if ((gGamestate != ENDING) && (gGamestate != CREDITS_SEQUENCE) && !D_8018D204) {
          switch (gPlayerCountSelection1) {
              case 1:
@@ -305,7 +343,7 @@ index 41b15fe4e..f33ca3ddc 100644
                  // Couch Party / LAN with a view per player: each player cycles their own view's
                  // layout (map / speedometer / positions) with their own C-right.
                  if (localplay_views_active()) {
-@@ -6704,6 +6730,13 @@ void func_8006E058(void) {
+@@ -6704,6 +6749,13 @@ void func_8006E058(void) {
  
                      break;
                  case TIME_TRIALS:
@@ -319,6 +357,19 @@ index 41b15fe4e..f33ca3ddc 100644
                      func_8006E420(gPlayerOne, 0, 0);
  
                      if ((gPlayerTwo->type & PLAYER_INVISIBLE_OR_BOMB) == PLAYER_INVISIBLE_OR_BOMB) {
+diff --git a/src/code_80057C60.h b/src/code_80057C60.h
+index d224d0153..bf3304660 100644
+--- a/src/code_80057C60.h
++++ b/src/code_80057C60.h
+@@ -322,6 +322,8 @@ extern s8 D_801657E1;
+ extern s8 D_801657E2;
+ extern s8 D_801657E3;
+ extern s8 gHUDModes;
++extern s32 gViewHudNoTimer;
++extern s32 gViewHudNoRankBar;
+ void view_hud_begin(s32 playerId);
+ void view_hud_end(void);
+ u16 view_hud_needle(s32 playerId);
 diff --git a/src/data/textures.c b/src/data/textures.c
 index 6e518ba03..ee812e63e 100644
 --- a/src/data/textures.c
@@ -2358,10 +2409,10 @@ index fd350cccf..36aa0a046 100644
          case SplitStyle::SideBySide:
              cols = count;
 diff --git a/src/port/localplay/localplay.cpp b/src/port/localplay/localplay.cpp
-index b301a8d65..d7c3fb47e 100644
+index b301a8d65..921c9293c 100644
 --- a/src/port/localplay/localplay.cpp
 +++ b/src/port/localplay/localplay.cpp
-@@ -292,6 +292,89 @@ extern "C" int localplay_get_layout(int count, LPRect* out) {
+@@ -292,6 +292,102 @@ extern "C" int localplay_get_layout(int count, LPRect* out) {
      return n;
  }
  
@@ -2369,6 +2420,8 @@ index b301a8d65..d7c3fb47e 100644
 +// (or one for the window), as fractions of the window. An empty grid cell if
 +// there is one; otherwise where the views meet nearest the middle, or the
 +// end of the line between them, so it covers as little of anyone as it can.
++static bool sEmptyCellsOnly = false;
++
 +extern "C" int localplay_map_spots(int count, float* fx, float* fy, int max) {
 +    using namespace LocalPlay;
 +    std::vector<Rect> views = CurrentLayout(count);
@@ -2428,6 +2481,9 @@ index b301a8d65..d7c3fb47e 100644
 +                }
 +            }
 +        }
++        if (!found && sEmptyCellsOnly) {
++            continue; // only spare grid cells wanted
++        }
 +        if (!found) {
 +            // The lines between views nearest the middle.
 +            float bx = -1.0f, by = -1.0f;
@@ -2448,24 +2504,34 @@ index b301a8d65..d7c3fb47e 100644
 +    return n;
 +}
 +
++// Only the grid cells no view uses (one per display at most).
++extern "C" int localplay_empty_cells(int count, float* fx, float* fy, int max) {
++    sEmptyCellsOnly = true;
++    int n = localplay_map_spots(count, fx, fy, max);
++    sEmptyCellsOnly = false;
++    return n;
++}
++
  extern "C" float localplay_render_scale(void) {
      return LocalPlay::RenderScale();
  }
 diff --git a/src/port/localplay/localplay.h b/src/port/localplay/localplay.h
-index 8a39fc97b..c23d06d5b 100644
+index 8a39fc97b..a646d550b 100644
 --- a/src/port/localplay/localplay.h
 +++ b/src/port/localplay/localplay.h
-@@ -20,6 +20,8 @@ extern float gLocalViewAspectOverride;
+@@ -20,6 +20,10 @@ extern float gLocalViewAspectOverride;
  
  // True while a local multi-view race is on screen.
  bool localplay_views_active(void);
 +// Battles: where the one shared minimap goes, per display (fractions of the window).
 +int localplay_map_spots(int count, float* fx, float* fy, int max);
++// Only spare grid cells (no view there), one per display at most.
++int localplay_empty_cells(int count, float* fx, float* fy, int max);
  void localplay_capture_jumbotron(void* buffer); // TV screens: first player's view only
  
  // Once per frame, before the game frame: applies settings, assigns gamepads,
 diff --git a/src/port/localplay/localplay_render.c b/src/port/localplay/localplay_render.c
-index b550d48ad..984ed56fc 100644
+index b550d48ad..e1fe5e599 100644
 --- a/src/port/localplay/localplay_render.c
 +++ b/src/port/localplay/localplay_render.c
 @@ -11,12 +11,17 @@
@@ -2486,54 +2552,85 @@ index b550d48ad..984ed56fc 100644
  
  int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t native_width, uint32_t native_height,
                             uint8_t resize, bool forceFixedAspect);
-@@ -153,6 +158,258 @@ void localplay_capture_jumbotron(void* buffer) {
+@@ -153,6 +158,289 @@ void localplay_capture_jumbotron(void* buffer) {
      gDPSetScissor(gDisplayListHead++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
  }
  
 +// Races and battles: each other human driver's profile name, just above
 +// their kart, in this view. The projection is the one the race camera uses.
-+// Two players, one above the other: the HUD as in the original game's
-+// 2-player split. TIME stays top right and the place bottom left; LAP goes to
-+// the bottom right, and the item box sits by the line between the two views
-+// (the bottom of the top view, the top of the bottom view).
-+static s16 sSavedLapX, sSavedLap1X, sSavedLap2X, sSavedLapY, sSavedItemY;
++// Split-screen HUD, like the original game's:
++// 2 players (wide views): the 1-player layout without TIME or speedometer -
++//   item box top centre, place bottom left, lap top left with the rank icons,
++//   minimap bottom right (C-Right turns it on and off).
++// 3+ players (small views): item box top left, lap top right, place in the
++//   outer bottom corner; no minimap, timer or rank icons (a spare part of the
++//   screen shows the course map).
++static s16 sSavedLapX, sSavedLap1X, sSavedLap2X, sSavedItemX, sSavedRankX;
 +
-+static void hud_two_player_begin(s32 p, s32 view) {
++static void hud_split_begin(s32 p, s32 count, const LPRect* rect) {
 +    hud_player* hud;
 +    s32 lapShift;
 +
-+    if ((p < 0) || (p >= HUD_PLAYERS_SIZE)) {
++    if ((p < 0) || (p >= HUD_PLAYERS_SIZE) || (count < 3)) {
 +        return;
 +    }
 +    hud = &playerHUD[p];
 +    sSavedLapX = hud->lapX;
 +    sSavedLap1X = hud->lapAfterImage1X;
 +    sSavedLap2X = hud->lapAfterImage2X;
-+    sSavedLapY = hud->lapY;
-+    sSavedItemY = hud->itemBoxY;
-+    // The lap counter rests at x 0x53 (0x16 in Time Trial); move it to 0xF0.
-+    lapShift = 0xF0 - ((gModeSelection == TIME_TRIALS) ? 0x16 : 0x53);
++    sSavedItemX = hud->itemBoxX;
++    sSavedRankX = hud->rankX;
++    // The lap counter rests at x 0x53 (0x16 in Time Trial); move it top right.
++    lapShift = 0xF4 - ((gModeSelection == TIME_TRIALS) ? 0x16 : 0x53);
 +    hud->lapX += lapShift;
 +    hud->lapAfterImage1X += lapShift;
 +    hud->lapAfterImage2X += lapShift;
-+    hud->lapY = 0xCE;
-+    if (view == 0) {
-+        hud->itemBoxY += 0xBA - 0x22; // top view: down by the line
++    hud->itemBoxX = 0x2E; // top left (from top centre)
++    if (rect->x + rect->w * 0.5f > 0.5f) {
++        hud->rankX = SCREEN_WIDTH - hud->rankX; // right-hand views: bottom right
 +    }
 +}
 +
-+static void hud_two_player_end(s32 p) {
++static void hud_split_end(s32 p, s32 count) {
 +    hud_player* hud;
 +
-+    if ((p < 0) || (p >= HUD_PLAYERS_SIZE)) {
++    if ((p < 0) || (p >= HUD_PLAYERS_SIZE) || (count < 3)) {
 +        return;
 +    }
 +    hud = &playerHUD[p];
 +    hud->lapX = sSavedLapX;
 +    hud->lapAfterImage1X = sSavedLap1X;
 +    hud->lapAfterImage2X = sSavedLap2X;
-+    hud->lapY = sSavedLapY;
-+    hud->itemBoxY = sSavedItemY;
++    hud->itemBoxX = sSavedItemX;
++    hud->rankX = sSavedRankX;
++}
++
++// Races with 3+ views: the course map in any spare part of the grid.
++static bool spare_cell_map(s32 count) {
++    return (count > 2) && (gModeSelection != BATTLE) && (gHUDDisable == 0) && (gIsHUDVisible != 0) && !gDemoMode;
++}
++
++static void render_spare_cell_map(s32 count) {
++    float fx[8], fy[8];
++    s32 n = localplay_empty_cells(count, fx, fy, 8);
++    s32 i;
++    float wide = SCREEN_HEIGHT * OTRGetAspectRatio();
++    IVector2D saved = CM_GetProps()->Minimap.Pos[0];
++
++    if (n <= 0) {
++        return;
++    }
++    func_80057C60();
++    gSPDisplayList(gDisplayListHead++, D_0D0076F8);
++    gSPClearGeometryMode(gDisplayListHead++, G_ZBUFFER);
++    for (i = 0; i < n; i++) {
++        CM_GetProps()->Minimap.Pos[0].X = (s32) (SCREEN_WIDTH - wide + fx[i] * wide);
++        CM_GetProps()->Minimap.Pos[0].Y = (s32) (fy[i] * SCREEN_HEIGHT);
++        func_8004EE54(0);
++        set_minimap_finishline_position(0);
++        func_8004F3E4(0);
++    }
++    CM_GetProps()->Minimap.Pos[0] = saved;
 +}
 +
 +// Battles with several views on one screen: one minimap for everyone.
@@ -2565,7 +2662,7 @@ index b550d48ad..984ed56fc 100644
 +// Split-screen races (not battles): the race positions run along the split
 +// line between the views, always on (instead of a HUD layout to cycle to).
 +static bool split_progress_bar(s32 count) {
-+    return (count > 1) && (gModeSelection != BATTLE) && (gHUDDisable == 0) && (gIsHUDVisible != 0) &&
++    return (count == 2) && (gModeSelection != BATTLE) && (gHUDDisable == 0) && (gIsHUDVisible != 0) &&
 +           !gDemoMode;
 +}
 +
@@ -2745,13 +2842,11 @@ index b550d48ad..984ed56fc 100644
  void localplay_render_views(void) {
      LPRect rects[NETRACE_MAX_HUMANS];
      s32 count = gNetHumanCount;
-@@ -207,10 +464,21 @@ void localplay_render_views(void) {
+@@ -207,10 +495,17 @@ void localplay_render_views(void) {
          gNetViewPlayer = p; // the HUD shows this player's item, laps, place
  
          view_hud_begin(p); // this player's own map / speedometer / positions choice
-+        if (count == 2) {
-+            hud_two_player_begin(p, v);
-+        }
++        hud_split_begin(p, count, &rects[v]);
 +        if (shared_battle_map(count)) {
 +            D_801657E8 = false; // the battle minimap is drawn once, over all the views
 +        }
@@ -2761,13 +2856,11 @@ index b550d48ad..984ed56fc 100644
          func_800591B4(); // minimap and other overlays, per view
 +        render_name_tags(p);
 +        leaderboard_render_view(p); // finished: the course's best times over this view
-+        if (count == 2) {
-+            hud_two_player_end(p);
-+        }
++        hud_split_end(p, count);
          gsSPResetFB(gDisplayListHead++);
          drawn[v] = 1;
      }
-@@ -234,4 +502,10 @@ void localplay_render_views(void) {
+@@ -234,4 +529,13 @@ void localplay_render_views(void) {
          }
      }
      init_rdp();
@@ -2776,6 +2869,9 @@ index b550d48ad..984ed56fc 100644
 +    }
 +    if (split_progress_bar(count)) {
 +        render_split_progress(count, rects);
++    }
++    if (spare_cell_map(count)) {
++        render_spare_cell_map(count);
 +    }
  }
 diff --git a/src/port/netplay/Netplay.cpp b/src/port/netplay/Netplay.cpp

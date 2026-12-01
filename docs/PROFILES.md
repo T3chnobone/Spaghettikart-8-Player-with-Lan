@@ -46,11 +46,15 @@
 - Every player can zoom their own camera out (C-Up / right stick up).
 - The DATA screen's top 10 page, the track records and the LAN setup screen
   fill the whole window in widescreen.
-- With a view per player, the minimap and the speedometer sit on the middle
-  right of each view.
-- Split-screen races: the race positions (each racer's portrait, further right
-  the further round the lap) always run along the split line between the
-  views. C-Right only swaps the minimap and the speedometer.
+- Split-screen HUD, like the original game:
+  - 2 players: item box top centre, place bottom left, lap top left with the
+    rank icons, minimap bottom right (C-Right turns it on and off). No TIME or
+    speedometer. The race positions run along the line between the views.
+  - 3+ players: item box top left, lap top right, place in the outer bottom
+    corner. No minimap, timer or rank icons; a spare part of the screen (3
+    players: the empty quarter) shows the course map.
+- One view on its own (a LAN PC with one player): the minimap and the
+  speedometer sit on the middle right.
 - Players may always pick the same character, in every mode.
 - In races, battles and Time Trials, other human players have a small pointer
   in their colour above their kart, with their profile name in plain white
