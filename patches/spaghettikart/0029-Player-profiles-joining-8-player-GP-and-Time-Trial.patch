@@ -1,4 +1,4 @@
-From 03d27ff34e89d0b661355992fe5f79fc07b23aeb Mon Sep 17 00:00:00 2001
+From b595be76d126f8a71ca3338fd4cd150c98127b2f Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -16,11 +16,11 @@ the right face button goes back in menus.
  src/camera.c                             |    6 +-
  src/code_80057C60.c                      |    7 +
  src/data/textures.c                      |   10 +-
- src/menu_items.c                         |  265 ++++-
+ src/menu_items.c                         |  376 ++++--
  src/menu_items.h                         |    2 +
  src/menus.c                              |   72 +-
  src/player_controller.c                  |   12 +
- src/port/couch/CouchParty.cpp            |  164 ++-
+ src/port/couch/CouchParty.cpp            |  167 ++-
  src/port/couch/couch.h                   |   23 +
  src/port/leaderboard/Leaderboard.cpp     |   45 +-
  src/port/leaderboard/Leaderboard.h       |   16 +-
@@ -49,7 +49,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 38 files changed, 2944 insertions(+), 283 deletions(-)
+ 38 files changed, 3029 insertions(+), 312 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -143,7 +143,7 @@ index 6e518ba03..ee812e63e 100644
  };
  
 diff --git a/src/menu_items.c b/src/menu_items.c
-index fa4cbabdf..072036bba 100644
+index fa4cbabdf..e12d24e4b 100644
 --- a/src/menu_items.c
 +++ b/src/menu_items.c
 @@ -1,8 +1,11 @@
@@ -532,18 +532,80 @@ index fa4cbabdf..072036bba 100644
  // Where a picked character's portrait goes once everyone has picked. Stock:
  // the 1-4 player spots. Couch Party: where that player's view will be on the
  // split screen, so everyone can see where they'll be racing.
-@@ -10942,10 +11115,6 @@ void func_800AAC18(MenuItem* arg0) {
+@@ -10941,28 +11114,82 @@ void func_800AAC18(MenuItem* arg0) {
+ 
  // Couch Party cursors, for all 8 players: a thick frame in the player's colour
  // around the highlighted portrait and a numbered tag in its corner.
++// How many players before `playerId` are on the same portrait.
++static s32 couch_cursor_share_index(s32 playerId) {
++    s32 k;
++    s32 before = 0;
++    for (k = 0; k < playerId; k++) {
++        if (gCharacterGridSelections[k] == gCharacterGridSelections[playerId]) {
++            before++;
++        }
++    }
++    return before;
++}
++
++// The player's name tag, where the original "1P" tag sits: the top-left
++// corner of the portrait. Players sharing a portrait stack under the first.
++static void render_couch_name_tag(s32 playerId) {
++    MenuItem* portrait;
++    u8 c[3];
++    char name[16];
++    const char* src;
++    s32 i, x0, y0, n, tagX, tagY, tagW;
++    const s32 tagH = 10;
++    const f32 scale = 0.5f;
++
++    if (gCharacterGridSelections[playerId] == 0) {
++        return;
++    }
++    portrait = get_menu_item_character(gCharacterGridSelections[playerId] - 1);
++    if (portrait == NULL) {
++        return;
++    }
++    x0 = portrait->column;
++    y0 = portrait->row;
++    n = couch_cursor_share_index(playerId);
++    couch_player_color(playerId, &c[0], &c[1], &c[2]);
++    src = couch_player_name(playerId);
++    for (i = 0; i < 15 && src != NULL && src[i] != 0; i++) {
++        name[i] = src[i];
++    }
++    name[i] = 0;
++    tagW = (s32) (get_string_width(name) * scale) + 7;
++    tagX = x0 - 3;
++    tagY = y0 - 3 - tagH + 2 + n * (tagH + 1);
++    gDisplayListHead = draw_box(gDisplayListHead, tagX, tagY, tagX + tagW, tagY + tagH, 0, 0, 0, 255);
++    gDisplayListHead = draw_box(gDisplayListHead, tagX + 1, tagY + 1, tagX + tagW - 1, tagY + tagH - 1, c[0], c[1], c[2], 255);
++    set_text_color(TEXT_YELLOW);
++    print_text1_center_mode_1(tagX + tagW / 2, tagY + tagH - 1, name, 0, scale, scale);
++}
++
++// Character select cursors for 1-8 players: the original cursor's frame in
++// the colour the player joined with, and their profile name on the tag.
  void render_couch_cursor(MenuItem* arg0, s32 playerId) {
 -    static const u8 sColors[8][3] = {
 -        { 230, 50, 50 },  { 50, 110, 240 }, { 245, 205, 30 }, { 50, 200, 80 },
 -        { 255, 140, 30 }, { 170, 80, 240 }, { 30, 210, 210 }, { 255, 90, 170 },
 -    };
-     static char* const sNumbers[8] = { "1", "2", "3", "4", "5", "6", "7", "8" };
+-    static char* const sNumbers[8] = { "1", "2", "3", "4", "5", "6", "7", "8" };
      const u8* c;
-     s32 x0 = arg0->column;
-@@ -10960,7 +11129,12 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
+-    s32 x0 = arg0->column;
+-    s32 y0 = arg0->row;
+-    s32 x1 = x0 + 0x40;
+-    s32 y1 = y0 + 0x4C;
++    s32 n;
++    s32 x0, y0, x1, y1;
+     s32 alpha = 255;
+-    s32 tagX;
+-    s32 tagY;
++    s32 k;
++    s32 last = -1;
+ 
+     if ((playerId < 0) || (playerId >= (s32) ARRAY_COUNT(gCharacterGridSelections)) ||
          (gCharacterGridSelections[playerId] == 0)) {
          return;
      }
@@ -554,10 +616,70 @@ index fa4cbabdf..072036bba 100644
 +        couch_player_color(playerId, &sJoined[0], &sJoined[1], &sJoined[2]);
 +        c = sJoined;
 +    }
++    // Sharing a portrait: each frame just inside the one before.
++    n = couch_cursor_share_index(playerId);
++    x0 = arg0->column - 3 + n * 3;
++    y0 = arg0->row - 3 + n * 3;
++    x1 = arg0->column + 0x40 + 3 - n * 3;
++    y1 = arg0->row + 0x4C + 3 - n * 3;
      if (gCharacterGridIsSelected[playerId]) {
-         // Picked: pulse, like the stock cursors.
+-        // Picked: pulse, like the stock cursors.
++        // Picked: a white edge, flashing like the original.
          s32 t = gGlobalTimer % 16;
-@@ -12474,6 +12648,29 @@ void func_800ADF48(MenuItem* arg0) {
+         alpha = 0x9F + ((t >= 8) ? ((16 - t) * 12) : (t * 12));
+         if (alpha > 255) {
+@@ -10978,29 +11205,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
+         gDisplayListHead = custom_texture_draw(gDisplayListHead, CUSTOM_TEX_CHARACTER_HIGHLIGHT, x0, y0, x1 - x0,
+                                                y1 - y0, c[0], c[1], c[2], alpha);
+     } else {
+-        // Frame, 4 pixels thick.
+-        gDisplayListHead = draw_box(gDisplayListHead, x0, y0, x1, y0 + 4, c[0], c[1], c[2], alpha);
+-        gDisplayListHead = draw_box(gDisplayListHead, x0, y1 - 4, x1, y1, c[0], c[1], c[2], alpha);
+-        gDisplayListHead = draw_box(gDisplayListHead, x0, y0 + 4, x0 + 4, y1 - 4, c[0], c[1], c[2], alpha);
+-        gDisplayListHead = draw_box(gDisplayListHead, x1 - 4, y0 + 4, x1, y1 - 4, c[0], c[1], c[2], alpha);
+-    }
+-    // Number tag in the top-left corner; moved along if players before this
+-    // one share the portrait (only when unique characters are off).
+-    {
+-        s32 k;
+-        s32 before = 0;
+-        for (k = 0; k < playerId; k++) {
+-            if (gCharacterGridSelections[k] == gCharacterGridSelections[playerId]) {
+-                before++;
+-            }
++        // The frame, 3 pixels thick, with a dark line inside like the original.
++        gDisplayListHead = draw_box(gDisplayListHead, x0, y0, x1, y0 + 3, c[0], c[1], c[2], alpha);
++        gDisplayListHead = draw_box(gDisplayListHead, x0, y1 - 3, x1, y1, c[0], c[1], c[2], alpha);
++        gDisplayListHead = draw_box(gDisplayListHead, x0, y0 + 3, x0 + 3, y1 - 3, c[0], c[1], c[2], alpha);
++        gDisplayListHead = draw_box(gDisplayListHead, x1 - 3, y0 + 3, x1, y1 - 3, c[0], c[1], c[2], alpha);
++        if (gCharacterGridIsSelected[playerId]) {
++            gDisplayListHead = draw_box(gDisplayListHead, x0 - 1, y0 - 1, x1 + 1, y0, 255, 255, 255, alpha);
++            gDisplayListHead = draw_box(gDisplayListHead, x0 - 1, y1, x1 + 1, y1 + 1, 255, 255, 255, alpha);
++            gDisplayListHead = draw_box(gDisplayListHead, x0 - 1, y0, x0, y1, 255, 255, 255, alpha);
++            gDisplayListHead = draw_box(gDisplayListHead, x1, y0, x1 + 1, y1, 255, 255, 255, alpha);
++        }
++    }
++    // The name tags go over every frame: the last player's cursor draws them all.
++    for (k = 0; k < (s32) ARRAY_COUNT(gCharacterGridSelections); k++) {
++        if (gCharacterGridSelections[k] != 0) {
++            last = k;
++        }
++    }
++    if (playerId == last) {
++        for (k = 0; k <= last; k++) {
++            render_couch_name_tag(k);
+         }
+-        tagX = x0 + 4 + (before % 4) * 15;
+-        tagY = (before < 4) ? (y0 + 4) : (y1 - 4 - 14);
+     }
+-    gDisplayListHead = draw_box(gDisplayListHead, tagX, tagY, tagX + 14, tagY + 14, c[0], c[1], c[2], 255);
+-    gDisplayListHead = draw_box(gDisplayListHead, tagX + 2, tagY + 2, tagX + 12, tagY + 12, 0, 0, 0, 230);
+-    set_text_color(TEXT_YELLOW);
+-    print_text1_center_mode_1(tagX + 7, tagY + 12, sNumbers[playerId], 0, 0.7f, 0.7f);
+ }
+ 
+ void update_couch_cursor(MenuItem* arg0) {
+@@ -12474,6 +12701,29 @@ void func_800ADF48(MenuItem* arg0) {
      UNUSED s32 stackPadding;
      struct Controller* controller;
  
@@ -784,7 +906,7 @@ index 2b292a175..1f4d02728 100644
                          handle_a_press_for_player_during_race(gPlayerOne, gControllerOne, 0);
                          temp_v0_3 = gPlayerTwo->type;
 diff --git a/src/port/couch/CouchParty.cpp b/src/port/couch/CouchParty.cpp
-index 5ee4b503c..f7488870a 100644
+index 5ee4b503c..9a14d3f17 100644
 --- a/src/port/couch/CouchParty.cpp
 +++ b/src/port/couch/CouchParty.cpp
 @@ -25,6 +25,7 @@ extern "C" {
@@ -992,7 +1114,7 @@ index 5ee4b503c..f7488870a 100644
  }
  
  extern "C" void couch_battle_eliminated(s32 playerId) {
-@@ -713,6 +800,50 @@ extern "C" void couch_battle_eliminated(s32 playerId) {
+@@ -713,6 +800,53 @@ extern "C" void couch_battle_eliminated(s32 playerId) {
      }
  }
  
@@ -1025,6 +1147,9 @@ index 5ee4b503c..f7488870a 100644
 +    if (playerId < 0 || playerId >= kMaxPlayers) {
 +        return "PLAYER";
 +    }
++    if (!gCouchParty && !sLanMode) {
++        return roster_name(playerId); // one player: their main menu profile
++    }
 +    int port = (sCommitted && !couch_select_active()) ? sPorts[playerId] : sSlotPort[playerId];
 +    return roster_name_for_port(port);
 +}
@@ -1043,7 +1168,7 @@ index 5ee4b503c..f7488870a 100644
  extern "C" void couch_on_race_over(void) {
      Results r;
      r.active = true;
-@@ -736,13 +867,20 @@ extern "C" void couch_on_race_over(void) {
+@@ -736,13 +870,20 @@ extern "C" void couch_on_race_over(void) {
          order = sFinishOrder;
          std::vector<int> rest;
          for (int k = 0; k < sCount; k++) {
