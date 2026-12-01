@@ -1,4 +1,4 @@
-From 92193b24a8e2a46d217c03a19a36aaf87dbbb188 Mon Sep 17 00:00:00 2001
+From 4136d523e9f184a5b047681553df4374a8162c6f Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -16,7 +16,7 @@ the right face button goes back in menus.
  src/camera.c                             |    6 +-
  src/code_80057C60.c                      |    7 +
  src/data/textures.c                      |   10 +-
- src/menu_items.c                         |  211 +++-
+ src/menu_items.c                         |  259 ++++-
  src/menu_items.h                         |    2 +
  src/menus.c                              |   72 +-
  src/player_controller.c                  |   12 +
@@ -49,7 +49,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 38 files changed, 2888 insertions(+), 278 deletions(-)
+ 38 files changed, 2936 insertions(+), 278 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -143,10 +143,11 @@ index 6e518ba03..ee812e63e 100644
  };
  
 diff --git a/src/menu_items.c b/src/menu_items.c
-index fa4cbabdf..2b43e5c08 100644
+index fa4cbabdf..e445f9f6d 100644
 --- a/src/menu_items.c
 +++ b/src/menu_items.c
-@@ -1,8 +1,10 @@
+@@ -1,8 +1,11 @@
++#include <math.h>
 +#include "port/profiles/profile_ghosts.h"
  #include "port/couch/couch.h"
  #include "port/localplay/localplay.h"
@@ -157,7 +158,7 @@ index fa4cbabdf..2b43e5c08 100644
  #include <libultraship.h>
  #include <stdio.h>
  #include "port/netplay/netrace.h"
-@@ -2620,6 +2622,7 @@ void func_80094A64(UNUSED struct GfxPool* pool) {
+@@ -2620,6 +2623,7 @@ void func_80094A64(UNUSED struct GfxPool* pool) {
              break;
      }
      leaderboard_render_menus(); // DATA screen: the top 10 page
@@ -165,7 +166,16 @@ index fa4cbabdf..2b43e5c08 100644
  
      func_8009CA2C();
      gCycleFlashMenu += 1;
-@@ -6562,13 +6565,23 @@ void render_menus(MenuItem* arg0) {
+@@ -6431,6 +6435,8 @@ static void draw_version(void) {
+ // https://decomp.me/scratch/MatRp
+ // Biggest diff left is in the case 0x12 though 0x19 handling. Not really sure what's going on there
+ // There's also a diff in the handling of gTextNoController in case 0x4. Not sure what's going on there either
++void render_duplicate_portraits(MenuItem* arg0);
++
+ void render_menus(MenuItem* arg0) {
+     s32 var_a1 = 0;
+     s32 var_v1 = 0;
+@@ -6562,13 +6568,23 @@ void render_menus(MenuItem* arg0) {
                                       gBackgroundColor[arg0->type - MAIN_MENU_BACKGROUND].blue,
                                       gBackgroundColor[arg0->type - MAIN_MENU_BACKGROUND].alpha);
                  gSPGrayscale(gDisplayListHead++, true);
@@ -191,7 +201,7 @@ index fa4cbabdf..2b43e5c08 100644
                  if (CVarGetInteger("gShowSpaghettiVersion", true)) {
                      draw_version();
                      draw_debug();
-@@ -6580,21 +6593,33 @@ void render_menus(MenuItem* arg0) {
+@@ -6580,21 +6596,33 @@ void render_menus(MenuItem* arg0) {
              case MENU_ITEM_UI_4P_GAME:
                  var_a1 = arg0->type - MENU_ITEM_UI_1P_GAME;
                  func_800A8270(var_a1, arg0);
@@ -237,7 +247,15 @@ index fa4cbabdf..2b43e5c08 100644
                  break;
              case MENU_ITEM_UI_OK:
                  func_800A8564(arg0);
-@@ -7178,6 +7203,23 @@ void func_800A0EB8(UNUSED MenuItem* arg0, s32 arg1) {
+@@ -6738,6 +6766,7 @@ void render_menus(MenuItem* arg0) {
+             case CHARACTER_SELECT_MENU_WARIO:
+             case CHARACTER_SELECT_MENU_BOWSER:
+                  func_800A12BC(arg0, D_800E7D54[arg0->type - CHARACTER_SELECT_MENU_MARIO]);
++                render_duplicate_portraits(arg0); // others who picked the same character
+                 /* fallthrough */
+             case MENU_ITEM_TYPE_0A0:
+             case MENU_ITEM_TYPE_0A1:
+@@ -7178,6 +7207,23 @@ void func_800A0EB8(UNUSED MenuItem* arg0, s32 arg1) {
      gDisplayListHead = render_menu_textures(gDisplayListHead, D_0200184C, (s32) temp_v0->column, (s32) temp_v0->row);
  }
  
@@ -261,7 +279,7 @@ index fa4cbabdf..2b43e5c08 100644
  // Fade alpha of a main menu column, as the stock pictures fade.
  static s32 couch_party_column_alpha(MenuItem* arg0) {
      s32 alpha = 255;
-@@ -7201,8 +7243,7 @@ void draw_couch_party_column_picture(MenuItem* arg0, s32 column) {
+@@ -7201,8 +7247,7 @@ void draw_couch_party_column_picture(MenuItem* arg0, s32 column) {
      MenuTexture* picture = seg2_menu_3p_column; // its first entry is the 64x54 picture
      s32 alpha = couch_party_column_alpha(arg0);
  
@@ -271,7 +289,7 @@ index fa4cbabdf..2b43e5c08 100644
                                             arg0->column + picture->dX, arg0->row + picture->dY, picture->width,
                                             picture->height, 255, 255, 255, alpha);
      // The rows below the picture, and the arrow (stock drawing, minus the picture).
-@@ -7240,10 +7281,8 @@ void draw_couch_party_column_title(MenuItem* arg0, char* line1, char* line2) {
+@@ -7240,10 +7285,8 @@ void draw_couch_party_column_title(MenuItem* arg0, char* line1, char* line2) {
      if (alpha < 128) {
          return;
      }
@@ -284,7 +302,7 @@ index fa4cbabdf..2b43e5c08 100644
      print_text1_center_mode_1(x + 32, y + 22, line1, 0, 0.62f, 0.75f);
      print_text1_center_mode_1(x + 32, y + 40, line2, 0, 0.62f, 0.75f);
  }
-@@ -7579,16 +7618,31 @@ void func_800A1FB0(MenuItem* arg0) {
+@@ -7579,16 +7622,31 @@ void func_800A1FB0(MenuItem* arg0) {
          case SUB_MENU_OPTION_SOUND_MODE:
          case SUB_MENU_OPTION_COPY_CONTROLLER_PAK:
          case SUB_MENU_OPTION_ERASE_ALL_DATA:
@@ -321,7 +339,7 @@ index fa4cbabdf..2b43e5c08 100644
              break;
          case SUB_MENU_ERASE_QUIT:
          case SUB_MENU_ERASE_ERASE:
-@@ -8382,7 +8436,42 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
+@@ -8382,7 +8440,42 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
      print_text1_center_mode_1(arg0->column - 3, arg0->row, gTextMenuAnnounceGhost, 0, 0.85f, 0.85f);
  }
  
@@ -364,7 +382,7 @@ index fa4cbabdf..2b43e5c08 100644
      if (gIsGamePaused != 0) {
          switch (gModeSelection) {
              case TIME_TRIALS:
-@@ -8398,6 +8487,7 @@ void render_pause_menu(MenuItem* arg0) {
+@@ -8398,6 +8491,7 @@ void render_pause_menu(MenuItem* arg0) {
                  render_pause_battle(arg0);
                  break;
          }
@@ -372,7 +390,7 @@ index fa4cbabdf..2b43e5c08 100644
      }
  }
  
-@@ -8891,9 +8981,17 @@ void func_800A6154(MenuItem* arg0) {
+@@ -8891,9 +8985,17 @@ void func_800A6154(MenuItem* arg0) {
  // Players on the VS / Battle results: the couch party's players while its
  // results are up (races run as 1P), otherwise the stock player count.
  static s32 results_player_count(void) {
@@ -390,7 +408,7 @@ index fa4cbabdf..2b43e5c08 100644
  // Couch Party with 5-8 players: the four portraits don't fit, so the results
  // list everyone's place, player number, driver and wins in the game's font.
  static void couch_results_standings(MenuItem* arg0) {
-@@ -8917,6 +9015,18 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8917,6 +9019,18 @@ static void couch_results_standings(MenuItem* arg0) {
              set_text_color(TEXT_BLUE);
          }
          print_text_mode_1(0x30, row, (char*) sPlaceNames[place], 0, 0.7f, 0.7f);
@@ -409,7 +427,7 @@ index fa4cbabdf..2b43e5c08 100644
          sprintf(text, "%dP", player + 1);
          print_text_mode_1(0x5C, row, text, 0, 0.7f, 0.7f);
          print_text_mode_1(0x80, row, D_800E76A8[character & 7], 0, 0.7f, 0.7f);
-@@ -8925,6 +9035,16 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8925,6 +9039,16 @@ static void couch_results_standings(MenuItem* arg0) {
      }
  }
  
@@ -426,7 +444,7 @@ index fa4cbabdf..2b43e5c08 100644
  void func_800A638C(MenuItem* arg0) {
      UNUSED s32 temp_a0;
      s32 var_a1;
-@@ -8936,11 +9056,11 @@ void func_800A638C(MenuItem* arg0) {
+@@ -8936,11 +9060,11 @@ void func_800A638C(MenuItem* arg0) {
          gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 0x0000013F, 0x000000EF, 0, 0, 0, arg0->param1);
          set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_2);
          gDPSetPrimColor(gDisplayListHead++, 0, 0, 0x00, 0x00, 0x00, (arg0->param1 * 0xFF) / 100);
@@ -440,7 +458,7 @@ index fa4cbabdf..2b43e5c08 100644
      }
      switch (arg0->state) {
          default:
-@@ -10033,6 +10153,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
+@@ -10033,6 +10157,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
              }
              break;
      }
@@ -450,7 +468,58 @@ index fa4cbabdf..2b43e5c08 100644
  }
  
  void func_800A90D4(UNUSED s32 arg0, MenuItem* arg1) {
-@@ -10942,10 +11065,6 @@ void func_800AAC18(MenuItem* arg0) {
+@@ -10871,6 +10998,50 @@ void func_800AAB90(MenuItem* arg0) {
+     }
+ }
+ 
++static Unk_D_800E70A0* couch_or_stock_portrait_spot(s32 playerIdx);
++
++// Several players on the same character: there is one portrait per character,
++// which goes to the first of them. Everyone else who picked it gets a copy
++// that travels alongside it to their own spot.
++void render_duplicate_portraits(MenuItem* arg0) {
++    s32 character = arg0->type - CHARACTER_SELECT_MENU_MARIO;
++    s32 first = func_800AAFCC(character);
++    Unk_D_800E70A0* grid;
++    Unk_D_800E70A0* firstSpot;
++    f32 total, left, progress;
++    s32 p;
++
++    if ((first < 0) || (arg0->state != 2) || (gPlayerSelectMenuSelection != 3)) {
++        return;
++    }
++    grid = &D_800E7108[0][character];
++    firstSpot = couch_or_stock_portrait_spot(first);
++    {
++        s16 fc = firstSpot->column, fr = firstSpot->row;
++        total = sqrtf((f32) ((fc - grid->column) * (fc - grid->column) + (fr - grid->row) * (fr - grid->row)));
++        left = sqrtf((f32) ((fc - arg0->column) * (fc - arg0->column) + (fr - arg0->row) * (fr - arg0->row)));
++        progress = (total < 1.0f) ? 1.0f : 1.0f - (left / total);
++        if (progress < 0.0f) {
++            progress = 0.0f;
++        }
++        for (p = first + 1; p < (s32) ARRAY_COUNT(gCharacterGridSelections); p++) {
++            MenuItem copy;
++            Unk_D_800E70A0* spot;
++            if (gCharacterGridSelections[p] != character + 1) {
++                continue;
++            }
++            spot = couch_or_stock_portrait_spot(p);
++            copy = *arg0;
++            // From its place on the grid to this player's spot, in step with
++            // the first portrait.
++            copy.column = (s32) (grid->column + (spot->column - grid->column) * progress);
++            copy.row = (s32) (grid->row + (spot->row - grid->row) * progress);
++            func_800A12BC(&copy, D_800E7D54[character]);
++            func_8009A76C(copy.D_8018DEE0_index, copy.column, copy.row, copy.param1);
++        }
++    }
++}
++
+ // Where a picked character's portrait goes once everyone has picked. Stock:
+ // the 1-4 player spots. Couch Party: where that player's view will be on the
+ // split screen, so everyone can see where they'll be racing.
+@@ -10942,10 +11113,6 @@ void func_800AAC18(MenuItem* arg0) {
  // Couch Party cursors, for all 8 players: a thick frame in the player's colour
  // around the highlighted portrait and a numbered tag in its corner.
  void render_couch_cursor(MenuItem* arg0, s32 playerId) {
@@ -461,7 +530,7 @@ index fa4cbabdf..2b43e5c08 100644
      static char* const sNumbers[8] = { "1", "2", "3", "4", "5", "6", "7", "8" };
      const u8* c;
      s32 x0 = arg0->column;
-@@ -10960,7 +11079,12 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
+@@ -10960,7 +11127,12 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
          (gCharacterGridSelections[playerId] == 0)) {
          return;
      }
@@ -475,7 +544,7 @@ index fa4cbabdf..2b43e5c08 100644
      if (gCharacterGridIsSelected[playerId]) {
          // Picked: pulse, like the stock cursors.
          s32 t = gGlobalTimer % 16;
-@@ -12474,6 +12598,29 @@ void func_800ADF48(MenuItem* arg0) {
+@@ -12474,6 +12646,29 @@ void func_800ADF48(MenuItem* arg0) {
      UNUSED s32 stackPadding;
      struct Controller* controller;
  
