@@ -1,4 +1,4 @@
-From 7c6b59c10e277afc9ffc8cb94a2c52d89dbcb8cf Mon Sep 17 00:00:00 2001
+From 6dbe6dd0d4c91b5d900256fa09d98c733828ff4e Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -13,11 +13,12 @@ the right face button goes back in menus.
 ---
  libultraship                             |    2 +-
  src/actors/kiwano_fruit/update.inc.c     |    2 +-
+ src/audio/external.c                     |   26 +
  src/camera.c                             |    6 +-
  src/code_80005FD0.c                      |    7 +
  src/code_80057C60.c                      |   13 +-
  src/data/textures.c                      |   10 +-
- src/menu_items.c                         |  417 +++++--
+ src/menu_items.c                         |  462 ++++++--
  src/menu_items.h                         |    3 +
  src/menus.c                              |   82 +-
  src/player_controller.c                  |   12 +
@@ -53,7 +54,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 42 files changed, 3323 insertions(+), 318 deletions(-)
+ 43 files changed, 3394 insertions(+), 318 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -79,6 +80,51 @@ index c4433a306..9cdb9f67b 100644
                      }
                  }
              }
+diff --git a/src/audio/external.c b/src/audio/external.c
+index 5e6133b24..dae9872d0 100644
+--- a/src/audio/external.c
++++ b/src/audio/external.c
+@@ -1,3 +1,4 @@
++#include <stdio.h>
+ #include <libultraship.h>
+ #include <common_structs.h>
+ #include <macros.h>
+@@ -1274,10 +1275,35 @@ void func_800C40F0(u8 arg0) {
+     }
+ }
+ 
++// Character select: every sound asked for goes to charselect-sounds.txt (a
++// short log, to track down a sound that repeats there).
++extern s32 gGamestate;
++extern s32 gMenuSelection;
++extern s32 gGlobalTimer;
++static void log_charselect_sound(u32 soundBits) {
++    static FILE* sLog = NULL;
++    static s32 sLines = 0;
++    if ((gGamestate >= 4 /* RACING */) || ((gMenuSelection != 12) && (gMenuSelection != 2)) || (sLines >= 3000)) {
++        return; // only on the character screen (CHARACTER_SELECT_MENU / from quit)
++    }
++    if (sLog == NULL) {
++        sLog = fopen("charselect-sounds.txt", "w");
++        if (sLog == NULL) {
++            sLines = 3000;
++            return;
++        }
++    }
++    fprintf(sLog, "frame %u sound %08X\n", (unsigned) gGlobalTimer, (unsigned) soundBits);
++    fflush(sLog);
++    sLines++;
++}
++
+ void play_sound(u32 soundBits, Vec3f* position, u8 cameraId, f32* arg3, f32* arg4, s8* arg5) {
+     u8 bank;
+     struct Sound* temp_v0;
+ 
++    log_charselect_sound(soundBits);
++
+     bank = soundBits >> 0x1C;
+     if (sSoundBankDisabled[bank] == false) {
+         temp_v0 = &sSoundRequests[sSoundRequestCount];
 diff --git a/src/camera.c b/src/camera.c
 index 2654cad81..fdcdb9d2c 100644
 --- a/src/camera.c
@@ -189,7 +235,7 @@ index 6e518ba03..ee812e63e 100644
  };
  
 diff --git a/src/menu_items.c b/src/menu_items.c
-index fa4cbabdf..c0fe5a968 100644
+index fa4cbabdf..7e7ddb225 100644
 --- a/src/menu_items.c
 +++ b/src/menu_items.c
 @@ -1,8 +1,11 @@
@@ -569,55 +615,91 @@ index fa4cbabdf..c0fe5a968 100644
  }
  
  void func_800A90D4(UNUSED s32 arg0, MenuItem* arg1) {
-@@ -10871,6 +11019,55 @@ void func_800AAB90(MenuItem* arg0) {
+@@ -10871,6 +11019,91 @@ void func_800AAB90(MenuItem* arg0) {
      }
  }
  
 +static Unk_D_800E70A0* couch_or_stock_portrait_spot(s32 playerIdx);
 +
-+// Several players on the same character: there is one portrait per character,
-+// which goes to the first of them. Everyone else who picked it gets a copy
-+// that travels alongside it to their own spot.
-+void render_duplicate_portraits(MenuItem* arg0) {
-+    s32 character = arg0->type - CHARACTER_SELECT_MENU_MARIO;
-+    s32 first = func_800AAFCC(character);
++// Once everyone has picked (OK), each portrait goes to its player's spot.
++// There is one portrait per character, which goes to the first player on it;
++// anyone else on the same character gets a copy that travels in step with it.
++static bool portraits_going_home(void) {
++    return (gPlayerSelectMenuSelection == PLAYER_SELECT_MENU_OK) ||
++           (gPlayerSelectMenuSelection == PLAYER_SELECT_MENU_OK_GO_BACK);
++}
++
++// Where player `p`'s portrait is drawn now. Returns true when it is their own
++// (on its way to, or at, their spot) rather than the shared one on the grid.
++static bool couch_player_portrait_pos(s32 p, s32* column, s32* row) {
++    s32 character;
++    s32 first;
++    MenuItem* item;
 +    Unk_D_800E70A0* grid;
 +    Unk_D_800E70A0* firstSpot;
++    Unk_D_800E70A0* spot;
 +    f32 total, left, progress;
-+    s32 p;
++    s16 fc, fr, sc, sr;
 +
-+    if ((first < 0) || (arg0->state != 2) || (gPlayerSelectMenuSelection != 3)) {
-+        return;
++    if ((p < 0) || (p >= (s32) ARRAY_COUNT(gCharacterGridSelections)) || (gCharacterGridSelections[p] == 0)) {
++        return false;
++    }
++    character = gCharacterGridSelections[p] - 1;
++    item = get_menu_item_character(character);
++    if (item == NULL) {
++        return false;
++    }
++    *column = item->column;
++    *row = item->row;
++    first = func_800AAFCC(character);
++    if ((first < 0) || (item->state != 2) || !portraits_going_home()) {
++        return false;
++    }
++    if (p == first) {
++        return true;
 +    }
 +    grid = &D_800E7108[0][character];
 +    firstSpot = couch_or_stock_portrait_spot(first);
-+    {
-+        s16 fc = firstSpot->column, fr = firstSpot->row;
-+        total = sqrtf((f32) ((fc - grid->column) * (fc - grid->column) + (fr - grid->row) * (fr - grid->row)));
-+        left = sqrtf((f32) ((fc - arg0->column) * (fc - arg0->column) + (fr - arg0->row) * (fr - arg0->row)));
-+        progress = (total < 1.0f) ? 1.0f : 1.0f - (left / total);
-+        if (progress < 0.0f) {
-+            progress = 0.0f;
++    fc = firstSpot->column;
++    fr = firstSpot->row;
++    spot = couch_or_stock_portrait_spot(p);
++    sc = spot->column;
++    sr = spot->row;
++    total = sqrtf((f32) ((fc - grid->column) * (fc - grid->column) + (fr - grid->row) * (fr - grid->row)));
++    left = sqrtf((f32) ((fc - item->column) * (fc - item->column) + (fr - item->row) * (fr - item->row)));
++    progress = (total < 1.0f) ? 1.0f : 1.0f - (left / total);
++    if (progress < 0.0f) {
++        progress = 0.0f;
++    }
++    // From its place on the grid to this player's spot.
++    *column = (s32) (grid->column + (sc - grid->column) * progress);
++    *row = (s32) (grid->row + (sr - grid->row) * progress);
++    return true;
++}
++
++void render_duplicate_portraits(MenuItem* arg0) {
++    s32 character = arg0->type - CHARACTER_SELECT_MENU_MARIO;
++    s32 first = func_800AAFCC(character);
++    s32 p;
++
++    if ((first < 0) || (arg0->state != 2) || !portraits_going_home()) {
++        return;
++    }
++    for (p = first + 1; p < (s32) ARRAY_COUNT(gCharacterGridSelections); p++) {
++        MenuItem copy;
++        s32 column, row;
++        if ((gCharacterGridSelections[p] != character + 1) || !couch_player_portrait_pos(p, &column, &row)) {
++            continue;
 +        }
-+        for (p = first + 1; p < (s32) ARRAY_COUNT(gCharacterGridSelections); p++) {
-+            MenuItem copy;
-+            Unk_D_800E70A0* spot;
-+            if (gCharacterGridSelections[p] != character + 1) {
-+                continue;
-+            }
-+            spot = couch_or_stock_portrait_spot(p);
-+            copy = *arg0;
-+            // From its place on the grid to this player's spot, in step with
-+            // the first portrait.
-+            copy.column = (s32) (grid->column + (spot->column - grid->column) * progress);
-+            copy.row = (s32) (grid->row + (spot->row - grid->row) * progress);
-+            func_800A12BC(&copy, D_800E7D54[character]);
-+            // The frame the portrait is showing now (drawing it through
-+            // func_8009A76C would step the animation again).
-+            if (D_8018DEE0[copy.D_8018DEE0_index].visible & 0x80000000) {
-+                gDisplayListHead = func_8009C434(gDisplayListHead, &D_8018DEE0[copy.D_8018DEE0_index], copy.column,
-+                                                 copy.row, copy.param1);
-+            }
++        copy = *arg0;
++        copy.column = column;
++        copy.row = row;
++        func_800A12BC(&copy, D_800E7D54[character]);
++        // The frame the portrait is showing now (drawing it through
++        // func_8009A76C would step the animation again).
++        if (D_8018DEE0[copy.D_8018DEE0_index].visible & 0x80000000) {
++            gDisplayListHead = func_8009C434(gDisplayListHead, &D_8018DEE0[copy.D_8018DEE0_index], copy.column,
++                                             copy.row, copy.param1);
 +        }
 +    }
 +}
@@ -625,7 +707,7 @@ index fa4cbabdf..c0fe5a968 100644
  // Where a picked character's portrait goes once everyone has picked. Stock:
  // the 1-4 player spots. Couch Party: where that player's view will be on the
  // split screen, so everyone can see where they'll be racing.
-@@ -10941,28 +11138,82 @@ void func_800AAC18(MenuItem* arg0) {
+@@ -10941,28 +11174,91 @@ void func_800AAC18(MenuItem* arg0) {
  
  // Couch Party cursors, for all 8 players: a thick frame in the player's colour
  // around the highlighted portrait and a numbered tag in its corner.
@@ -633,6 +715,10 @@ index fa4cbabdf..c0fe5a968 100644
 +static s32 couch_cursor_share_index(s32 playerId) {
 +    s32 k;
 +    s32 before = 0;
++    s32 column, row;
++    if (couch_player_portrait_pos(playerId, &column, &row)) {
++        return 0; // their own portrait now
++    }
 +    for (k = 0; k < playerId; k++) {
 +        if (gCharacterGridSelections[k] == gCharacterGridSelections[playerId]) {
 +            before++;
@@ -661,6 +747,7 @@ index fa4cbabdf..c0fe5a968 100644
 +    }
 +    x0 = portrait->column;
 +    y0 = portrait->row;
++    couch_player_portrait_pos(playerId, &x0, &y0); // their own copy, once picked
 +    n = couch_cursor_share_index(playerId);
 +    couch_player_color(playerId, &c[0], &c[1], &c[2]);
 +    src = couch_player_name(playerId);
@@ -711,17 +798,21 @@ index fa4cbabdf..c0fe5a968 100644
 +    }
 +    // Sharing a portrait: each frame just inside the one before.
 +    n = couch_cursor_share_index(playerId);
-+    x0 = arg0->column - 3 + n * 3;
-+    y0 = arg0->row - 3 + n * 3;
-+    x1 = arg0->column + 0x40 + 3 - n * 3;
-+    y1 = arg0->row + 0x4C + 3 - n * 3;
++    {
++        s32 column = arg0->column, row = arg0->row;
++        couch_player_portrait_pos(playerId, &column, &row); // their own copy, once picked
++        x0 = column - 3 + n * 3;
++        y0 = row - 3 + n * 3;
++        x1 = column + 0x40 + 3 - n * 3;
++        y1 = row + 0x4C + 3 - n * 3;
++    }
      if (gCharacterGridIsSelected[playerId]) {
 -        // Picked: pulse, like the stock cursors.
 +        // Picked: a white edge, flashing like the original.
          s32 t = gGlobalTimer % 16;
          alpha = 0x9F + ((t >= 8) ? ((16 - t) * 12) : (t * 12));
          if (alpha > 255) {
-@@ -10978,29 +11229,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
+@@ -10978,29 +11274,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
          gDisplayListHead = custom_texture_draw(gDisplayListHead, CUSTOM_TEX_CHARACTER_HIGHLIGHT, x0, y0, x1 - x0,
                                                 y1 - y0, c[0], c[1], c[2], alpha);
      } else {
@@ -772,7 +863,7 @@ index fa4cbabdf..c0fe5a968 100644
  }
  
  void update_couch_cursor(MenuItem* arg0) {
-@@ -12474,6 +12725,44 @@ void func_800ADF48(MenuItem* arg0) {
+@@ -12474,6 +12770,44 @@ void func_800ADF48(MenuItem* arg0) {
      UNUSED s32 stackPadding;
      struct Controller* controller;
  
