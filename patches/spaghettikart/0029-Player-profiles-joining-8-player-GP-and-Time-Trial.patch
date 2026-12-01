@@ -1,4 +1,4 @@
-From c5cc42101b06473abcf4de81d183468dd1efe30e Mon Sep 17 00:00:00 2001
+From 92193b24a8e2a46d217c03a19a36aaf87dbbb188 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -26,7 +26,7 @@ the right face button goes back in menus.
  src/port/leaderboard/Leaderboard.h       |   16 +-
  src/port/leaderboard/LeaderboardGame.cpp |  481 +++++---
  src/port/leaderboard/leaderboard_game.h  |    3 +
- src/port/localplay/localplay_render.c    |   88 ++
+ src/port/localplay/localplay_render.c    |  110 ++
  src/port/netplay/Netplay.cpp             |    1 -
  src/port/netplay/netrace.c               |    5 +-
  src/port/profiles/ProfileGhosts.cpp      |  268 +++++
@@ -49,7 +49,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 38 files changed, 2866 insertions(+), 278 deletions(-)
+ 38 files changed, 2888 insertions(+), 278 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -1711,10 +1711,17 @@ index 635ab6db6..341daf28b 100644
  // best lap), if the leaderboard has it; NULL otherwise.
  const char* leaderboard_record_name(u32 timeCs, s32 character, bool lap, bool dataScreen);
 diff --git a/src/port/localplay/localplay_render.c b/src/port/localplay/localplay_render.c
-index b550d48ad..926c42cb3 100644
+index b550d48ad..26791305a 100644
 --- a/src/port/localplay/localplay_render.c
 +++ b/src/port/localplay/localplay_render.c
-@@ -17,6 +17,9 @@
+@@ -11,12 +11,16 @@
+ #include "camera.h"
+ #include "code_800029B0.h"
+ #include "code_80057C60.h"
++#include "spawn_players.h"
+ #include "racing/skybox_and_splitscreen.h"
+ #include "port/netplay/netrace.h"
+ #include "port/couch/couch.h"
  #include "port/netplay/Netplay.h"
  #include "localplay.h"
  #include "localplay_internal.h"
@@ -1724,20 +1731,31 @@ index b550d48ad..926c42cb3 100644
  
  int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t native_width, uint32_t native_height,
                             uint8_t resize, bool forceFixedAspect);
-@@ -153,6 +156,89 @@ void localplay_capture_jumbotron(void* buffer) {
+@@ -153,6 +157,110 @@ void localplay_capture_jumbotron(void* buffer) {
      gDPSetScissor(gDisplayListHead++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
  }
  
 +// Races and battles: each other human driver's profile name, just above
 +// their kart, in this view. The projection is the one the race camera uses.
++static s32 i_strlen(const char* t) {
++    s32 n = 0;
++    while (t[n] != 0) {
++        n++;
++    }
++    return n;
++}
++
 +static void render_name_tags(s32 viewer) {
 +    Camera* cam = gScreenContexts[viewer].camera;
 +    f32 f[3], r[3], u[3], len, t, aspect;
 +    s32 k;
 +
-+    if (cam == NULL || !couch_race_active() || gModeSelection == TIME_TRIALS) {
++    if (cam == NULL || !couch_race_active()) {
 +        return;
 +    }
++    // Screen-space drawing, whether or not the HUD set it up for this view.
++    func_80057C60();
++    gSPClearGeometryMode(gDisplayListHead++, G_ZBUFFER);
 +    f[0] = cam->lookAt[0] - cam->pos[0];
 +    f[1] = cam->lookAt[1] - cam->pos[1];
 +    f[2] = cam->lookAt[2] - cam->pos[2];
@@ -1775,6 +1793,9 @@ index b550d48ad..926c42cb3 100644
 +        if (k == viewer || !(pl->type & PLAYER_EXISTS) || couch_player_retired(k)) {
 +            continue;
 +        }
++        if (couch_ghost_race() && !couch_ghost_left_start(k)) {
++            continue; // Time Trial: that ghost isn't drawn yet
++        }
 +        d[0] = pl->pos[0] - cam->pos[0];
 +        d[1] = pl->pos[1] + 16.0f - cam->pos[1]; // just above the driver's head
 +        d[2] = pl->pos[2] - cam->pos[2];
@@ -1789,9 +1810,10 @@ index b550d48ad..926c42cb3 100644
 +        }
 +        sx = 160.0f + x * 160.0f;
 +        sy = 120.0f - y * 120.0f;
-+        // Smaller further away, never tiny or huge.
-+        scale = 140.0f / z;
-+        scale = scale < 0.32f ? 0.32f : (scale > 0.6f ? 0.6f : scale);
++        // Smaller further away, but readable even when the view is a
++        // quarter of the screen or less.
++        scale = 260.0f / z;
++        scale = scale < 0.6f ? 0.6f : (scale > 1.0f ? 1.0f : scale);
 +
 +        src = couch_player_name(k);
 +        for (i = 0; i < 15 && src != NULL && src[i] != 0; i++) {
@@ -1802,19 +1824,25 @@ index b550d48ad..926c42cb3 100644
 +        couch_player_color(k, &cr, &cg, &cb);
 +        tx = (s32) sx;
 +        ty = (s32) sy;
-+        // A small pointer in the player's colour, then the name above it.
-+        for (i = 0; i < 3; i++) {
-+            gDisplayListHead = draw_box(gDisplayListHead, tx - 3 + i, ty - 4 + i, tx + 4 - i, ty - 3 + i, cr, cg, cb, 255);
++        // A pointer in the player's colour, then the name on a dark strip.
++        for (i = 0; i < 4; i++) {
++            gDisplayListHead = draw_box(gDisplayListHead, tx - 4 + i, ty - 5 + i, tx + 5 - i, ty - 4 + i, cr, cg, cb, 255);
++        }
++        {
++            s32 w = (s32) (8.0f * scale * (f32) i_strlen(name)) / 2 + 3;
++            s32 h = (s32) (16.0f * scale);
++            gDisplayListHead = draw_box(gDisplayListHead, tx - w, ty - 7 - h, tx + w, ty - 5, 0, 0, 0, 150);
++            gDisplayListHead = draw_box(gDisplayListHead, tx - w, ty - 6, tx + w, ty - 5, cr, cg, cb, 255);
 +        }
 +        set_text_color(TEXT_GREEN);
-+        print_text1_center_mode_1(tx, ty - 6, name, 0, scale, scale);
++        print_text1_center_mode_1(tx, ty - 8, name, 0, scale, scale);
 +    }
 +}
 +
  void localplay_render_views(void) {
      LPRect rects[NETRACE_MAX_HUMANS];
      s32 count = gNetHumanCount;
-@@ -211,6 +297,8 @@ void localplay_render_views(void) {
+@@ -211,6 +319,8 @@ void localplay_render_views(void) {
          gsSPSetFB(gDisplayListHead++, fb);
          render_screens(screen, RENDER_SCREEN_MODE_1P_PLAYER_ONE, 0, p);
          func_800591B4(); // minimap and other overlays, per view

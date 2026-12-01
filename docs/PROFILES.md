@@ -28,7 +28,8 @@
   the ghosts folder next to Spaghettify.exe.
 - VERSUS and LOCAL LAN as before.
 - Players may always pick the same character, in every mode.
-- In races and battles, other human players' profile names float above their kart.
+- In races, battles and Time Trials, other human players' profile names float
+  above their kart, on a dark strip in their colour.
 
 ## Pausing (2-8 players)
 - Anyone can pause. The top left shows whose profile paused the game.
