@@ -14,7 +14,9 @@
 - The first player in drives the menus. In every menu, B goes back.
 - Only that player drives the menus: the main menu, options, the course
   select, the results and records screens. On the character select everyone
-  picks their own character, but only that player can confirm OK or go back to
+  picks their own character (several may pick the same one; once everyone has
+  picked, each player's portrait goes to where their view will be), but only
+  that player can confirm OK or go back to
   the main menu. The one exception is RETIRE, which only the player who paused
   controls.
 - The main menu's OK sits at the bottom left, away from the players' pads.
@@ -42,6 +44,9 @@
 - BATTLE has no HUD layouts to cycle (C-Right does nothing): speed and race
   positions mean nothing there.
 - Every player can zoom their own camera out (C-Up / right stick up).
+- Split-screen races: the race positions (each racer's portrait, further right
+  the further round the lap) always run along the split line between the
+  views. C-Right only swaps the minimap and the speedometer.
 - Players may always pick the same character, in every mode.
 - In races, battles and Time Trials, other human players have a small pointer
   in their colour above their kart, with their profile name in plain white
