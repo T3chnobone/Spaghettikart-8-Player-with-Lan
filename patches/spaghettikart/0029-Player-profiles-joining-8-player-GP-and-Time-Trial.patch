@@ -1,4 +1,4 @@
-From c9957a5a0686ec52fa95e2f6894a583e065dde6b Mon Sep 17 00:00:00 2001
+From 9c643da5de0ad647d1f6b978676b41a09604d5aa Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -17,7 +17,7 @@ the right face button goes back in menus.
  src/code_80005FD0.c                      |    7 +
  src/code_80057C60.c                      |    7 +
  src/data/textures.c                      |   10 +-
- src/menu_items.c                         |  381 +++++--
+ src/menu_items.c                         |  406 +++++--
  src/menu_items.h                         |    2 +
  src/menus.c                              |   72 +-
  src/player_controller.c                  |   12 +
@@ -53,7 +53,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 42 files changed, 3223 insertions(+), 313 deletions(-)
+ 42 files changed, 3248 insertions(+), 313 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -169,7 +169,7 @@ index 6e518ba03..ee812e63e 100644
  };
  
 diff --git a/src/menu_items.c b/src/menu_items.c
-index fa4cbabdf..370c7d452 100644
+index fa4cbabdf..4d7e967e8 100644
 --- a/src/menu_items.c
 +++ b/src/menu_items.c
 @@ -1,8 +1,11 @@
@@ -378,11 +378,13 @@ index fa4cbabdf..370c7d452 100644
              break;
          case SUB_MENU_ERASE_QUIT:
          case SUB_MENU_ERASE_ERASE:
-@@ -8382,7 +8442,42 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
+@@ -8382,7 +8442,52 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
      print_text1_center_mode_1(arg0->column - 3, arg0->row, gTextMenuAnnounceGhost, 0, 0.85f, 0.85f);
  }
  
 +// Top left of the pause screen: whose profile paused the game.
++static bool sRetireConfirm = false; // RETIRE picked: "RETIRE?" yes/no showing
++
 +static void render_paused_by(void) {
 +    char text[32];
 +    const char* name;
@@ -394,11 +396,12 @@ index fa4cbabdf..370c7d452 100644
 +    } else {
 +        return;
 +    }
++    // Top centre.
 +    set_text_color(TEXT_YELLOW);
-+    print_text_mode_1(12, 22, "PAUSED BY", 0, 0.6f, 0.6f);
++    print_text1_center_mode_1(160, 22, "PAUSED BY", 0, 0.6f, 0.6f);
 +    snprintf(text, sizeof(text), "%s", name);
 +    set_text_color(TEXT_GREEN);
-+    print_text_mode_1(12, 38, text, 0, 0.8f, 0.8f);
++    print_text1_center_mode_1(160, 40, text, 0, 0.8f, 0.8f);
 +}
 +
 +// Couch Party, paused by someone who doesn't drive the menus: just RETIRE.
@@ -406,6 +409,13 @@ index fa4cbabdf..370c7d452 100644
 +    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 0x13F, 0xEF, 0, 0, 0, 140);
 +    set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_1);
 +    print_text1_center_mode_1(160, 104, "PAUSE", 0, 1.0f, 1.0f);
++    if (sRetireConfirm) {
++        text_rainbow_effect(0, 0, TEXT_GREEN);
++        print_text1_center_mode_1(160, 134, "RETIRE?", 0, 0.9f, 0.9f);
++        set_text_color(TEXT_YELLOW);
++        print_text1_center_mode_1(160, 162, "A YES   B NO", 0, 0.5f, 0.5f);
++        return;
++    }
 +    text_rainbow_effect(0, 0, TEXT_GREEN);
 +    print_text1_center_mode_1(160, 134, "RETIRE", 0, 0.9f, 0.9f);
 +    set_text_color(TEXT_YELLOW);
@@ -421,7 +431,7 @@ index fa4cbabdf..370c7d452 100644
      if (gIsGamePaused != 0) {
          switch (gModeSelection) {
              case TIME_TRIALS:
-@@ -8398,6 +8493,7 @@ void render_pause_menu(MenuItem* arg0) {
+@@ -8398,6 +8503,7 @@ void render_pause_menu(MenuItem* arg0) {
                  render_pause_battle(arg0);
                  break;
          }
@@ -429,7 +439,7 @@ index fa4cbabdf..370c7d452 100644
      }
  }
  
-@@ -8891,9 +8987,17 @@ void func_800A6154(MenuItem* arg0) {
+@@ -8891,9 +8997,17 @@ void func_800A6154(MenuItem* arg0) {
  // Players on the VS / Battle results: the couch party's players while its
  // results are up (races run as 1P), otherwise the stock player count.
  static s32 results_player_count(void) {
@@ -447,7 +457,7 @@ index fa4cbabdf..370c7d452 100644
  // Couch Party with 5-8 players: the four portraits don't fit, so the results
  // list everyone's place, player number, driver and wins in the game's font.
  static void couch_results_standings(MenuItem* arg0) {
-@@ -8917,6 +9021,18 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8917,6 +9031,18 @@ static void couch_results_standings(MenuItem* arg0) {
              set_text_color(TEXT_BLUE);
          }
          print_text_mode_1(0x30, row, (char*) sPlaceNames[place], 0, 0.7f, 0.7f);
@@ -466,7 +476,7 @@ index fa4cbabdf..370c7d452 100644
          sprintf(text, "%dP", player + 1);
          print_text_mode_1(0x5C, row, text, 0, 0.7f, 0.7f);
          print_text_mode_1(0x80, row, D_800E76A8[character & 7], 0, 0.7f, 0.7f);
-@@ -8925,6 +9041,16 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8925,6 +9051,16 @@ static void couch_results_standings(MenuItem* arg0) {
      }
  }
  
@@ -483,7 +493,7 @@ index fa4cbabdf..370c7d452 100644
  void func_800A638C(MenuItem* arg0) {
      UNUSED s32 temp_a0;
      s32 var_a1;
-@@ -8936,11 +9062,11 @@ void func_800A638C(MenuItem* arg0) {
+@@ -8936,11 +9072,11 @@ void func_800A638C(MenuItem* arg0) {
          gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 0x0000013F, 0x000000EF, 0, 0, 0, arg0->param1);
          set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_2);
          gDPSetPrimColor(gDisplayListHead++, 0, 0, 0x00, 0x00, 0x00, (arg0->param1 * 0xFF) / 100);
@@ -497,7 +507,7 @@ index fa4cbabdf..370c7d452 100644
      }
      switch (arg0->state) {
          default:
-@@ -10033,6 +10159,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
+@@ -10033,6 +10169,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
              }
              break;
      }
@@ -507,7 +517,7 @@ index fa4cbabdf..370c7d452 100644
  }
  
  void func_800A90D4(UNUSED s32 arg0, MenuItem* arg1) {
-@@ -10871,6 +11000,55 @@ void func_800AAB90(MenuItem* arg0) {
+@@ -10871,6 +11010,55 @@ void func_800AAB90(MenuItem* arg0) {
      }
  }
  
@@ -563,7 +573,7 @@ index fa4cbabdf..370c7d452 100644
  // Where a picked character's portrait goes once everyone has picked. Stock:
  // the 1-4 player spots. Couch Party: where that player's view will be on the
  // split screen, so everyone can see where they'll be racing.
-@@ -10941,28 +11119,82 @@ void func_800AAC18(MenuItem* arg0) {
+@@ -10941,28 +11129,82 @@ void func_800AAC18(MenuItem* arg0) {
  
  // Couch Party cursors, for all 8 players: a thick frame in the player's colour
  // around the highlighted portrait and a numbered tag in its corner.
@@ -659,7 +669,7 @@ index fa4cbabdf..370c7d452 100644
          s32 t = gGlobalTimer % 16;
          alpha = 0x9F + ((t >= 8) ? ((16 - t) * 12) : (t * 12));
          if (alpha > 255) {
-@@ -10978,29 +11210,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
+@@ -10978,29 +11220,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
          gDisplayListHead = custom_texture_draw(gDisplayListHead, CUSTOM_TEX_CHARACTER_HIGHLIGHT, x0, y0, x1 - x0,
                                                 y1 - y0, c[0], c[1], c[2], alpha);
      } else {
@@ -710,7 +720,7 @@ index fa4cbabdf..370c7d452 100644
  }
  
  void update_couch_cursor(MenuItem* arg0) {
-@@ -12474,6 +12706,29 @@ void func_800ADF48(MenuItem* arg0) {
+@@ -12474,6 +12716,44 @@ void func_800ADF48(MenuItem* arg0) {
      UNUSED s32 stackPadding;
      struct Controller* controller;
  
@@ -725,12 +735,27 @@ index fa4cbabdf..370c7d452 100644
 +            return;
 +        }
 +        controller = get_player_controller(gIsGamePaused - 1);
-+        if (controller->buttonPressed & A_BUTTON) {
-+            race_retire_player(gIsGamePaused - 1);
-+            play_sound2(SOUND_MENU_OK_CLICKED);
++        if (sRetireConfirm) {
++            // "RETIRE?": A yes, B no (back to the RETIRE choice).
++            if (controller->buttonPressed & A_BUTTON) {
++                sRetireConfirm = false;
++                race_retire_player(gIsGamePaused - 1);
++                play_sound2(SOUND_MENU_OK_CLICKED);
++            } else if (controller->buttonPressed & B_BUTTON) {
++                sRetireConfirm = false;
++                play_sound2(SOUND_MENU_GO_BACK);
++                return;
++            } else {
++                return;
++            }
++        } else if (controller->buttonPressed & A_BUTTON) {
++            sRetireConfirm = true; // ask first
++            play_sound2(SOUND_MENU_SELECT);
++            return;
 +        } else if (!(controller->buttonPressed & (START_BUTTON | B_BUTTON))) {
 +            return;
 +        }
++        sRetireConfirm = false;
 +        arg0->state = 0;
 +        gIsGamePaused = 0;
 +        func_8028DF38();

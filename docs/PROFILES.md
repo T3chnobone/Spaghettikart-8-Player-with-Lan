@@ -39,9 +39,11 @@
   above their kart, on a dark strip in their colour.
 
 ## Pausing (2-8 players)
-- Anyone can pause. The top left shows whose profile paused the game.
+- Anyone can pause. The top of the screen, in the middle, shows whose profile
+  paused the game.
 - The player who drives the main menu gets the full pause menu, including quit.
-- Everyone else gets just RETIRE: A retires and the others carry on; START or
+- Everyone else gets just RETIRE: A, then A again to confirm (B says no),
+  retires and the others carry on; START or
   B goes back to the race. A retired player's kart leaves the course (it isn't
   drawn, can't be bumped and is off the map; in a battle their balloons go),
   their screen shows only the track's records, and they are placed last.
