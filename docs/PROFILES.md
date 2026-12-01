@@ -12,6 +12,8 @@
   (Player 1, who drives the menus, uses C-Left / C-Right to pick again.)
 - B (the right face button on most pads) leaves and frees the slot.
 - The first player in drives the menus. In every menu, B goes back.
+- Joining is only on the main menu; the character select keeps the players who
+  joined there (B before picking still lets a player leave).
 
 ## Game modes
 - GRAND PRIX: 1 to 8 players.

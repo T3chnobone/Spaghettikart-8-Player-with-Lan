@@ -1,4 +1,4 @@
-From 4136d523e9f184a5b047681553df4374a8162c6f Mon Sep 17 00:00:00 2001
+From 03d27ff34e89d0b661355992fe5f79fc07b23aeb Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -16,11 +16,11 @@ the right face button goes back in menus.
  src/camera.c                             |    6 +-
  src/code_80057C60.c                      |    7 +
  src/data/textures.c                      |   10 +-
- src/menu_items.c                         |  259 ++++-
+ src/menu_items.c                         |  265 ++++-
  src/menu_items.h                         |    2 +
  src/menus.c                              |   72 +-
  src/player_controller.c                  |   12 +
- src/port/couch/CouchParty.cpp            |  157 ++-
+ src/port/couch/CouchParty.cpp            |  164 ++-
  src/port/couch/couch.h                   |   23 +
  src/port/leaderboard/Leaderboard.cpp     |   45 +-
  src/port/leaderboard/Leaderboard.h       |   16 +-
@@ -49,7 +49,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 38 files changed, 2936 insertions(+), 278 deletions(-)
+ 38 files changed, 2944 insertions(+), 283 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -143,7 +143,7 @@ index 6e518ba03..ee812e63e 100644
  };
  
 diff --git a/src/menu_items.c b/src/menu_items.c
-index fa4cbabdf..e445f9f6d 100644
+index fa4cbabdf..072036bba 100644
 --- a/src/menu_items.c
 +++ b/src/menu_items.c
 @@ -1,8 +1,11 @@
@@ -247,7 +247,20 @@ index fa4cbabdf..e445f9f6d 100644
                  break;
              case MENU_ITEM_UI_OK:
                  func_800A8564(arg0);
-@@ -6738,6 +6766,7 @@ void render_menus(MenuItem* arg0) {
+@@ -6696,8 +6724,10 @@ void render_menus(MenuItem* arg0) {
+             case CHARACTER_SELECT_MENU_3P_CURSOR:
+             case CHARACTER_SELECT_MENU_4P_CURSOR:
+                 temp_a0 = arg0->type - CHARACTER_SELECT_MENU_1P_CURSOR;
+-                if (gCouchParty) {
+-                    render_couch_cursor(arg0, temp_a0); // same numbered boxes for all 8 players
++                if (1) {
++                    // The same numbered box in the player's colour for 1-8
++                    // players (a single player gets it too).
++                    render_couch_cursor(arg0, temp_a0);
+                     break;
+                 }
+                 if (gCharacterGridSelections[temp_a0]) {
+@@ -6738,6 +6768,7 @@ void render_menus(MenuItem* arg0) {
              case CHARACTER_SELECT_MENU_WARIO:
              case CHARACTER_SELECT_MENU_BOWSER:
                   func_800A12BC(arg0, D_800E7D54[arg0->type - CHARACTER_SELECT_MENU_MARIO]);
@@ -255,7 +268,7 @@ index fa4cbabdf..e445f9f6d 100644
                  /* fallthrough */
              case MENU_ITEM_TYPE_0A0:
              case MENU_ITEM_TYPE_0A1:
-@@ -7178,6 +7207,23 @@ void func_800A0EB8(UNUSED MenuItem* arg0, s32 arg1) {
+@@ -7178,6 +7209,23 @@ void func_800A0EB8(UNUSED MenuItem* arg0, s32 arg1) {
      gDisplayListHead = render_menu_textures(gDisplayListHead, D_0200184C, (s32) temp_v0->column, (s32) temp_v0->row);
  }
  
@@ -279,7 +292,7 @@ index fa4cbabdf..e445f9f6d 100644
  // Fade alpha of a main menu column, as the stock pictures fade.
  static s32 couch_party_column_alpha(MenuItem* arg0) {
      s32 alpha = 255;
-@@ -7201,8 +7247,7 @@ void draw_couch_party_column_picture(MenuItem* arg0, s32 column) {
+@@ -7201,8 +7249,7 @@ void draw_couch_party_column_picture(MenuItem* arg0, s32 column) {
      MenuTexture* picture = seg2_menu_3p_column; // its first entry is the 64x54 picture
      s32 alpha = couch_party_column_alpha(arg0);
  
@@ -289,7 +302,7 @@ index fa4cbabdf..e445f9f6d 100644
                                             arg0->column + picture->dX, arg0->row + picture->dY, picture->width,
                                             picture->height, 255, 255, 255, alpha);
      // The rows below the picture, and the arrow (stock drawing, minus the picture).
-@@ -7240,10 +7285,8 @@ void draw_couch_party_column_title(MenuItem* arg0, char* line1, char* line2) {
+@@ -7240,10 +7287,8 @@ void draw_couch_party_column_title(MenuItem* arg0, char* line1, char* line2) {
      if (alpha < 128) {
          return;
      }
@@ -302,7 +315,7 @@ index fa4cbabdf..e445f9f6d 100644
      print_text1_center_mode_1(x + 32, y + 22, line1, 0, 0.62f, 0.75f);
      print_text1_center_mode_1(x + 32, y + 40, line2, 0, 0.62f, 0.75f);
  }
-@@ -7579,16 +7622,31 @@ void func_800A1FB0(MenuItem* arg0) {
+@@ -7579,16 +7624,31 @@ void func_800A1FB0(MenuItem* arg0) {
          case SUB_MENU_OPTION_SOUND_MODE:
          case SUB_MENU_OPTION_COPY_CONTROLLER_PAK:
          case SUB_MENU_OPTION_ERASE_ALL_DATA:
@@ -339,7 +352,7 @@ index fa4cbabdf..e445f9f6d 100644
              break;
          case SUB_MENU_ERASE_QUIT:
          case SUB_MENU_ERASE_ERASE:
-@@ -8382,7 +8440,42 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
+@@ -8382,7 +8442,42 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
      print_text1_center_mode_1(arg0->column - 3, arg0->row, gTextMenuAnnounceGhost, 0, 0.85f, 0.85f);
  }
  
@@ -382,7 +395,7 @@ index fa4cbabdf..e445f9f6d 100644
      if (gIsGamePaused != 0) {
          switch (gModeSelection) {
              case TIME_TRIALS:
-@@ -8398,6 +8491,7 @@ void render_pause_menu(MenuItem* arg0) {
+@@ -8398,6 +8493,7 @@ void render_pause_menu(MenuItem* arg0) {
                  render_pause_battle(arg0);
                  break;
          }
@@ -390,7 +403,7 @@ index fa4cbabdf..e445f9f6d 100644
      }
  }
  
-@@ -8891,9 +8985,17 @@ void func_800A6154(MenuItem* arg0) {
+@@ -8891,9 +8987,17 @@ void func_800A6154(MenuItem* arg0) {
  // Players on the VS / Battle results: the couch party's players while its
  // results are up (races run as 1P), otherwise the stock player count.
  static s32 results_player_count(void) {
@@ -408,7 +421,7 @@ index fa4cbabdf..e445f9f6d 100644
  // Couch Party with 5-8 players: the four portraits don't fit, so the results
  // list everyone's place, player number, driver and wins in the game's font.
  static void couch_results_standings(MenuItem* arg0) {
-@@ -8917,6 +9019,18 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8917,6 +9021,18 @@ static void couch_results_standings(MenuItem* arg0) {
              set_text_color(TEXT_BLUE);
          }
          print_text_mode_1(0x30, row, (char*) sPlaceNames[place], 0, 0.7f, 0.7f);
@@ -427,7 +440,7 @@ index fa4cbabdf..e445f9f6d 100644
          sprintf(text, "%dP", player + 1);
          print_text_mode_1(0x5C, row, text, 0, 0.7f, 0.7f);
          print_text_mode_1(0x80, row, D_800E76A8[character & 7], 0, 0.7f, 0.7f);
-@@ -8925,6 +9039,16 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8925,6 +9041,16 @@ static void couch_results_standings(MenuItem* arg0) {
      }
  }
  
@@ -444,7 +457,7 @@ index fa4cbabdf..e445f9f6d 100644
  void func_800A638C(MenuItem* arg0) {
      UNUSED s32 temp_a0;
      s32 var_a1;
-@@ -8936,11 +9060,11 @@ void func_800A638C(MenuItem* arg0) {
+@@ -8936,11 +9062,11 @@ void func_800A638C(MenuItem* arg0) {
          gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 0x0000013F, 0x000000EF, 0, 0, 0, arg0->param1);
          set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_2);
          gDPSetPrimColor(gDisplayListHead++, 0, 0, 0x00, 0x00, 0x00, (arg0->param1 * 0xFF) / 100);
@@ -458,7 +471,7 @@ index fa4cbabdf..e445f9f6d 100644
      }
      switch (arg0->state) {
          default:
-@@ -10033,6 +10157,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
+@@ -10033,6 +10159,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
              }
              break;
      }
@@ -468,7 +481,7 @@ index fa4cbabdf..e445f9f6d 100644
  }
  
  void func_800A90D4(UNUSED s32 arg0, MenuItem* arg1) {
-@@ -10871,6 +10998,50 @@ void func_800AAB90(MenuItem* arg0) {
+@@ -10871,6 +11000,50 @@ void func_800AAB90(MenuItem* arg0) {
      }
  }
  
@@ -519,7 +532,7 @@ index fa4cbabdf..e445f9f6d 100644
  // Where a picked character's portrait goes once everyone has picked. Stock:
  // the 1-4 player spots. Couch Party: where that player's view will be on the
  // split screen, so everyone can see where they'll be racing.
-@@ -10942,10 +11113,6 @@ void func_800AAC18(MenuItem* arg0) {
+@@ -10942,10 +11115,6 @@ void func_800AAC18(MenuItem* arg0) {
  // Couch Party cursors, for all 8 players: a thick frame in the player's colour
  // around the highlighted portrait and a numbered tag in its corner.
  void render_couch_cursor(MenuItem* arg0, s32 playerId) {
@@ -530,7 +543,7 @@ index fa4cbabdf..e445f9f6d 100644
      static char* const sNumbers[8] = { "1", "2", "3", "4", "5", "6", "7", "8" };
      const u8* c;
      s32 x0 = arg0->column;
-@@ -10960,7 +11127,12 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
+@@ -10960,7 +11129,12 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
          (gCharacterGridSelections[playerId] == 0)) {
          return;
      }
@@ -544,7 +557,7 @@ index fa4cbabdf..e445f9f6d 100644
      if (gCharacterGridIsSelected[playerId]) {
          // Picked: pulse, like the stock cursors.
          s32 t = gGlobalTimer % 16;
-@@ -12474,6 +12646,29 @@ void func_800ADF48(MenuItem* arg0) {
+@@ -12474,6 +12648,29 @@ void func_800ADF48(MenuItem* arg0) {
      UNUSED s32 stackPadding;
      struct Controller* controller;
  
@@ -771,7 +784,7 @@ index 2b292a175..1f4d02728 100644
                          handle_a_press_for_player_during_race(gPlayerOne, gControllerOne, 0);
                          temp_v0_3 = gPlayerTwo->type;
 diff --git a/src/port/couch/CouchParty.cpp b/src/port/couch/CouchParty.cpp
-index 5ee4b503c..2c1d35726 100644
+index 5ee4b503c..f7488870a 100644
 --- a/src/port/couch/CouchParty.cpp
 +++ b/src/port/couch/CouchParty.cpp
 @@ -25,6 +25,7 @@ extern "C" {
@@ -837,7 +850,18 @@ index 5ee4b503c..2c1d35726 100644
  }
  
  // LAN GAME: everyone in the session has a cursor from the start.
-@@ -409,7 +431,7 @@ const char* CharacterName(int character) {
+@@ -238,9 +260,7 @@ void SelectInput(OSContPad* pads) {
+         for (int port = 0; port < MAXCONTROLLERS; port++) {
+             int k = SlotForPort(port);
+             if (k < 0) {
+-                if (pressed[port] & (A_BUTTON | START_BUTTON)) {
+-                    Join(port);
+-                }
++                continue; // players join on the main menu, not here
+             } else if (k > 0 && (pressed[port] & B_BUTTON) && !gCharacterGridIsSelected[k] &&
+                        (gPlayerSelectMenuSelection == PLAYER_SELECT_MENU_MAIN)) {
+                 // B before picking: that player leaves (player 1's B goes back, as usual).
+@@ -409,7 +429,7 @@ const char* CharacterName(int character) {
  }
  
  bool UniqueCharacters() {
@@ -846,7 +870,7 @@ index 5ee4b503c..2c1d35726 100644
  }
  
  void ChooseResult(int option) {
-@@ -453,6 +475,7 @@ extern "C" void couch_lan_begin(s32 total) {
+@@ -453,6 +473,7 @@ extern "C" void couch_lan_begin(s32 total) {
      sPlaces = {};
      sResultsReady = false;
      sFinishOrder.clear();
@@ -854,7 +878,7 @@ index 5ee4b503c..2c1d35726 100644
      sEliminated.clear();
      LanRoster(std::clamp<int>(total, 1, kMaxPlayers));
      GameUI::ShowCouchResults(false);
-@@ -541,6 +564,10 @@ extern "C" void couch_filter_pads(OSContPad* pads) {
+@@ -541,6 +562,10 @@ extern "C" void couch_filter_pads(OSContPad* pads) {
          std::memset(pads, 0, sizeof(OSContPad) * MAXCONTROLLERS);
          return;
      }
@@ -865,7 +889,7 @@ index 5ee4b503c..2c1d35726 100644
      if (!gCouchParty) {
          return;
      }
-@@ -582,7 +609,10 @@ extern "C" void couch_on_setup_race(void) {
+@@ -582,7 +607,10 @@ extern "C" void couch_on_setup_race(void) {
      gPlayerCountSelection1 = 1;
      gScreenModeSelection = SCREEN_MODE_1P;
      ApplyRoster();
@@ -876,7 +900,7 @@ index 5ee4b503c..2c1d35726 100644
      sEliminated.clear();
      sResults = Results{};
      sResultsReady = false;
-@@ -603,11 +633,29 @@ static s32 NormalizeMenu(s32 menuSelection) {
+@@ -603,11 +631,29 @@ static s32 NormalizeMenu(s32 menuSelection) {
      }
  }
  
@@ -907,7 +931,7 @@ index 5ee4b503c..2c1d35726 100644
      if (menu == MAIN_MENU && sLanMode) {
          // A LAN GAME ends back at the main menu (every PC on the same frame).
          Netplay_EndSession("Back to the main menu");
-@@ -625,6 +673,9 @@ extern "C" void couch_on_load_menu(s32 menuSelection) {
+@@ -625,6 +671,9 @@ extern "C" void couch_on_load_menu(s32 menuSelection) {
              gPlayerCount = (s8) couch_menu_column();
              gPlayerCountSelection1 = couch_menu_column();
              gScreenModeSelection = SCREEN_MODE_3P_4P_SPLITSCREEN;
@@ -917,7 +941,7 @@ index 5ee4b503c..2c1d35726 100644
              break;
          default:
              CouchOff();
-@@ -700,11 +751,49 @@ extern "C" bool couch_select_can_finish(void) {
+@@ -700,11 +749,49 @@ extern "C" bool couch_select_can_finish(void) {
      return !couch_select_active() || JoinedCount() >= 2;
  }
  
@@ -968,7 +992,7 @@ index 5ee4b503c..2c1d35726 100644
  }
  
  extern "C" void couch_battle_eliminated(s32 playerId) {
-@@ -713,6 +802,47 @@ extern "C" void couch_battle_eliminated(s32 playerId) {
+@@ -713,6 +800,50 @@ extern "C" void couch_battle_eliminated(s32 playerId) {
      }
  }
  
@@ -1008,6 +1032,9 @@ index 5ee4b503c..2c1d35726 100644
 +extern "C" void couch_player_color(s32 playerId, u8* r, u8* g, u8* b) {
 +    int k = std::clamp<int>(playerId, 0, kMaxPlayers - 1);
 +    int port = couch_select_active() ? sSlotPort[k] : (sCommitted ? sPorts[k] : sSlotPort[k]);
++    if (!gCouchParty && !sLanMode) {
++        port = roster_port(k); // one player: the colour they joined with on the main menu
++    }
 +    if (sLanMode || port < 0 || !roster_color_for_port(port, r, g, b)) {
 +        roster_slot_color(k, r, g, b);
 +    }
@@ -1016,7 +1043,7 @@ index 5ee4b503c..2c1d35726 100644
  extern "C" void couch_on_race_over(void) {
      Results r;
      r.active = true;
-@@ -736,13 +866,20 @@ extern "C" void couch_on_race_over(void) {
+@@ -736,13 +867,20 @@ extern "C" void couch_on_race_over(void) {
          order = sFinishOrder;
          std::vector<int> rest;
          for (int k = 0; k < sCount; k++) {
