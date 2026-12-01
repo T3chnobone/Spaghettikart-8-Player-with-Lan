@@ -1,4 +1,4 @@
-From 18bb90821475e7ddbbb528d341c20aaf2ea021ad Mon Sep 17 00:00:00 2001
+From ac29e72b5c81f1d53cba0152bb68701b555e23d8 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -11,38 +11,70 @@ Trial for 2-8 players as ghosts with times saved per profile; name tags
 over human drivers; widescreen menu backgrounds; same character allowed;
 the right face button goes back in menus.
 ---
+ libultraship                             |    2 +-
+ src/actors/kiwano_fruit/update.inc.c     |    2 +-
  src/camera.c                             |    6 +-
  src/code_80057C60.c                      |    7 +
  src/data/textures.c                      |   10 +-
- src/menu_items.c                         |  209 +++-
+ src/menu_items.c                         |  211 +++-
  src/menu_items.h                         |    2 +
- src/menus.c                              |   45 +-
+ src/menus.c                              |   72 +-
  src/player_controller.c                  |   12 +
  src/port/couch/CouchParty.cpp            |  157 ++-
  src/port/couch/couch.h                   |   23 +
- src/port/leaderboard/LeaderboardGame.cpp |  316 +++---
- src/port/localplay/localplay_render.c    |   86 ++
+ src/port/leaderboard/Leaderboard.cpp     |   45 +-
+ src/port/leaderboard/Leaderboard.h       |   16 +-
+ src/port/leaderboard/LeaderboardGame.cpp |  446 +++++---
+ src/port/leaderboard/leaderboard_game.h  |    3 +
+ src/port/localplay/localplay_render.c    |   88 ++
+ src/port/netplay/Netplay.cpp             |    1 -
  src/port/netplay/netrace.c               |    5 +-
- src/port/profiles/Profiles.cpp           | 1135 ++++++++++++++++++++++
- src/port/profiles/profiles.h             |   57 ++
+ src/port/profiles/ProfileGhosts.cpp      |  268 +++++
+ src/port/profiles/Profiles.cpp           | 1323 ++++++++++++++++++++++
+ src/port/profiles/profile_ghosts.h       |   37 +
+ src/port/profiles/profiles.h             |   61 +
  src/port/textures/CustomTextures.cpp     |    4 +-
  src/port/textures/custom_textures.h      |    5 +
  src/port/ui/GameDraw.h                   |   25 +
  src/port/ui/LeaderboardWindow.cpp        |    2 +-
- src/port/ui/PortMenu.cpp                 |    4 +-
- src/racing/race_logic.c                  |   87 +-
+ src/port/ui/PortMenu.cpp                 |    7 -
+ src/racing/actors.c                      |    4 +-
+ src/racing/race_logic.c                  |  100 +-
  src/racing/race_logic.h                  |    2 +
  src/render_objects.c                     |   16 +-
  src/render_player.c                      |   24 +-
- src/replays.c                            |    4 +
- src/spawn_players.c                      |   56 ++
+ src/replays.c                            |   40 +-
+ src/spawn_players.c                      |   56 +
  src/spawn_players.h                      |    4 +
- src/update_objects.c                     |   12 +-
+ src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
- 28 files changed, 2081 insertions(+), 235 deletions(-)
+ tools/blender/fast64                     |    2 +-
+ 38 files changed, 2825 insertions(+), 278 deletions(-)
+ create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
+ create mode 100644 src/port/profiles/profile_ghosts.h
  create mode 100644 src/port/profiles/profiles.h
 
+diff --git a/libultraship b/libultraship
+index 3a50a0a57..c7afa041d 160000
+--- a/libultraship
++++ b/libultraship
+@@ -1 +1 @@
+-Subproject commit 3a50a0a57eb69e91c4d3ce4b2a0952f7d0a5ae1e
++Subproject commit c7afa041d3429716d86221d5021576de21578462
+diff --git a/src/actors/kiwano_fruit/update.inc.c b/src/actors/kiwano_fruit/update.inc.c
+index c4433a306..9cdb9f67b 100644
+--- a/src/actors/kiwano_fruit/update.inc.c
++++ b/src/actors/kiwano_fruit/update.inc.c
+@@ -58,7 +58,7 @@ void update_actor_kiwano_fruit(struct KiwanoFruit* fruit) {
+                     player->velocity[2] -= temp_f14 * 0.7f;
+                     func_800C9060(player - gPlayerOne, SOUND_ARG_LOAD(0x19, 0x00, 0x70, 0x18));
+                     if (gModeSelection != GRAND_PRIX) {
+-                        gPostTimeTrialReplayCannotSave = 1;
++                        /* the run is still saved as a ghost */
+                     }
+                 }
+             }
 diff --git a/src/camera.c b/src/camera.c
 index 2654cad81..fdcdb9d2c 100644
 --- a/src/camera.c
@@ -111,10 +143,13 @@ index 6e518ba03..ee812e63e 100644
  };
  
 diff --git a/src/menu_items.c b/src/menu_items.c
-index fa4cbabdf..9b76e29c6 100644
+index fa4cbabdf..2b43e5c08 100644
 --- a/src/menu_items.c
 +++ b/src/menu_items.c
-@@ -3,6 +3,7 @@
+@@ -1,8 +1,10 @@
++#include "port/profiles/profile_ghosts.h"
+ #include "port/couch/couch.h"
+ #include "port/localplay/localplay.h"
  #include "port/leaderboard/leaderboard_game.h"
  #include "port/couch/lan_setup.h"
  #include "port/textures/custom_textures.h"
@@ -122,7 +157,15 @@ index fa4cbabdf..9b76e29c6 100644
  #include <libultraship.h>
  #include <stdio.h>
  #include "port/netplay/netrace.h"
-@@ -6562,13 +6563,23 @@ void render_menus(MenuItem* arg0) {
+@@ -2620,6 +2622,7 @@ void func_80094A64(UNUSED struct GfxPool* pool) {
+             break;
+     }
+     leaderboard_render_menus(); // DATA screen: the top 10 page
++    roster_render_overlay();    // the profile page, over the menus
+ 
+     func_8009CA2C();
+     gCycleFlashMenu += 1;
+@@ -6562,13 +6565,23 @@ void render_menus(MenuItem* arg0) {
                                       gBackgroundColor[arg0->type - MAIN_MENU_BACKGROUND].blue,
                                       gBackgroundColor[arg0->type - MAIN_MENU_BACKGROUND].alpha);
                  gSPGrayscale(gDisplayListHead++, true);
@@ -148,7 +191,7 @@ index fa4cbabdf..9b76e29c6 100644
                  if (CVarGetInteger("gShowSpaghettiVersion", true)) {
                      draw_version();
                      draw_debug();
-@@ -6580,21 +6591,33 @@ void render_menus(MenuItem* arg0) {
+@@ -6580,21 +6593,33 @@ void render_menus(MenuItem* arg0) {
              case MENU_ITEM_UI_4P_GAME:
                  var_a1 = arg0->type - MENU_ITEM_UI_1P_GAME;
                  func_800A8270(var_a1, arg0);
@@ -194,7 +237,7 @@ index fa4cbabdf..9b76e29c6 100644
                  break;
              case MENU_ITEM_UI_OK:
                  func_800A8564(arg0);
-@@ -7178,6 +7201,23 @@ void func_800A0EB8(UNUSED MenuItem* arg0, s32 arg1) {
+@@ -7178,6 +7203,23 @@ void func_800A0EB8(UNUSED MenuItem* arg0, s32 arg1) {
      gDisplayListHead = render_menu_textures(gDisplayListHead, D_0200184C, (s32) temp_v0->column, (s32) temp_v0->row);
  }
  
@@ -218,7 +261,7 @@ index fa4cbabdf..9b76e29c6 100644
  // Fade alpha of a main menu column, as the stock pictures fade.
  static s32 couch_party_column_alpha(MenuItem* arg0) {
      s32 alpha = 255;
-@@ -7201,8 +7241,7 @@ void draw_couch_party_column_picture(MenuItem* arg0, s32 column) {
+@@ -7201,8 +7243,7 @@ void draw_couch_party_column_picture(MenuItem* arg0, s32 column) {
      MenuTexture* picture = seg2_menu_3p_column; // its first entry is the 64x54 picture
      s32 alpha = couch_party_column_alpha(arg0);
  
@@ -228,7 +271,7 @@ index fa4cbabdf..9b76e29c6 100644
                                             arg0->column + picture->dX, arg0->row + picture->dY, picture->width,
                                             picture->height, 255, 255, 255, alpha);
      // The rows below the picture, and the arrow (stock drawing, minus the picture).
-@@ -7240,10 +7279,8 @@ void draw_couch_party_column_title(MenuItem* arg0, char* line1, char* line2) {
+@@ -7240,10 +7281,8 @@ void draw_couch_party_column_title(MenuItem* arg0, char* line1, char* line2) {
      if (alpha < 128) {
          return;
      }
@@ -241,12 +284,12 @@ index fa4cbabdf..9b76e29c6 100644
      print_text1_center_mode_1(x + 32, y + 22, line1, 0, 0.62f, 0.75f);
      print_text1_center_mode_1(x + 32, y + 40, line2, 0, 0.62f, 0.75f);
  }
-@@ -7579,16 +7616,34 @@ void func_800A1FB0(MenuItem* arg0) {
+@@ -7579,16 +7618,31 @@ void func_800A1FB0(MenuItem* arg0) {
          case SUB_MENU_OPTION_SOUND_MODE:
          case SUB_MENU_OPTION_COPY_CONTROLLER_PAK:
          case SUB_MENU_OPTION_ERASE_ALL_DATA:
-+            // Rows a little closer than the original so CREATE PROFILE,
-+            // MANAGE PROFILES and VIDEO SETTINGS fit under them.
++            // Rows a little closer than the original so PROFILES and VIDEO
++            // SETTINGS fit under them.
 +#define OPTION_ROW_Y(i) (0x48 + (0x18 * (i)))
              for (i = 0; i < ARRAY_COUNT(gTextOptionMenu); i++) {
 -                set_text_color_rainbow_if_selected(gSubMenuSelection - SUB_MENU_OPTION_MIN, i, 3);
@@ -264,14 +307,11 @@ index fa4cbabdf..9b76e29c6 100644
              set_text_color(TEXT_GREEN);
 -            print_text1_center_mode_1(0x000000E6, 0x00000078, gSoundModeNames[gSoundMode], 0, 1.0f, 1.0f);
 +            print_text1_center_mode_1(0x000000E6, OPTION_ROW_Y(1), gSoundModeNames[gSoundMode], 0, 1.0f, 1.0f);
-+            // Player profiles: CREATE PROFILE and MANAGE PROFILES (their
-+            // screens are drawn over the page).
++            // PROFILES (its page is drawn over the menus) and VIDEO SETTINGS.
 +            set_text_color_rainbow_if_selected(roster_options_focus_row() == 1 ? 0 : 1, 0, 3);
-+            print_text_mode_1(0x00000032, OPTION_ROW_Y(4), "CREATE PROFILE", 0, 0.9f, 1.0f);
++            print_text_mode_1(0x00000032, OPTION_ROW_Y(4), "PROFILES", 0, 0.9f, 1.0f);
 +            set_text_color_rainbow_if_selected(roster_options_focus_row() == 2 ? 0 : 1, 0, 3);
-+            print_text_mode_1(0x00000032, OPTION_ROW_Y(5), "MANAGE PROFILES", 0, 0.9f, 1.0f);
-+            set_text_color_rainbow_if_selected(roster_options_focus_row() == 3 ? 0 : 1, 0, 3);
-+            print_text_mode_1(0x00000032, OPTION_ROW_Y(6), "VIDEO SETTINGS", 0, 0.9f, 1.0f);
++            print_text_mode_1(0x00000032, OPTION_ROW_Y(5), "VIDEO SETTINGS", 0, 0.9f, 1.0f);
 +            if (roster_options_focus_row() != 0) {
 +                spE0.column = 0x0032;
 +                spE0.row = OPTION_ROW_Y(3 + roster_options_focus_row());
@@ -281,7 +321,7 @@ index fa4cbabdf..9b76e29c6 100644
              break;
          case SUB_MENU_ERASE_QUIT:
          case SUB_MENU_ERASE_ERASE:
-@@ -8382,7 +8437,42 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
+@@ -8382,7 +8436,42 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
      print_text1_center_mode_1(arg0->column - 3, arg0->row, gTextMenuAnnounceGhost, 0, 0.85f, 0.85f);
  }
  
@@ -324,7 +364,7 @@ index fa4cbabdf..9b76e29c6 100644
      if (gIsGamePaused != 0) {
          switch (gModeSelection) {
              case TIME_TRIALS:
-@@ -8398,6 +8488,7 @@ void render_pause_menu(MenuItem* arg0) {
+@@ -8398,6 +8487,7 @@ void render_pause_menu(MenuItem* arg0) {
                  render_pause_battle(arg0);
                  break;
          }
@@ -332,7 +372,7 @@ index fa4cbabdf..9b76e29c6 100644
      }
  }
  
-@@ -8891,9 +8982,17 @@ void func_800A6154(MenuItem* arg0) {
+@@ -8891,9 +8981,17 @@ void func_800A6154(MenuItem* arg0) {
  // Players on the VS / Battle results: the couch party's players while its
  // results are up (races run as 1P), otherwise the stock player count.
  static s32 results_player_count(void) {
@@ -350,7 +390,7 @@ index fa4cbabdf..9b76e29c6 100644
  // Couch Party with 5-8 players: the four portraits don't fit, so the results
  // list everyone's place, player number, driver and wins in the game's font.
  static void couch_results_standings(MenuItem* arg0) {
-@@ -8917,6 +9016,18 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8917,6 +9015,18 @@ static void couch_results_standings(MenuItem* arg0) {
              set_text_color(TEXT_BLUE);
          }
          print_text_mode_1(0x30, row, (char*) sPlaceNames[place], 0, 0.7f, 0.7f);
@@ -369,7 +409,7 @@ index fa4cbabdf..9b76e29c6 100644
          sprintf(text, "%dP", player + 1);
          print_text_mode_1(0x5C, row, text, 0, 0.7f, 0.7f);
          print_text_mode_1(0x80, row, D_800E76A8[character & 7], 0, 0.7f, 0.7f);
-@@ -8925,6 +9036,16 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8925,6 +9035,16 @@ static void couch_results_standings(MenuItem* arg0) {
      }
  }
  
@@ -386,7 +426,7 @@ index fa4cbabdf..9b76e29c6 100644
  void func_800A638C(MenuItem* arg0) {
      UNUSED s32 temp_a0;
      s32 var_a1;
-@@ -8936,11 +9057,11 @@ void func_800A638C(MenuItem* arg0) {
+@@ -8936,11 +9056,11 @@ void func_800A638C(MenuItem* arg0) {
          gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 0x0000013F, 0x000000EF, 0, 0, 0, arg0->param1);
          set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_2);
          gDPSetPrimColor(gDisplayListHead++, 0, 0, 0x00, 0x00, 0x00, (arg0->param1 * 0xFF) / 100);
@@ -400,7 +440,17 @@ index fa4cbabdf..9b76e29c6 100644
      }
      switch (arg0->state) {
          default:
-@@ -10942,10 +11063,6 @@ void func_800AAC18(MenuItem* arg0) {
+@@ -10033,6 +10153,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
+             }
+             break;
+     }
++    if (gSubMenuSelection != SUB_MENU_MAP_SELECT_CUP) {
++        profile_ghost_render_course_select(); // whose ghost to race (Time Trial)
++    }
+ }
+ 
+ void func_800A90D4(UNUSED s32 arg0, MenuItem* arg1) {
+@@ -10942,10 +11065,6 @@ void func_800AAC18(MenuItem* arg0) {
  // Couch Party cursors, for all 8 players: a thick frame in the player's colour
  // around the highlighted portrait and a numbered tag in its corner.
  void render_couch_cursor(MenuItem* arg0, s32 playerId) {
@@ -411,7 +461,7 @@ index fa4cbabdf..9b76e29c6 100644
      static char* const sNumbers[8] = { "1", "2", "3", "4", "5", "6", "7", "8" };
      const u8* c;
      s32 x0 = arg0->column;
-@@ -10960,7 +11077,12 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
+@@ -10960,7 +11079,12 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
          (gCharacterGridSelections[playerId] == 0)) {
          return;
      }
@@ -425,7 +475,7 @@ index fa4cbabdf..9b76e29c6 100644
      if (gCharacterGridIsSelected[playerId]) {
          // Picked: pulse, like the stock cursors.
          s32 t = gGlobalTimer % 16;
-@@ -12474,6 +12596,29 @@ void func_800ADF48(MenuItem* arg0) {
+@@ -12474,6 +12598,29 @@ void func_800ADF48(MenuItem* arg0) {
      UNUSED s32 stackPadding;
      struct Controller* controller;
  
@@ -476,10 +526,15 @@ index 4e8697527..eb507faf0 100644
  void update_couch_cursor(MenuItem*);
  void func_800A10CC(MenuItem*);
 diff --git a/src/menus.c b/src/menus.c
-index 9daba8a69..909c0bda3 100644
+index 9daba8a69..7dad6deb6 100644
 --- a/src/menus.c
 +++ b/src/menus.c
-@@ -104,31 +104,33 @@ const s8 sScreenModePlayerTable[] = { SCREEN_MODE_1P, SCREEN_MODE_2P_SPLITSCREEN
+@@ -1,3 +1,4 @@
++#include "port/profiles/profile_ghosts.h"
+ #include "port/couch/couch.h"
+ #include "port/netplay/netrace.h"
+ #include <libultraship.h>
+@@ -104,31 +105,33 @@ const s8 sScreenModePlayerTable[] = { SCREEN_MODE_1P, SCREEN_MODE_2P_SPLITSCREEN
  const s8 sScreenModePlayerCount[] = { 1, 2, 2, 3, 4 };
  
  // Set indexed slots numbers for one-two-three-four mode selection
@@ -526,7 +581,7 @@ index 9daba8a69..909c0bda3 100644
  };
  
  // Map from character grid position id to character id
-@@ -1329,7 +1331,14 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -1329,7 +1332,14 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
                  break;
              }
              case MAIN_MENU_PLAYER_SELECT: {
@@ -542,7 +597,7 @@ index 9daba8a69..909c0bda3 100644
                  if ((btnAndStick & R_JPAD) && gPlayerCount < 4) {
                      gPlayerCount += 1;
                      reset_cycle_flash_menu();
-@@ -1489,7 +1498,9 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -1489,7 +1499,9 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
                  } else if (btnAndStick & A_BUTTON) {
                      // L800B31DC
                      reset_cycle_flash_menu();
@@ -553,7 +608,7 @@ index 9daba8a69..909c0bda3 100644
                          func_8009E258();
                          play_sound2(SOUND_MENU_DATA);
                      } else { // BEGIN
-@@ -1532,6 +1543,8 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -1532,6 +1544,8 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
                      func_8009E1C0();
                      play_sound2(SOUND_MENU_OK_CLICKED);
                      setup_game_mode_selected();
@@ -562,15 +617,56 @@ index 9daba8a69..909c0bda3 100644
                      newMode = gGameModePlayerSelection[gPlayerCount - 1][gGameModeMenuColumn[gPlayerCount - 1]];
                  } else {
                      newMode = gGameModePlayerSelection[gPlayerCount - 1][gGameModeMenuColumn[gPlayerCount - 1]];
-@@ -1560,7 +1573,7 @@ GLOBAL_ASM("asm/non_matchings/menus/main_menu_act.s")
+@@ -1560,15 +1574,9 @@ GLOBAL_ASM("asm/non_matchings/menus/main_menu_act.s")
   * hovered character at grid position `gridId`
   */
  bool is_character_spot_free(s32 gridId) {
 -    if (CVarGetInteger("gUniqueCharacterSelections", true) == false) {
-+    if (CVarGetInteger("gUniqueCharacterSelections", false) == false) {
-         return true;
-     }
-   
+-        return true;
+-    }
+-  
+-    for (size_t i = 0; i < ARRAY_COUNT(gCharacterGridSelections); i++) {
+-        if (gridId == gCharacterGridSelections[i]) {
+-            return false;
+-        }
+-    }
++    // Everyone may pick any character, in every mode (a saved
++    // "gUniqueCharacterSelections" from older builds no longer blocks it).
++    (void) gridId;
+     return true;
+ }
+ 
+@@ -1835,6 +1843,14 @@ void course_select_menu_act(struct Controller* controller, u16 controllerIdx) {
+ 
+                 gCurrentCourseId = gCupCourseOrder[gCupSelection][gCourseIndexInCup];
+                 TrackBrowser_SetTrackFromCup();
++                if (gModeSelection == TIME_TRIALS) {
++                    // Whose ghost to race, under the course picture.
++                    if (btnAndStick & R_JPAD) {
++                        profile_ghost_cycle(1);
++                    } else if (btnAndStick & L_JPAD) {
++                        profile_ghost_cycle(-1);
++                    }
++                }
+                 if ((btnAndStick & B_BUTTON) != 0) {
+                     if (gSubMenuSelection == SUB_MENU_MAP_SELECT_COURSE) {
+                         gSubMenuSelection = SUB_MENU_MAP_SELECT_CUP;
+@@ -1875,7 +1891,15 @@ void course_select_menu_act(struct Controller* controller, u16 controllerIdx) {
+                     play_sound2(SOUND_MENU_GO_BACK);
+                     return;
+                 }
++                if (gModeSelection == TIME_TRIALS) {
++                    if (btnAndStick & R_JPAD) {
++                        profile_ghost_cycle(1);
++                    } else if (btnAndStick & L_JPAD) {
++                        profile_ghost_cycle(-1);
++                    }
++                }
+                 if ((btnAndStick & A_BUTTON) != 0) {
++                    profile_ghost_arm();
+                     func_8009E1C0();
+                     func_800CA330(0x19);
+                     play_sound2(SOUND_MENU_OK_CLICKED);
 diff --git a/src/player_controller.c b/src/player_controller.c
 index 2b292a175..1f4d02728 100644
 --- a/src/player_controller.c
@@ -606,7 +702,7 @@ index 2b292a175..1f4d02728 100644
                          handle_a_press_for_player_during_race(gPlayerOne, gControllerOne, 0);
                          temp_v0_3 = gPlayerTwo->type;
 diff --git a/src/port/couch/CouchParty.cpp b/src/port/couch/CouchParty.cpp
-index 5ee4b503c..5ae83ba02 100644
+index 5ee4b503c..2c1d35726 100644
 --- a/src/port/couch/CouchParty.cpp
 +++ b/src/port/couch/CouchParty.cpp
 @@ -25,6 +25,7 @@ extern "C" {
@@ -677,7 +773,7 @@ index 5ee4b503c..5ae83ba02 100644
  
  bool UniqueCharacters() {
 -    return CVarGetInteger("gUniqueCharacterSelections", true) != 0;
-+    return CVarGetInteger("gUniqueCharacterSelections", false) != 0;
++    return false; // duplicates are always allowed
  }
  
  void ChooseResult(int option) {
@@ -907,8 +1003,129 @@ index 2d258636e..c6481eb89 100644
  // Hooks.
  void couch_menu_tick(void);                // every frame (Game.cpp)
  void couch_filter_pads(OSContPad* pads);   // read_controllers: joining, results input, controller order
+diff --git a/src/port/leaderboard/Leaderboard.cpp b/src/port/leaderboard/Leaderboard.cpp
+index c00b60d93..94d729d71 100644
+--- a/src/port/leaderboard/Leaderboard.cpp
++++ b/src/port/leaderboard/Leaderboard.cpp
+@@ -57,7 +57,22 @@ bool Store::Load(const std::string& path) {
+         if (board.entries.size() > kMaxEntries) {
+             board.entries.resize(kMaxEntries);
+         }
+-        if (!board.entries.empty()) {
++        if (b.contains("best_lap") && b["best_lap"].is_object()) {
++            const json& l = b["best_lap"];
++            board.bestLap.name = CleanName(l.value("name", std::string()));
++            board.bestLap.timeCs = l.value("time_cs", 0u);
++            board.bestLap.character = std::clamp(l.value("character", 0), 0, 7);
++            board.bestLap.date = l.value("date", std::string());
++        }
++        // Older files: the best lap among the saved times.
++        for (const Entry& e : board.entries) {
++            for (uint32_t lap : e.lapsCs) {
++                if (lap > 0 && (board.bestLap.timeCs == 0 || lap < board.bestLap.timeCs)) {
++                    board.bestLap = BestLap{ e.name, lap, e.character, e.date };
++                }
++            }
++        }
++        if (!board.entries.empty() || board.bestLap.timeCs > 0) {
+             mBoards[track] = std::move(board);
+         }
+     }
+@@ -79,6 +94,12 @@ bool Store::Save(const std::string& path) const {
+                                      { "character", e.character },
+                                      { "date", e.date } });
+         }
++        if (board.bestLap.timeCs > 0) {
++            b["best_lap"] = { { "name", board.bestLap.name },
++                              { "time_cs", board.bestLap.timeCs },
++                              { "character", board.bestLap.character },
++                              { "date", board.bestLap.date } };
++        }
+         j["tracks"][track] = b;
+     }
+ 
+@@ -119,9 +140,11 @@ size_t Store::RankFor(const std::string& track, uint32_t timeCs) const {
+     return pos < kMaxEntries ? pos + 1 : 0;
+ }
+ 
+-size_t Store::Insert(const std::string& track, const std::string& trackName, Entry entry) {
+-    size_t rank = RankFor(track, entry.timeCs);
+-    if (rank == 0) {
++size_t Store::Insert(const std::string& track, const std::string& trackName, Entry entry, bool* newBestLap) {
++    if (newBestLap != nullptr) {
++        *newBestLap = false;
++    }
++    if (entry.timeCs == 0) {
+         return 0;
+     }
+     entry.name = CleanName(entry.name);
+@@ -132,6 +155,18 @@ size_t Store::Insert(const std::string& track, const std::string& trackName, Ent
+     } else if (board.trackName.empty()) {
+         board.trackName = track;
+     }
++    for (uint32_t lap : entry.lapsCs) {
++        if (lap > 0 && (board.bestLap.timeCs == 0 || lap < board.bestLap.timeCs)) {
++            board.bestLap = BestLap{ entry.name, lap, entry.character, entry.date };
++            if (newBestLap != nullptr) {
++                *newBestLap = true;
++            }
++        }
++    }
++    size_t rank = RankFor(track, entry.timeCs);
++    if (rank == 0) {
++        return 0;
++    }
+     board.entries.insert(board.entries.begin() + (rank - 1), entry);
+     if (board.entries.size() > kMaxEntries) {
+         board.entries.resize(kMaxEntries);
+@@ -147,7 +182,7 @@ const Board* Store::Get(const std::string& track) const {
+ std::vector<std::string> Store::Tracks() const {
+     std::vector<std::string> out;
+     for (const auto& [track, board] : mBoards) {
+-        if (!board.entries.empty()) {
++        if (!board.entries.empty() || board.bestLap.timeCs > 0) {
+             out.push_back(track);
+         }
+     }
+diff --git a/src/port/leaderboard/Leaderboard.h b/src/port/leaderboard/Leaderboard.h
+index 537545ad7..5ac4e0b88 100644
+--- a/src/port/leaderboard/Leaderboard.h
++++ b/src/port/leaderboard/Leaderboard.h
+@@ -21,9 +21,19 @@ struct Entry {
+     std::string date;             // YYYY-MM-DD
+ };
+ 
++// The single fastest lap driven on a track, by anyone (whether or not their
++// race time made the top 10).
++struct BestLap {
++    std::string name;
++    uint32_t timeCs = 0;          // 0 = none yet
++    int character = 0;
++    std::string date;
++};
++
+ struct Board {
+     std::string trackName;        // display name, for tracks no longer installed
+     std::vector<Entry> entries;   // fastest first
++    BestLap bestLap;
+ };
+ 
+ class Store {
+@@ -35,8 +45,10 @@ class Store {
+ 
+     // 1-based rank `timeCs` would get on `track`, or 0 if it wouldn't make the board.
+     size_t RankFor(const std::string& track, uint32_t timeCs) const;
+-    // Adds an entry (if it qualifies) and returns its 1-based rank, or 0.
+-    size_t Insert(const std::string& track, const std::string& trackName, Entry entry);
++    // Adds an entry (if it qualifies) and returns its 1-based rank, or 0. Any
++    // of its laps faster than the track's best lap becomes the best lap
++    // (`newBestLap` says so).
++    size_t Insert(const std::string& track, const std::string& trackName, Entry entry, bool* newBestLap = nullptr);
+ 
+     const Board* Get(const std::string& track) const;
+     std::vector<std::string> Tracks() const; // tracks with at least one entry
 diff --git a/src/port/leaderboard/LeaderboardGame.cpp b/src/port/leaderboard/LeaderboardGame.cpp
-index fea87e888..9e2d1947b 100644
+index fea87e888..5b59496b8 100644
 --- a/src/port/leaderboard/LeaderboardGame.cpp
 +++ b/src/port/leaderboard/LeaderboardGame.cpp
 @@ -13,6 +13,8 @@
@@ -920,16 +1137,17 @@ index fea87e888..9e2d1947b 100644
  
  extern "C" {
  #include "main.h"
-@@ -22,6 +24,8 @@ extern "C" {
+@@ -22,6 +24,9 @@ extern "C" {
  #include "audio/external.h"
  #include <sounds.h>
  #include <defines.h>
 +#include "port/couch/couch.h"
 +#include "port/profiles/profiles.h"
++#include "port/profiles/profile_ghosts.h"
  }
  
  
-@@ -186,48 +190,116 @@ void SkipPending() {
+@@ -186,48 +191,184 @@ void SkipPending() {
  
  using namespace Leaderboard;
  
@@ -943,11 +1161,26 @@ index fea87e888..9e2d1947b 100644
 +    std::vector<Entry> fresh;  // this race's times (name + time pick out their rows)
 +    std::vector<bool> onBoard; // ... and whether each made the top 10
 +    bool newRecord = false;
++    bool newBestLap = false;
 +    int lockFrames = 0;
 +    std::array<uint16_t, MAXCONTROLLERS> prev{};
 +};
 +BoardView sBoard;
 +int sArmTicks = 0;
++
++// Time Trial with 2-8 players: each time goes on the board the moment its
++// driver finishes (a small board over their own view), and the full-screen
++// board comes up once everyone is done.
++struct LiveRace {
++    std::string track;
++    std::array<bool, NUM_PLAYERS> saved{};
++    std::array<int, NUM_PLAYERS> wait{}; // ticks since the time came in (lap splits land a moment later)
++    std::vector<Entry> fresh;
++    std::vector<bool> onBoard;
++    bool newRecord = false;
++    bool newBestLap = false;
++};
++LiveRace sLive;
 +
 +// What a player's time is saved under: their profile.
 +std::string ProfileFor(int player) {
@@ -968,23 +1201,69 @@ index fea87e888..9e2d1947b 100644
 +    return entry;
 +}
 +
-+void OpenBoard(const std::string& track, const std::vector<Entry>& entries) {
-+    sBoard = BoardView{};
-+    sBoard.track = track;
-+    sBoard.trackName = TrackDisplayName(track);
-+    bool save = !CVarGetInteger("gLeaderboard.Disabled", 0);
-+    for (const Entry& e : entries) {
-+        size_t rank = save ? GetStore().Insert(track, sBoard.trackName, e) : 0;
-+        sBoard.fresh.push_back(e);
-+        sBoard.onBoard.push_back(rank > 0);
-+        sBoard.newRecord |= rank > 0;
++// Puts a time on the track's board (and its laps against the best lap).
++// Returns its rank, 0 if it didn't make the top 10.
++size_t SubmitEntry(const std::string& track, const Entry& e, bool* newBestLap) {
++    *newBestLap = false;
++    if (CVarGetInteger("gLeaderboard.Disabled", 0)) {
++        return 0;
 +    }
-+    if (sBoard.newRecord) {
++    size_t rank = GetStore().Insert(track, TrackDisplayName(track), e, newBestLap);
++    if (rank > 0 || *newBestLap) {
 +        SaveStore();
 +    }
++    return rank;
++}
++
++void ShowBoard(const std::string& track) {
++    sBoard.track = track;
++    sBoard.trackName = TrackDisplayName(track);
 +    sBoard.active = true;
 +    sBoard.lockFrames = 30;
 +    sBoard.prev.fill(0xFFFF); // A held to drive over the line doesn't close it
++}
++
++void OpenBoard(const std::string& track, const std::vector<Entry>& entries) {
++    sBoard = BoardView{};
++    for (const Entry& e : entries) {
++        bool lap = false;
++        size_t rank = SubmitEntry(track, e, &lap);
++        sBoard.fresh.push_back(e);
++        sBoard.onBoard.push_back(rank > 0);
++        sBoard.newRecord |= rank > 0;
++        sBoard.newBestLap |= lap;
++    }
++    ShowBoard(track);
++}
++
++// Each player's time as they cross the line (2-8 player Time Trial).
++void TrackLiveFinishes(const std::string& track) {
++    int n = std::min(couch_player_count(), (int) NUM_PLAYERS);
++    bool any = false;
++    for (int k = 0; k < n; k++) {
++        any |= couch_timetrial_time(k) != 0;
++    }
++    if (!any || sLive.track != track) {
++        sLive = LiveRace{}; // a new race
++        sLive.track = track;
++        if (!any) {
++            return;
++        }
++    }
++    for (int k = 0; k < n; k++) {
++        uint32_t t = couch_timetrial_time(k);
++        if (t == 0 || sLive.saved[k] || ++sLive.wait[k] < 3) {
++            continue;
++        }
++        sLive.saved[k] = true;
++        Entry e = MakeEntry(k, t);
++        bool lap = false;
++        size_t rank = SubmitEntry(track, e, &lap);
++        sLive.fresh.push_back(e);
++        sLive.onBoard.push_back(rank > 0);
++        sLive.newRecord |= rank > 0;
++        sLive.newBestLap |= lap;
++    }
 +}
 +
 +bool IsFresh(const Entry& e) {
@@ -1013,21 +1292,27 @@ index fea87e888..9e2d1947b 100644
 -        if (sPending.active) {
 -            SkipPending(); // left the race (e.g. reset) with the entry open
 -        }
+-        return;
+-    }
+-    if (!sArmed) {
 +        sBoard.active = false;
-         return;
-     }
-     if (!sArmed) {
          return;
      }
 -    // The finish time and lap splits are filled in once the HUD sees the last lap.
 -    const hud_player& hud = playerHUD[PLAYER_ONE];
 -    if (!hud.raceCompleteBool || hud.someTimer == 0) {
 -        return;
--    }
++    if (couch_ghost_race() && !Netplay_IsInGame() && !sBoard.active) {
++        std::string live = CurrentTrack();
++        if (!live.empty()) {
++            TrackLiveFinishes(live);
++        }
+     }
 -    sArmed = false;
 -    if (CVarGetInteger("gLeaderboard.Disabled", 0)) {
--        return;
--    }
++    if (!sArmed) {
+         return;
+     }
      std::string track = CurrentTrack();
      if (track.empty()) {
 +        sArmed = false;
@@ -1038,19 +1323,19 @@ index fea87e888..9e2d1947b 100644
 -    for (int i = 0; i < 3; i++) {
 -        entry.lapsCs[i] = hud.lapDurations[i];
 +    if (couch_ghost_race()) {
-+        // Everyone's times, once the last lap splits are in.
-+        if (++sArmTicks < 3) {
++        // Everyone is done: the full-screen board, with this race's times
++        // (already saved as each player finished).
++        if (++sArmTicks < 4) {
 +            return;
 +        }
 +        sArmed = false;
-+        std::vector<Entry> entries;
-+        for (int k = 0; k < couch_player_count() && k < NUM_PLAYERS; k++) {
-+            uint32_t t = couch_timetrial_time(k);
-+            if (t != 0) {
-+                entries.push_back(MakeEntry(k, t));
-+            }
-+        }
-+        OpenBoard(track, entries);
++        TrackLiveFinishes(track);
++        sBoard = BoardView{};
++        sBoard.fresh = sLive.fresh;
++        sBoard.onBoard = sLive.onBoard;
++        sBoard.newRecord = sLive.newRecord;
++        sBoard.newBestLap = sLive.newBestLap;
++        ShowBoard(track);
 +        return;
      }
 -    entry.character = gPlayers[0].characterId & 7;
@@ -1064,11 +1349,12 @@ index fea87e888..9e2d1947b 100644
 +        return;
      }
 +    sArmed = false;
++    profile_ghost_commit(hud.someTimer); // the profile's ghost here, if it's their best
 +    OpenBoard(track, { MakeEntry(0, hud.someTimer) });
  }
  
  // DATA screen (a track's records): Z flips between the top 10 and the game's
-@@ -262,93 +334,40 @@ static void DataScreenPads(OSContPad* pads) {
+@@ -262,93 +403,40 @@ static void DataScreenPads(OSContPad* pads) {
  
  extern "C" void leaderboard_filter_pads(OSContPad* pads) {
      DataScreenPads(pads);
@@ -1183,7 +1469,16 @@ index fea87e888..9e2d1947b 100644
          play_sound2(SOUND_MENU_OK_CLICKED);
      }
  }
-@@ -378,70 +397,59 @@ extern "C" const char* leaderboard_record_name(u32 timeCs, s32 character, bool l
+@@ -373,75 +461,123 @@ extern "C" const char* leaderboard_record_name(u32 timeCs, s32 character, bool l
+             return sName;
+         }
+     }
++    if (lap && board->bestLap.timeCs == timeCs && (board->bestLap.character & 7) == (character & 7)) {
++        std::snprintf(sName, sizeof(sName), "%s", GameDraw::Printable(board->bestLap.name).c_str());
++        return sName;
++    }
+     return nullptr;
+ }
  
  using namespace GameDraw;
  
@@ -1211,13 +1506,6 @@ index fea87e888..9e2d1947b 100644
 -        if (cur) {
 -            int t = gGlobalTimer % 20;
 -            Box(x, baseY - 15, x + slotW - 2, baseY + 2, 255, 225, 74, t < 10 ? 170 : 110);
--        }
--        Box(x, baseY + 3, x + slotW - 2, baseY + 5, cur ? 255 : 127, cur ? 225 : 216, cur ? 74 : 255, 255);
--        if ((size_t) i < len && p.name[i] != ' ') {
--            // The game's letters are drawn about 3 pixels right of where their width
--            // says (they lean), so nudge them back to sit in the middle of the slot.
--            TextCentered(x + (slotW - 2) / 2 - 3, baseY - 1, std::string(1, p.name[i]), cur ? TEXT_YELLOW : TEXT_GREEN,
--                         0.75f);
 +    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 120);
 +    Panel(26, 16, 294, 226, 225);
 +    if (sBoard.newRecord) {
@@ -1249,6 +1537,35 @@ index fea87e888..9e2d1947b 100644
 +            Text(164, y, kShortNames[e.character & 7], TEXT_BLUE, 0.5f);
 +            TextRight(284, y, FormatTime(e.timeCs), color, 0.5f);
          }
+-        Box(x, baseY + 3, x + slotW - 2, baseY + 5, cur ? 255 : 127, cur ? 225 : 216, cur ? 74 : 255, 255);
+-        if ((size_t) i < len && p.name[i] != ' ') {
+-            // The game's letters are drawn about 3 pixels right of where their width
+-            // says (they lean), so nudge them back to sit in the middle of the slot.
+-            TextCentered(x + (slotW - 2) / 2 - 3, baseY - 1, std::string(1, p.name[i]), cur ? TEXT_YELLOW : TEXT_GREEN,
+-                         0.75f);
++    }
++    // Times from this race that didn't make the top 10.
++    y = std::max(y, 82 + 12 * (int) kMaxEntries) + 2;
++    for (size_t i = 0; i < sBoard.fresh.size() && y <= 198; i++) {
++        if (sBoard.onBoard[i]) {
++            continue;
+         }
++        const Entry& e = sBoard.fresh[i];
++        Text(38, y, "-", TEXT_RED, 0.5f);
++        Text(58, y, e.name, TEXT_RED, 0.5f);
++        Text(164, y, kShortNames[e.character & 7], TEXT_BLUE, 0.5f);
++        TextRight(284, y, FormatTime(e.timeCs), TEXT_RED, 0.5f);
++        y += 12;
++    }
++    if (board != nullptr && board->bestLap.timeCs > 0) {
++        bool lit = sBoard.newBestLap && (gGlobalTimer % 20) < 10;
++        Text(36, 211, sBoard.newBestLap ? "NEW BEST LAP" : "BEST LAP", lit ? TEXT_YELLOW : TEXT_BLUE, 0.45f);
++        Text(124, 211, Printable(board->bestLap.name), TEXT_GREEN, 0.45f);
++        Text(190, 211, kShortNames[board->bestLap.character & 7], TEXT_BLUE, 0.45f);
++        TextRight(284, 211, FormatTime(board->bestLap.timeCs), TEXT_YELLOW, 0.45f);
++    }
++    if (sBoard.lockFrames == 0 && (gGlobalTimer / 20) % 2 == 0) {
++        TextCentered(160, 222, "PUSH A BUTTON", TEXT_YELLOW, 0.5f);
      }
 -    Text(110, 116, "DRIVER", TEXT_YELLOW, 0.5f);
 -    Text(160, 116, kShortNames[p.entry.character & 7], TEXT_RED, 0.5f);
@@ -1274,11 +1591,43 @@ index fea87e888..9e2d1947b 100644
 -        bool me = i == at;
 -        if (me) {
 -            Box(44, y - 10, 276, y + 2, 255, 225, 74, 90);
-+    // Times from this race that didn't make the top 10.
-+    y = std::max(y, 82 + 12 * (int) kMaxEntries) + 2;
-+    for (size_t i = 0; i < sBoard.fresh.size() && y <= 210; i++) {
-+        if (sBoard.onBoard[i]) {
-+            continue;
++}
++
++// 2-8 player Time Trial: once a player crosses the line, the course's best
++// times and best lap over their own view, updated as the others finish.
++extern "C" void leaderboard_render_view(s32 player) {
++    if (sBoard.active || gGamestate != RACING || gModeSelection != TIME_TRIALS || !couch_ghost_race() ||
++        player < 0 || player >= NUM_PLAYERS || !sLive.saved[player]) {
++        return;
++    }
++    uint32_t mine = couch_timetrial_time(player);
++    std::string myName = ProfileFor(player);
++    const Board* board = GetStore().Get(sLive.track);
++    bool flash = (gGlobalTimer % 20) < 10;
++
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 90);
++    Panel(30, 26, 290, 214, 215);
++    TextCentered(160, 50, "FINISH!", TEXT_BLUE_GREEN_RED_CYCLE_1, 1.0f);
++    TextCentered(160, 76, FormatTime(mine), TEXT_YELLOW, 1.1f);
++
++    Text(42, 100, "COURSE", TEXT_BLUE, 0.6f);
++    int y = 118;
++    int shown = 0;
++    if (board != nullptr) {
++        for (size_t i = 0; i < board->entries.size() && shown < 4; i++, shown++, y += 17) {
++            const Entry& e = board->entries[i];
++            bool fresh = false;
++            for (const Entry& f : sLive.fresh) {
++                fresh |= f.name == e.name && f.timeCs == e.timeCs && f.character == e.character;
++            }
++            bool me = fresh && e.name == myName && e.timeCs == mine;
++            if (me) {
++                Box(38, y - 13, 282, y + 3, 255, 225, 74, flash ? 110 : 70);
++            }
++            int color = me ? TEXT_YELLOW : (fresh ? TEXT_GREEN : TEXT_BLUE);
++            Text(42, y, std::to_string(i + 1), color, 0.7f);
++            Text(62, y, Printable(e.name), color, 0.7f);
++            TextRight(280, y, FormatTime(e.timeCs), color, 0.7f);
          }
 -        Text(48, y, std::to_string(i + 1), i == 0 ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
 -        Text(66, y, rows[i].name, me ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
@@ -1288,33 +1637,59 @@ index fea87e888..9e2d1947b 100644
 -    TextCentered(160, 204, "UP DOWN LETTER  LEFT RIGHT MOVE  A NEXT  B DELETE", TEXT_YELLOW, 0.42f);
 -    TextCentered(160, 216, std::string("Z USE ") + kShortNames[p.entry.character & 7] + "  START SAVE  START+B SKIP",
 -                 TEXT_YELLOW, 0.42f);
-+        const Entry& e = sBoard.fresh[i];
-+        Text(38, y, "-", TEXT_RED, 0.5f);
-+        Text(58, y, e.name, TEXT_RED, 0.5f);
-+        Text(164, y, kShortNames[e.character & 7], TEXT_BLUE, 0.5f);
-+        TextRight(284, y, FormatTime(e.timeCs), TEXT_RED, 0.5f);
-+        y += 12;
 +    }
-+    if (sBoard.lockFrames == 0 && (gGlobalTimer / 20) % 2 == 0) {
-+        TextCentered(160, 222, "PUSH A BUTTON", TEXT_YELLOW, 0.5f);
++    if (shown == 0) {
++        TextCentered(160, y, "NO TIMES SAVED", TEXT_GREEN, 0.7f);
++        y += 17;
++    }
++    if (board != nullptr && board->bestLap.timeCs > 0) {
++        Text(42, 196, "BEST LAP", TEXT_BLUE, 0.6f);
++        Text(124, 196, Printable(board->bestLap.name), TEXT_GREEN, 0.6f);
++        TextRight(280, 196, FormatTime(board->bestLap.timeCs), TEXT_YELLOW, 0.6f);
 +    }
  }
  
  // DATA screen (a track's records): the top 10 page.
+@@ -486,6 +622,10 @@ extern "C" void leaderboard_render_menus(void) {
+                 }
+             }
+         }
++        if (board->bestLap.timeCs > 0) {
++            bestLap = board->bestLap.timeCs;
++            bestLapBy = board->bestLap.name;
++        }
+         if (bestLap > 0) {
+             Text(36, 206, "BEST LAP", TEXT_YELLOW, 0.45f);
+             Text(100, 206, FormatTime(bestLap) + "  " + bestLapBy, TEXT_GREEN, 0.45f);
+diff --git a/src/port/leaderboard/leaderboard_game.h b/src/port/leaderboard/leaderboard_game.h
+index 635ab6db6..341daf28b 100644
+--- a/src/port/leaderboard/leaderboard_game.h
++++ b/src/port/leaderboard/leaderboard_game.h
+@@ -21,6 +21,9 @@ void leaderboard_filter_pads(OSContPad* pads);
+ // on the DATA screen.
+ void leaderboard_render_race(void);
+ void leaderboard_render_menus(void);
++// 2-8 player Time Trial: drawn into each player's own view; once that player
++// has finished, the course's best times and best lap over their view.
++void leaderboard_render_view(s32 player);
+ // The player's name for one of the game's own records (a race time, or the
+ // best lap), if the leaderboard has it; NULL otherwise.
+ const char* leaderboard_record_name(u32 timeCs, s32 character, bool lap, bool dataScreen);
 diff --git a/src/port/localplay/localplay_render.c b/src/port/localplay/localplay_render.c
-index b550d48ad..70c84ad5a 100644
+index b550d48ad..6c3461ece 100644
 --- a/src/port/localplay/localplay_render.c
 +++ b/src/port/localplay/localplay_render.c
-@@ -17,6 +17,8 @@
+@@ -17,6 +17,9 @@
  #include "port/netplay/Netplay.h"
  #include "localplay.h"
  #include "localplay_internal.h"
 +#include "menu_items.h"
++#include "port/leaderboard/leaderboard_game.h"
 +#include <math.h>
  
  int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t native_width, uint32_t native_height,
                             uint8_t resize, bool forceFixedAspect);
-@@ -153,6 +155,89 @@ void localplay_capture_jumbotron(void* buffer) {
+@@ -153,6 +156,89 @@ void localplay_capture_jumbotron(void* buffer) {
      gDPSetScissor(gDisplayListHead++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
  }
  
@@ -1404,14 +1779,27 @@ index b550d48ad..70c84ad5a 100644
  void localplay_render_views(void) {
      LPRect rects[NETRACE_MAX_HUMANS];
      s32 count = gNetHumanCount;
-@@ -211,6 +296,7 @@ void localplay_render_views(void) {
+@@ -211,6 +297,8 @@ void localplay_render_views(void) {
          gsSPSetFB(gDisplayListHead++, fb);
          render_screens(screen, RENDER_SCREEN_MODE_1P_PLAYER_ONE, 0, p);
          func_800591B4(); // minimap and other overlays, per view
 +        render_name_tags(p);
++        leaderboard_render_view(p); // finished: the course's best times over this view
          gsSPResetFB(gDisplayListHead++);
          drawn[v] = 1;
      }
+diff --git a/src/port/netplay/Netplay.cpp b/src/port/netplay/Netplay.cpp
+index 75d72f8fd..bf9e906af 100644
+--- a/src/port/netplay/Netplay.cpp
++++ b/src/port/netplay/Netplay.cpp
+@@ -39,7 +39,6 @@ const SyncedCVar kSyncedCVars[] = {
+     { "gNoCulling", false },          { "gNoWallColision", false },      { "gNumBuses", false },
+     { "gNumCarriages", false },       { "gNumCars", false },             { "gNumTankerTrucks", false },
+     { "gNumTrains", false },          { "gNumTrucks", false },           { "gShellsShootStraight", false },
+-    { "gUniqueCharacterSelections", false },
+ };
+ constexpr int kNumSyncedCVars = sizeof(kSyncedCVars) / sizeof(kSyncedCVars[0]);
+ 
 diff --git a/src/port/netplay/netrace.c b/src/port/netplay/netrace.c
 index dab4c1da7..b4082da3d 100644
 --- a/src/port/netplay/netrace.c
@@ -1428,12 +1816,286 @@ index dab4c1da7..b4082da3d 100644
  }
  
  bool netrace_is_remote_human(s32 playerId) {
+diff --git a/src/port/profiles/ProfileGhosts.cpp b/src/port/profiles/ProfileGhosts.cpp
+new file mode 100644
+index 000000000..08cf2dd0f
+--- /dev/null
++++ b/src/port/profiles/ProfileGhosts.cpp
+@@ -0,0 +1,268 @@
++// Time Trial ghosts kept per profile: each profile's fastest run on each
++// course, saved by itself after every single-player Time Trial, and a choice
++// on the course select of whose ghost to race. See profile_ghosts.h.
++
++#include "profile_ghosts.h"
++
++#include <algorithm>
++#include <cstdio>
++#include <cstring>
++#include <filesystem>
++#include <fstream>
++#include <string>
++#include <vector>
++
++#include <libultraship/libultraship.h>
++#include "ship/Context.h"
++#include "port/leaderboard/Leaderboard.h"
++#include "port/leaderboard/LeaderboardGame.h"
++#include "port/ui/GameDraw.h"
++
++extern "C" {
++#include "main.h"
++#include "menus.h"
++#include "menu_items.h"
++#include "audio/external.h"
++#include <sounds.h>
++#include <defines.h>
++#include "port/couch/couch.h"
++#include "profiles.h"
++}
++
++namespace fs = std::filesystem;
++
++namespace {
++
++constexpr uint32_t kMagic = 0x48474B53; // "SKGH"
++constexpr uint32_t kVersion = 1;
++constexpr size_t kMaxEntries = 0x1000; // the game's own replay limit
++constexpr size_t kNameBytes = 16;
++
++struct Header {
++    uint32_t magic = kMagic;
++    uint32_t version = kVersion;
++    uint32_t character = 0;
++    uint32_t timeCs = 0;
++    uint32_t count = 0;
++    char name[kNameBytes] = {};
++};
++
++struct GhostInfo {
++    std::string profile;
++    uint32_t character = 0;
++    uint32_t timeCs = 0;
++    fs::path path;
++};
++
++// The run just driven (captured on the last lap, saved once the time is in).
++std::vector<uint32_t> sCaptured;
++uint32_t sCapturedCharacter = 0;
++std::string sCapturedTrack;
++
++// Course select: ghosts for the highlighted course, and which one is picked
++// (-1 = no ghost).
++std::string sListTrack;
++std::vector<GhostInfo> sList;
++int sChoice = -1;
++bool sArmed = false; // a race was started from the course select
++
++std::string Safe(const std::string& s) {
++    std::string out;
++    for (char c : s) {
++        bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
++        out.push_back(ok ? c : '_');
++    }
++    return out.empty() ? std::string("_") : out;
++}
++
++fs::path TrackDir(const std::string& track) {
++    return fs::path(Ship::Context::GetPathRelativeToAppDirectory("ghosts")) / Safe(track);
++}
++
++bool ReadHeader(const fs::path& path, Header& h) {
++    std::ifstream in(path, std::ios::binary);
++    if (!in.read(reinterpret_cast<char*>(&h), sizeof(h))) {
++        return false;
++    }
++    return h.magic == kMagic && h.version == kVersion && h.count > 0 && h.count <= kMaxEntries;
++}
++
++void RefreshList(const std::string& track) {
++    sListTrack = track;
++    sList.clear();
++    std::error_code ec;
++    fs::path dir = TrackDir(track);
++    if (track.empty() || !fs::is_directory(dir, ec)) {
++        sChoice = -1;
++        return;
++    }
++    for (const auto& entry : fs::directory_iterator(dir, ec)) {
++        Header h;
++        if (!entry.is_regular_file() || entry.path().extension() != ".ghost" || !ReadHeader(entry.path(), h)) {
++            continue;
++        }
++        GhostInfo g;
++        g.profile = std::string(h.name, strnlen(h.name, kNameBytes));
++        g.character = h.character & 7;
++        g.timeCs = h.timeCs;
++        g.path = entry.path();
++        sList.push_back(g);
++    }
++    std::sort(sList.begin(), sList.end(), [](const GhostInfo& a, const GhostInfo& b) { return a.timeCs < b.timeCs; });
++    // Start on your own ghost when there is one.
++    sChoice = -1;
++    std::string me = Leaderboard::CleanName(roster_name(0));
++    for (size_t i = 0; i < sList.size(); i++) {
++        if (sList[i].profile == me) {
++            sChoice = (int) i;
++        }
++    }
++}
++
++bool SinglePlayerTrial() {
++    return gModeSelection == TIME_TRIALS && !gCouchParty && !gLanMenu;
++}
++
++std::string TimeText(uint32_t cs) {
++    char buf[32];
++    std::snprintf(buf, sizeof(buf), "%u'%02u\"%02u", cs / 6000, (cs / 100) % 60, cs % 100);
++    return buf;
++}
++
++} // namespace
++
++extern "C" void profile_ghost_capture(const u32* inputs, s32 count, s32 character) {
++    sCaptured.clear();
++    if (inputs == nullptr || count <= 0 || !SinglePlayerTrial()) {
++        return;
++    }
++    count = std::min<s32>(count, (s32) kMaxEntries);
++    sCaptured.assign(inputs, inputs + count);
++    sCapturedCharacter = (uint32_t) character & 7;
++    sCapturedTrack = Leaderboard::CurrentTrack();
++}
++
++extern "C" void profile_ghost_commit(u32 timeCs) {
++    if (sCaptured.empty() || timeCs == 0 || sCapturedTrack.empty()) {
++        sCaptured.clear();
++        return;
++    }
++    std::string profile = Leaderboard::CleanName(roster_name(0));
++    fs::path dir = TrackDir(sCapturedTrack);
++    fs::path path = dir / (Safe(profile) + ".ghost");
++    Header old;
++    if (ReadHeader(path, old) && old.timeCs != 0 && old.timeCs <= timeCs) {
++        sCaptured.clear(); // this profile already has a faster ghost here
++        return;
++    }
++    std::error_code ec;
++    fs::create_directories(dir, ec);
++    Header h;
++    h.character = sCapturedCharacter;
++    h.timeCs = timeCs;
++    h.count = (uint32_t) sCaptured.size();
++    std::strncpy(h.name, profile.c_str(), kNameBytes - 1);
++    fs::path tmp = path;
++    tmp += ".tmp";
++    {
++        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
++        out.write(reinterpret_cast<const char*>(&h), sizeof(h));
++        out.write(reinterpret_cast<const char*>(sCaptured.data()), sCaptured.size() * sizeof(uint32_t));
++        if (!out) {
++            SPDLOG_WARN("[Ghosts] Could not write {}", tmp.string());
++            sCaptured.clear();
++            return;
++        }
++    }
++    fs::rename(tmp, path, ec);
++    if (ec) {
++        fs::remove(path, ec);
++        fs::rename(tmp, path, ec);
++    }
++    sCaptured.clear();
++    sListTrack.clear(); // the course select reads the folder again
++}
++
++extern "C" void profile_ghost_arm(void) {
++    sArmed = SinglePlayerTrial();
++}
++
++extern "C" s32 profile_ghost_take(void* buffer, u32 capacity, s32* character, u32* timeCs) {
++    if (!sArmed) {
++        return 0;
++    }
++    sArmed = false;
++    std::string track = Leaderboard::CurrentTrack();
++    if (sListTrack != track) {
++        RefreshList(track);
++    }
++    if (sList.empty() || buffer == nullptr) {
++        return 0; // no saved ghosts here: the game's own ghost rules apply
++    }
++    if (sChoice < 0 || sChoice >= (int) sList.size()) {
++        return -1; // NONE
++    }
++    std::ifstream in(sList[sChoice].path, std::ios::binary);
++    Header h;
++    if (!in.read(reinterpret_cast<char*>(&h), sizeof(h)) || h.magic != kMagic || h.count == 0 ||
++        h.count > kMaxEntries || h.count * sizeof(uint32_t) > capacity) {
++        return 0;
++    }
++    std::vector<uint32_t> run(h.count);
++    if (!in.read(reinterpret_cast<char*>(run.data()), h.count * sizeof(uint32_t))) {
++        return 0;
++    }
++    std::memcpy(buffer, run.data(), run.size() * sizeof(uint32_t));
++    *character = (s32) (h.character & 7);
++    *timeCs = h.timeCs;
++    return 1;
++}
++
++extern "C" void profile_ghost_cycle(s32 dir) {
++    if (!SinglePlayerTrial()) {
++        return;
++    }
++    std::string track = Leaderboard::CurrentTrack();
++    if (sListTrack != track) {
++        RefreshList(track);
++    }
++    if (sList.empty()) {
++        return;
++    }
++    int n = (int) sList.size() + 1; // the ghosts, and "no ghost" (-1)
++    int i = sChoice + 1;
++    i = ((i + (dir > 0 ? 1 : -1)) % n + n) % n;
++    sChoice = i - 1;
++    play_sound2(SOUND_MENU_CURSOR_MOVE);
++}
++
++using namespace GameDraw;
++
++extern "C" void profile_ghost_render_course_select(void) {
++    if (!SinglePlayerTrial() || gMenuSelection != COURSE_SELECT_MENU) {
++        return;
++    }
++    std::string track = Leaderboard::CurrentTrack();
++    if (sListTrack != track) {
++        RefreshList(track);
++    }
++    if (sList.empty()) {
++        return;
++    }
++    // Under the course picture, in the course select's own black boxes.
++    const int cx = 87, y0 = 192;
++    Box(cx - 62, y0, cx + 62, y0 + 28, 1, 1, 1, 255);
++    Text(cx - 58, y0 + 11, "GHOST", TEXT_YELLOW, 0.55f);
++    if (sChoice < 0) {
++        TextCenteredExact((float) cx + 14, y0 + 11, "NONE", TEXT_GREEN, 0.6f);
++    } else {
++        const GhostInfo& g = sList[sChoice];
++        TextCenteredExact((float) cx + 14, y0 + 11, g.profile, TEXT_GREEN, 0.6f);
++        TextCenteredExact((float) cx, y0 + 24, TimeText(g.timeCs), TEXT_BLUE, 0.55f);
++    }
++    // Left/Right picks: small yellow arrows at the sides.
++    for (int i = 0; i < 4; i++) {
++        Box(cx - 60 + 3 - i, y0 + 14 - 3 + i, cx - 60 + 4 - i, y0 + 14 + 4 - i, 255, 216, 0, 255);
++        Box(cx + 56 + i, y0 + 14 - 3 + i, cx + 57 + i, y0 + 14 + 4 - i, 255, 216, 0, 255);
++    }
++}
 diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
 new file mode 100644
-index 000000000..ffa3f17ed
+index 000000000..4912fee14
 --- /dev/null
 +++ b/src/port/profiles/Profiles.cpp
-@@ -0,0 +1,1135 @@
+@@ -0,0 +1,1323 @@
 +// Player profiles, joining on the main menu, and the CREATE PROFILE screen.
 +// See profiles.h.
 +
@@ -1597,9 +2259,10 @@ index 000000000..ffa3f17ed
 +int sTitlePort = -1;
 +bool sWasOnMain = false;
 +
-+// Options: the CREATE PROFILE / MANAGE PROFILES rows, the keyboard and the
-+// profile list.
-+enum { ROW_NONE = 0, ROW_CREATE = 1, ROW_MANAGE = 2, ROW_VIDEO = 3 };
++// Options: the PROFILES and VIDEO SETTINGS rows. PROFILES opens the profile
++// page (pick a profile at the top, CREATE PROFILE and REMOVE PROFILE under
++// it), which also greets the first player on the way in from the title.
++enum { ROW_NONE = 0, ROW_PROFILES = 1, ROW_VIDEO = 2 };
 +int sRowFocus = ROW_NONE;
 +struct Keyboard {
 +    bool open = false;
@@ -1617,6 +2280,14 @@ index 000000000..ffa3f17ed
 +    bool waitRelease = false;
 +} sManage;
 +constexpr int kManageRows = 7;
++struct ProfilePage {
++    bool open = false;
++    bool startup = false; // SELECT PROFILE, on the way from the title to the main menu
++    int cursor = 0;       // 0..n-1 profiles, n CREATE PROFILE, n+1 REMOVE PROFILE
++    int top = 0;
++    bool waitRelease = false;
++} sPage;
++constexpr int kPageRows = 6;
 +// VIDEO SETTINGS: resolution, HD graphics, anti-aliasing, full screen.
 +struct VideoPanel {
 +    bool open = false;
@@ -1682,7 +2353,11 @@ index 000000000..ffa3f17ed
 +    return n;
 +}
 +
++void OpenPage(bool startup);
++bool OnGameSelect();
++
 +void Join(int port) {
++    bool first = JoinedCount() == 0;
 +    if (!sLastProfileInit) {
 +        sLastProfileForPort.fill(0);
 +        sLastProfileInit = true;
@@ -1698,6 +2373,11 @@ index 000000000..ffa3f17ed
 +            s.waitRelease = true; // the press that joined does nothing else
 +            s.joinTimer = 12;
 +            play_sound2(SOUND_MENU_SELECT);
++            if (first && OnGameSelect()) {
++                // The first player in picks their profile before the main menu.
++                s.choosing = false;
++                OpenPage(true);
++            }
 +            return;
 +        }
 +    }
@@ -1769,6 +2449,10 @@ index 000000000..ffa3f17ed
 +    }
 +}
 +
++bool OnGameSelect() {
++    return gGamestate < RACING && (gMenuSelection == MAIN_MENU || gMenuSelection == MAIN_MENU_FROM_QUIT);
++}
++
 +bool OnOptions() {
 +    return gGamestate < RACING && gMenuSelection == OPTIONS_MENU;
 +}
@@ -1832,7 +2516,8 @@ index 000000000..ffa3f17ed
 +    sKb.doneText = "PROFILE " + ProfileName(index) + " SAVED";
 +    sKb.doneTimer = 90;
 +    KbClose();
-+    sRowFocus = ROW_NONE;
++    sPage.cursor = index; // back on the profile page, on the new profile
++    sPage.top = std::max(0, index - kPageRows + 1);
 +    play_sound2(SOUND_MENU_OK_CLICKED);
 +}
 +
@@ -1912,7 +2597,7 @@ index 000000000..ffa3f17ed
 +            DeleteProfile(sManage.cursor);
 +            sManage.confirm = false;
 +            sManage.cursor = std::min(sManage.cursor, ProfileCount() - 1);
-+            sKb.doneText = "PROFILE " + name + " DELETED";
++            sKb.doneText = "PROFILE " + name + " REMOVED";
 +            sKb.doneTimer = 90;
 +            play_sound2(SOUND_MENU_OK_CLICKED);
 +        } else if (e.pressed & B_BUTTON) {
@@ -1946,6 +2631,116 @@ index 000000000..ffa3f17ed
 +            play_sound2(SOUND_MENU_SELECT);
 +        }
 +    }
++}
++
++void OpenPage(bool startup) {
++    sPage = ProfilePage{};
++    sPage.open = true;
++    sPage.startup = startup;
++    sPage.waitRelease = true;
++    int menu = MenuSlot();
++    sPage.cursor = menu >= 0 ? std::clamp(sSlots[menu].profile, 0, ProfileCount() - 1) : 0;
++    sPage.top = std::max(0, sPage.cursor - kPageRows + 1);
++    if (!startup) {
++        play_sound2(SOUND_MENU_SELECT);
++    }
++}
++
++void ClosePage() {
++    if (sPage.startup) {
++        int menu = MenuSlot();
++        if (menu >= 0) {
++            sSlots[menu].waitRelease = true; // the press that closed it does nothing on the main menu
++        }
++    }
++    sPage.open = false;
++    sPage.startup = false;
++}
++
++// The profile page: Up/Down, A picks the highlighted profile (or opens
++// CREATE PROFILE / REMOVE PROFILE), B goes back.
++void PageInput(const OSContPad& pad, const PadEdge& e) {
++    if (sPage.waitRelease) {
++        if (Idle(pad)) {
++            sPage.waitRelease = false;
++        }
++        return;
++    }
++    int n = ProfileCount();
++    sPage.cursor = std::clamp(sPage.cursor, 0, n + 1);
++    if (e.pressed & B_BUTTON) {
++        ClosePage(); // from the title: on to the main menu with the profile as it is
++        play_sound2(SOUND_MENU_GO_BACK);
++        return;
++    }
++    if (e.stepY != 0) {
++        int next = std::clamp(sPage.cursor - e.stepY, 0, n + 1);
++        if (next != sPage.cursor) {
++            sPage.cursor = next;
++            play_sound2(SOUND_MENU_CURSOR_MOVE);
++        }
++    }
++    if (sPage.cursor < n) {
++        if (sPage.cursor < sPage.top) {
++            sPage.top = sPage.cursor;
++        } else if (sPage.cursor >= sPage.top + kPageRows) {
++            sPage.top = sPage.cursor - kPageRows + 1;
++        }
++    }
++    if (!(e.pressed & (A_BUTTON | START_BUTTON))) {
++        return;
++    }
++    if (sPage.cursor == n) {
++        KbOpen();
++        return;
++    }
++    if (sPage.cursor == n + 1) {
++        if (n <= 1) {
++            play_sound2(SOUND_MENU_FILE_NOT_FOUND); // only PLAYER: nothing to remove
++            return;
++        }
++        sManage = ManageList{};
++        sManage.open = true;
++        sManage.waitRelease = true;
++        sManage.cursor = 1;
++        play_sound2(SOUND_MENU_SELECT);
++        return;
++    }
++    int menu = MenuSlot();
++    if (menu >= 0) {
++        Slot& m = sSlots[menu];
++        m.profile = sPage.cursor;
++        m.choosing = false;
++        if (sLastProfileInit && m.port >= 0 && m.port < MAXCONTROLLERS) {
++            sLastProfileForPort[m.port] = sPage.cursor;
++        }
++    }
++    play_sound2(SOUND_MENU_OK_CLICKED);
++    if (sPage.startup) {
++        ClosePage(); // on to the main menu
++    }
++}
++
++// The profile page and the screens it opens, wherever they are up. Returns
++// true when it took the pad.
++bool ProfileScreensInput(const OSContPad& pad, const PadEdge& e) {
++    bool where = sPage.startup ? OnGameSelect() : OnOptions();
++    if (!sPage.open || !where) {
++        sPage.open = false;
++        sPage.startup = false;
++        sKb.open = false;
++        sManage.open = false;
++        return false;
++    }
++    if (sKb.open) {
++        KbInput(pad, e);
++    } else if (sManage.open) {
++        ManageInput(pad, e);
++        sPage.cursor = std::min(sPage.cursor, ProfileCount() + 1);
++    } else {
++        PageInput(pad, e);
++    }
++    return true;
 +}
 +
 +std::shared_ptr<Ship::Window> GameWindow() {
@@ -2059,28 +2854,14 @@ index 000000000..ffa3f17ed
 +    }
 +}
 +
-+// Options: CREATE PROFILE, MANAGE PROFILES and VIDEO SETTINGS, rows under
-+// ERASE ALL DATA.
++// Options: PROFILES and VIDEO SETTINGS, rows under ERASE ALL DATA.
 +// Returns true when the pad's input was used here (and must not reach the
 +// options menu).
 +bool OptionsInput(OSContPad& pad, const PadEdge& e) {
 +    if (!OnOptions()) {
 +        sRowFocus = ROW_NONE;
-+        sKb.open = false;
-+        sManage.open = false;
 +        sVideo.open = false;
 +        return false;
-+    }
-+    if (sKb.doneTimer > 0) {
-+        sKb.doneTimer--;
-+    }
-+    if (sKb.open) {
-+        KbInput(pad, e);
-+        return true;
-+    }
-+    if (sManage.open) {
-+        ManageInput(pad, e);
-+        return true;
 +    }
 +    if (sVideo.open) {
 +        VideoInput(pad, e);
@@ -2105,13 +2886,8 @@ index 000000000..ffa3f17ed
 +            sRowFocus++;
 +            play_sound2(SOUND_MENU_CURSOR_MOVE);
 +        } else if (e.pressed & (A_BUTTON | START_BUTTON)) {
-+            if (sRowFocus == ROW_CREATE) {
-+                KbOpen();
-+            } else if (sRowFocus == ROW_MANAGE) {
-+                sManage = ManageList{};
-+                sManage.open = true;
-+                sManage.waitRelease = true;
-+                play_sound2(SOUND_MENU_SELECT);
++            if (sRowFocus == ROW_PROFILES) {
++                OpenPage(false);
 +            } else {
 +                sVideo = VideoPanel{};
 +                sVideo.open = true;
@@ -2122,7 +2898,7 @@ index 000000000..ffa3f17ed
 +        return true;
 +    }
 +    if (gSubMenuSelection == SUB_MENU_OPTION_ERASE_ALL_DATA && e.stepY < 0) {
-+        sRowFocus = ROW_CREATE;
++        sRowFocus = ROW_PROFILES;
 +        play_sound2(SOUND_MENU_CURSOR_MOVE);
 +        return true;
 +    }
@@ -2156,6 +2932,9 @@ index 000000000..ffa3f17ed
 +        }
 +    }
 +    sWasOnMain = true;
++    if (sKb.doneTimer > 0) {
++        sKb.doneTimer--;
++    }
 +
 +    bool faded = is_screen_being_faded();
 +    bool topLevel = gMenuSelection == MAIN_MENU && gMainMenuSelection == MAIN_MENU_PLAYER_SELECT;
@@ -2167,7 +2946,7 @@ index 000000000..ffa3f17ed
 +        }
 +    }
 +    // New players.
-+    if (!faded && !sKb.open) {
++    if (!faded && !sKb.open && !sPage.open) {
 +        const uint16_t kJoinButtons = A_BUTTON | START_BUTTON | Z_TRIG | L_TRIG | R_TRIG | U_CBUTTONS | D_CBUTTONS |
 +                                      L_CBUTTONS | R_CBUTTONS;
 +        for (int port = 0; port < MAXCONTROLLERS; port++) {
@@ -2216,6 +2995,9 @@ index 000000000..ffa3f17ed
 +    Slot& m = sSlots[menu];
 +    OSContPad pad = raw[m.port];
 +    const PadEdge& e = sEdges[m.port];
++    if (ProfileScreensInput(pad, e)) {
++        return;
++    }
 +    if (m.waitRelease) {
 +        if (Idle(pad)) {
 +            m.waitRelease = false;
@@ -2304,22 +3086,19 @@ index 000000000..ffa3f17ed
 +}
 +
 +extern "C" bool roster_keyboard_open(void) {
-+    return sKb.open && OnOptions();
++    return sKb.open && sPage.open && OnMainMenus();
 +}
 +
 +extern "C" bool roster_options_row_focused(void) {
-+    return (sRowFocus != ROW_NONE || sKb.open || sManage.open || sVideo.open) && OnOptions();
++    return (sRowFocus != ROW_NONE || sPage.open || sVideo.open) && OnOptions();
 +}
 +
 +extern "C" s32 roster_options_focus_row(void) {
 +    if (!OnOptions()) {
 +        return 0;
 +    }
-+    if (sKb.open) {
-+        return ROW_CREATE;
-+    }
-+    if (sManage.open) {
-+        return ROW_MANAGE;
++    if (sPage.open) {
++        return ROW_PROFILES;
 +    }
 +    if (sVideo.open) {
 +        return ROW_VIDEO;
@@ -2358,6 +3137,8 @@ index 000000000..ffa3f17ed
 +    }
 +    sWasOnMain = false;
 +    sRowFocus = ROW_NONE;
++    sPage.open = false;
++    sPage.startup = false;
 +    sKb.open = false;
 +    sManage.open = false;
 +    sVideo.open = false;
@@ -2475,40 +3256,6 @@ index 000000000..ffa3f17ed
 +    if (!OnOptions()) {
 +        return;
 +    }
-+    if (sKb.doneTimer > 0 && !sKb.open) {
-+        TextCentered(160, 40, sKb.doneText, TEXT_GREEN, 0.6f);
-+    }
-+    if (sManage.open) {
-+        gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
-+        Panel(36, 46, 284, 206, 230);
-+        TextCentered(160, 70, "MANAGE PROFILES", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.9f);
-+        int n = ProfileCount();
-+        for (int i = 0; i < kManageRows && sManage.top + i < n; i++) {
-+            int index = sManage.top + i;
-+            int y = 94 + i * 13;
-+            bool cur = index == sManage.cursor;
-+            if (cur) {
-+                Box(60, y - 10, 260, y + 2, 255, 225, 74, (gGlobalTimer % 20) < 10 ? 120 : 80);
-+            }
-+            Text(70, y, ProfileName(index), cur ? TEXT_YELLOW : TEXT_GREEN, 0.6f);
-+            if (index == 0) {
-+                TextRight(250, y, "DEFAULT", TEXT_BLUE, 0.45f);
-+            }
-+        }
-+        if (sManage.top > 0) {
-+            Box(158, 79, 162, 81, 255, 216, 0, 255);
-+        }
-+        if (sManage.top + kManageRows < n) {
-+            Box(158, 179, 162, 181, 255, 216, 0, 255);
-+        }
-+        if (sManage.confirm) {
-+            TextCentered(160, 190, "DELETE " + ProfileName(sManage.cursor) + "?", TEXT_RED, 0.55f);
-+            TextCentered(160, 201, "A YES   B NO", TEXT_YELLOW, 0.42f);
-+        } else {
-+            TextCentered(160, 192, "UP DOWN CHOOSE   A DELETE   B BACK", TEXT_YELLOW, 0.42f);
-+        }
-+        return;
-+    }
 +    if (sVideo.open) {
 +        static const char* const kNames[kVideoRows] = { "RESOLUTION", "GRAPHICS", "ANTI-ALIASING", "FULL SCREEN" };
 +        gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
@@ -2531,9 +3278,11 @@ index 000000000..ffa3f17ed
 +        TextCentered(160, 192, "UP DOWN CHOOSE   LEFT RIGHT CHANGE   B BACK", TEXT_YELLOW, 0.42f);
 +        return;
 +    }
-+    if (!sKb.open) {
-+        return;
-+    }
++}
++
++namespace {
++
++void RenderKeyboard() {
 +    // The keyboard, in the style of the game's own panels.
 +    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
 +    Panel(36, 46, 284, 206, 230);
@@ -2569,12 +3318,156 @@ index 000000000..ffa3f17ed
 +    TextCentered(160, 186, "UP DOWN LETTER   LEFT RIGHT MOVE   B DELETE", TEXT_YELLOW, 0.42f);
 +    TextCentered(160, 198, "A NEXT   START SAVE   START+B CANCEL", TEXT_YELLOW, 0.42f);
 +}
++
++void RenderRemove() {
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
++    Panel(36, 46, 284, 206, 230);
++    TextCentered(160, 70, "REMOVE PROFILE", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.9f);
++    int n = ProfileCount();
++    for (int i = 0; i < kManageRows && sManage.top + i < n; i++) {
++        int index = sManage.top + i;
++        int y = 94 + i * 13;
++        bool cur = index == sManage.cursor;
++        if (cur) {
++            Box(60, y - 10, 260, y + 2, 255, 225, 74, (gGlobalTimer % 20) < 10 ? 120 : 80);
++        }
++        Text(70, y, ProfileName(index), cur ? TEXT_YELLOW : TEXT_GREEN, 0.6f);
++        if (index == 0) {
++            TextRight(250, y, "DEFAULT", TEXT_BLUE, 0.45f);
++        }
++    }
++    if (sManage.top > 0) {
++        Box(158, 79, 162, 81, 255, 216, 0, 255);
++    }
++    if (sManage.top + kManageRows < n) {
++        Box(158, 179, 162, 181, 255, 216, 0, 255);
++    }
++    if (sManage.confirm) {
++        TextCentered(160, 190, "REMOVE " + ProfileName(sManage.cursor) + "?", TEXT_RED, 0.55f);
++        TextCentered(160, 201, "A YES   B NO", TEXT_YELLOW, 0.42f);
++    } else {
++        TextCentered(160, 192, "UP DOWN CHOOSE   A REMOVE   B BACK", TEXT_YELLOW, 0.42f);
++    }
++}
++
++// The profile page: the profiles at the top (A picks one), then CREATE
++// PROFILE and REMOVE PROFILE.
++void RenderPage() {
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
++    Panel(36, 36, 284, 214, 230);
++    TextCentered(160, 58, sPage.startup ? "SELECT PROFILE" : "PROFILES", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.9f);
++    int n = ProfileCount();
++    int menu = MenuSlot();
++    int inUse = menu >= 0 ? sSlots[menu].profile : 0;
++    bool flash = (gGlobalTimer % 20) < 10;
++    for (int i = 0; i < kPageRows && sPage.top + i < n; i++) {
++        int index = sPage.top + i;
++        int y = 84 + i * 13;
++        bool cur = index == sPage.cursor;
++        if (cur) {
++            Box(60, y - 10, 260, y + 2, 255, 225, 74, flash ? 120 : 80);
++        }
++        Text(70, y, ProfileName(index), cur ? TEXT_YELLOW : TEXT_GREEN, 0.6f);
++        if (index == inUse) {
++            const u8* c = kSlotColors[std::max(menu, 0)];
++            Box(62, y - 6, 66, y - 2, c[0], c[1], c[2], 255);
++            TextRight(250, y, "IN USE", TEXT_BLUE, 0.45f);
++        }
++    }
++    if (sPage.top > 0) {
++        Box(158, 69, 162, 71, 255, 216, 0, 255);
++    }
++    if (sPage.top + kPageRows < n) {
++        Box(158, 152, 162, 154, 255, 216, 0, 255);
++    }
++    Box(60, 158, 260, 159, 127, 216, 255, 255);
++    static const char* const kRows[2] = { "CREATE PROFILE", "REMOVE PROFILE" };
++    for (int i = 0; i < 2; i++) {
++        int y = 174 + i * 14;
++        bool cur = sPage.cursor == n + i;
++        if (cur) {
++            Box(60, y - 10, 260, y + 2, 255, 225, 74, flash ? 120 : 80);
++        }
++        int color = cur ? TEXT_YELLOW : TEXT_GREEN;
++        if (i == 1 && n <= 1) {
++            color = TEXT_BLUE; // nothing to remove yet
++        }
++        TextCentered(160, y, kRows[i], color, 0.6f);
++    }
++    TextCentered(160, 207, sPage.startup ? "UP DOWN CHOOSE   A SELECT   B CONTINUE" : "UP DOWN CHOOSE   A SELECT   B BACK",
++                 TEXT_YELLOW, 0.42f);
++}
++
++} // namespace
++
++// The profile page and its screens, over the game select or the options.
++extern "C" void roster_render_overlay(void) {
++    if (!OnMainMenus()) {
++        return;
++    }
++    bool where = sPage.startup ? OnGameSelect() : OnOptions();
++    if (sPage.open && where) {
++        if (sKb.open) {
++            RenderKeyboard();
++        } else if (sManage.open) {
++            RenderRemove();
++        } else {
++            RenderPage();
++        }
++    }
++    if (sKb.doneTimer > 0 && !sKb.open) {
++        TextCentered(160, sPage.open ? 228 : 40, sKb.doneText, TEXT_GREEN, 0.6f);
++    }
++}
+diff --git a/src/port/profiles/profile_ghosts.h b/src/port/profiles/profile_ghosts.h
+new file mode 100644
+index 000000000..e9443d95e
+--- /dev/null
++++ b/src/port/profiles/profile_ghosts.h
+@@ -0,0 +1,37 @@
++#ifndef SPAGHETTI_PROFILE_GHOSTS_H
++#define SPAGHETTI_PROFILE_GHOSTS_H
++
++// Time Trial ghosts per profile. After every single-player Time Trial the run
++// is kept as the profile's ghost for that course when it beats the profile's
++// old best (ghosts/<course>/<profile>.ghost next to the game). On the course
++// select, Left/Right under the course picture picks whose ghost to race
++// (your own by default, or NONE).
++
++#include <libultraship.h>
++#include <stdbool.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// The run just driven, taken when the last lap starts (inputs as recorded by
++// replays.c), and the character driven.
++void profile_ghost_capture(const u32* inputs, s32 count, s32 character);
++// The final time is in (centiseconds): save the captured run if it is the
++// profile's best on this course.
++void profile_ghost_commit(u32 timeCs);
++// The course select started a race: race the chosen ghost.
++void profile_ghost_arm(void);
++// At race start, once after the course select: 1 = `buffer` holds the chosen
++// ghost's inputs, -1 = NONE was picked (no ghost), 0 = leave the game's ghost
++// as it is.
++s32 profile_ghost_take(void* buffer, u32 capacity, s32* character, u32* timeCs);
++// Left/Right on the course select.
++void profile_ghost_cycle(s32 dir);
++void profile_ghost_render_course_select(void);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
 diff --git a/src/port/profiles/profiles.h b/src/port/profiles/profiles.h
 new file mode 100644
-index 000000000..5312e6fc1
+index 000000000..dd80b548a
 --- /dev/null
 +++ b/src/port/profiles/profiles.h
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,61 @@
 +#ifndef SPAGHETTI_PROFILES_H
 +#define SPAGHETTI_PROFILES_H
 +
@@ -2585,8 +3478,9 @@ index 000000000..5312e6fc1
 +// a small pad in the player's colour appears in the bottom right, with the
 +// profile's name under it. The first player in drives the menus; Left/Right
 +// (C-Left/C-Right for the player driving the menus) picks a profile, with
-+// arrows showing until START settles it, and B leaves. Options has CREATE
-+// PROFILE (the gamepad name keyboard) and MANAGE PROFILES (delete profiles).
++// arrows showing until START settles it, and B leaves. The first player in
++// gets SELECT PROFILE before the main menu; Options has PROFILES (pick a
++// profile, CREATE PROFILE with the gamepad name keyboard, REMOVE PROFILE).
 +
 +#include <libultraship.h>
 +#include <stdbool.h>
@@ -2612,7 +3506,7 @@ index 000000000..5312e6fc1
 +void roster_slot_color(s32 slot, u8* r, u8* g, u8* b);
 +
 +// read_controllers(), raw ports: joining, leaving and profiles on the main
-+// menu, the CREATE PROFILE screen, and (outside Couch Party / LAN) player 1's
++// menu, the profile page, and (outside Couch Party / LAN) player 1's
 +// controller as port 1 with the others muted. Returns true when it handled
 +// the pads (the caller leaves them alone).
 +bool roster_filter_pads(OSContPad* pads);
@@ -2621,9 +3515,12 @@ index 000000000..5312e6fc1
 +// keyboard on the options screen.
 +void roster_render_main_menu(void);
 +void roster_render_options(void);
++// The profile page (SELECT PROFILE after the title, PROFILES in Options) with
++// CREATE PROFILE and REMOVE PROFILE, drawn over the menus.
++void roster_render_overlay(void);
 +// The options screen's own rows are not highlighted while CREATE PROFILE is.
 +bool roster_options_row_focused(void);
-+// 0 = a stock row, 1 = CREATE PROFILE, 2 = MANAGE PROFILES, 3 = VIDEO SETTINGS.
++// 0 = a stock row, 1 = PROFILES, 2 = VIDEO SETTINGS.
 +s32 roster_options_focus_row(void);
 +bool roster_keyboard_open(void);
 +
@@ -2713,22 +3610,47 @@ index d81ac9850..f969a8d70 100644
          CVarSave();
      }
 diff --git a/src/port/ui/PortMenu.cpp b/src/port/ui/PortMenu.cpp
-index 43183bf66..4b193e75c 100644
+index 43183bf66..a02d5df28 100644
 --- a/src/port/ui/PortMenu.cpp
 +++ b/src/port/ui/PortMenu.cpp
-@@ -444,8 +444,8 @@ void PortMenu::AddRulesets() {
-         .CVar("gUniqueCharacterSelections")
-         .Options(CheckboxOptions()
-           .Tooltip(
+@@ -440,13 +440,6 @@ void PortMenu::AddRulesets() {
+     // AddWidget(path, "Number of Laps", WIDGET_CVAR_SLIDER_INT)
+     //     .CVar("gNumLaps")
+     //     .Options(UIWidgets::IntSliderOptions().Min().Max(20).Step(1).DefaultValue(3));
+-    AddWidget(path, "Unique Character Selections", WIDGET_CVAR_CHECKBOX)
+-        .CVar("gUniqueCharacterSelections")
+-        .Options(CheckboxOptions()
+-          .Tooltip(
 -            "Prevents players from selecting the same character")
 -          .DefaultValue(true)
-+            "Prevents players from selecting the same character (off: everyone may pick anyone)")
-+          .DefaultValue(false)
-         );
+-        );
      AddWidget(path, "No Itemboxes", WIDGET_CVAR_CHECKBOX)
          .CVar("gDisableItemboxes")
+         .Options(CheckboxOptions().Tooltip(
+diff --git a/src/racing/actors.c b/src/racing/actors.c
+index fe768d665..471c95119 100644
+--- a/src/racing/actors.c
++++ b/src/racing/actors.c
+@@ -1561,7 +1561,7 @@ bool collision_yoshi_egg(Player* player, struct YoshiValleyEgg* egg) {
+         } else {
+             trigger_squish(player, player - gPlayerOne);
+             if ((gModeSelection == TIME_TRIALS) && ((player->type & PLAYER_CPU) == 0)) {
+-                gPostTimeTrialReplayCannotSave = 1;
++                /* the run is still saved as a ghost */
+             }
+         }
+     } else {
+@@ -2103,7 +2103,7 @@ void evaluate_collision_between_player_actor(Player* player, struct Actor* actor
+                 if (query_collision_player_vs_actor_item(player, actor) == COLLISION) {
+                     func_800C98B8(actor->pos, actor->velocity, SOUND_ACTION_EXPLOSION);
+                     if ((gModeSelection == TIME_TRIALS) && !(player->type & PLAYER_CPU)) {
+-                        gPostTimeTrialReplayCannotSave = 1;
++                        /* the run is still saved as a ghost */
+                     }
+                     if (player->effects & STAR_EFFECT) {
+                         actor->velocity[1] = 10.0f;
 diff --git a/src/racing/race_logic.c b/src/racing/race_logic.c
-index 050b7cb6b..b3a1bfedb 100644
+index 050b7cb6b..8d0210a46 100644
 --- a/src/racing/race_logic.c
 +++ b/src/racing/race_logic.c
 @@ -481,6 +481,65 @@ void func_8028EEF0(s32 i) {
@@ -2820,7 +3742,27 @@ index 050b7cb6b..b3a1bfedb 100644
                          gRaceState = RACE_CALCULATE_RANKS;
                      }
                      if (gModeSelection == TIME_TRIALS) {
-@@ -977,6 +1041,11 @@ void func_8028FCBC(void) {
+@@ -812,17 +876,8 @@ void func_8028F970(void) {
+             controller->buttonPressed = 0;
+             func_800C9F90(1);
+             gPauseTriggered = 1;
+-            if (gModeSelection == TIME_TRIALS) {
+-                if (gPlayerOne->type & (PLAYER_EXISTS | PLAYER_INVISIBLE_OR_BOMB)) {
+-                    func_80005AE8(gPlayerOne);
+-                }
+-                if (gPlayerTwo->type & (PLAYER_EXISTS | PLAYER_INVISIBLE_OR_BOMB)) {
+-                    func_80005AE8(gPlayerTwo);
+-                }
+-                if (gPlayerThree->type & (PLAYER_EXISTS | PLAYER_INVISIBLE_OR_BOMB)) {
+-                    func_80005AE8(gPlayerThree);
+-                }
+-            }
++            // Time Trial: the ghosts carry on after the pause (and the run is
++            // still saved as a ghost), so they are not sent off here.
+             return;
+         }
+     }
+@@ -977,6 +1032,11 @@ void func_8028FCBC(void) {
                  update_race_position_data();
                  func_8028EF28();
              }
@@ -2832,7 +3774,7 @@ index 050b7cb6b..b3a1bfedb 100644
              func_8028F4E8();
              func_8028F970();
              break;
-@@ -1052,6 +1121,16 @@ void func_8028FCBC(void) {
+@@ -1052,6 +1112,16 @@ void func_8028FCBC(void) {
                          }
                          break;
                      case TIME_TRIALS:
@@ -2849,7 +3791,7 @@ index 050b7cb6b..b3a1bfedb 100644
                          func_8028E678();
                          break;
                      case VERSUS:
-@@ -1240,6 +1319,10 @@ void func_802909F0(void) {
+@@ -1240,6 +1310,10 @@ void func_802909F0(void) {
      s32 i;
      s32 k;
  
@@ -2972,7 +3914,7 @@ index 8b3d41645..fde585701 100644
      }
  }
 diff --git a/src/replays.c b/src/replays.c
-index 66b664744..2cf4516ce 100644
+index 66b664744..2a42cbb0a 100644
 --- a/src/replays.c
 +++ b/src/replays.c
 @@ -1,3 +1,4 @@
@@ -2980,7 +3922,63 @@ index 66b664744..2cf4516ce 100644
  #include <libultraship.h>
  #include <macros.h>
  #include <mk64.h>
-@@ -483,6 +484,9 @@ void func_80005AE8(Player* ply) {
+@@ -16,6 +17,7 @@
+ #include "kart_dma.h"
+ #include "port/Game.h"
+ #include "courses/staff_ghost_data.h"
++#include "port/profiles/profile_ghosts.h"
+ 
+ u8* sReplayGhostBuffer;
+ size_t sReplayGhostBufferSize;
+@@ -37,6 +39,9 @@ static s16 sPostTTReplayIdx;
+ static u32* sPostTTReplay;
+ 
+ static s16 sPlayerInputIdx;
++// The run is too long to keep (the only reason a run is not saved: pausing,
++// Lakitu and the rest no longer throw the ghost away).
++static s32 sReplayOverflow;
+ static u32* sPlayerInputs;
+ 
+ uintptr_t staff_ghost_track_ptr;
+@@ -176,6 +181,22 @@ void func_80005310(void) {
+         }
+ 
+         staff_ghost_track_ptr = (uintptr_t) GetTrack();
++        profile_ghost_capture(NULL, 0, 0); // nothing captured for this race yet
++        sReplayOverflow = 0;
++        if (gActiveScreenMode == SCREEN_MODE_1P && D_8015F890 != 1) {
++            // The ghost picked on the course select (a profile's best run here).
++            s32 ghostCharacter;
++            u32 ghostTime;
++            s32 picked = profile_ghost_take((void*) &D_802BFB80.arraySize8[0][D_80162DC8][3], 0x4000,
++                                            &ghostCharacter, &ghostTime);
++            if (picked > 0) {
++                bPlayerGhostDisabled = 0;
++                D_80162DE0 = ghostCharacter;
++                D_80162DFC = (s32) ghostTime;
++            } else if (picked < 0) {
++                bPlayerGhostDisabled = 1; // NONE was picked
++            }
++        }
+         gPauseTriggered = 0;
+         sUnusedReplayCounter = 0;
+         gPostTimeTrialReplayCannotSave = 0;
+@@ -421,10 +442,13 @@ void save_player_replay(void) {
+     /* Input file is too long or picked up by lakitu or Out of bounds
+     Not sure if there is any way to be considered out of bounds without lakitu getting called */
+ 
+-    if (((sPlayerInputIdx >= 0x1000) || ((gPlayerOne->lakituProps & HELD_BY_LAKITU) != 0)) || ((gPlayerOne->lakituProps & LAKITU_SCENE) != 0)) {
++    if (sPlayerInputIdx >= 0x1000 - 1) {
++        sReplayOverflow = 1;
+         gPostTimeTrialReplayCannotSave = 1;
+         return;
+     }
++    // Held by Lakitu: keep recording (the ghost replays the same inputs, and
++    // the run is still saved).
+ 
+     stickX = gControllerOne->rawStickX;
+     stickX &= 0xFF;
+@@ -483,8 +507,12 @@ void func_80005AE8(Player* ply) {
  }
  
  void func_80005B18(void) {
@@ -2989,7 +3987,27 @@ index 66b664744..2cf4516ce 100644
 +    }
      if (gModeSelection == TIME_TRIALS) {
          if ((gLapCountByPlayerId[0] == 3) && (D_80162DDC == 0) && (gPostTimeTrialReplayCannotSave != 1)) {
++            profile_ghost_capture(sPlayerInputs, sPlayerInputIdx + 1, gPlayerOne->characterId);
              if (bPlayerGhostDisabled == 1) {
+                 D_80162DD0 = D_80162DCC;
+                 func_800052A4();
+@@ -569,11 +597,11 @@ void replays_loop(void) {
+         func_80005E6C();
+         return;
+     }
+-    if (!gPauseTriggered) {
++    // Only a run too long to record is lost; pausing, Lakitu, fruit and the
++    // rest no longer stop the ghost from being saved.
++    gPostTimeTrialReplayCannotSave = sReplayOverflow;
++    if (gIsGamePaused == 0) {
+         func_80005B18();
+-        return;
+     }
+-    /* This only gets triggered when the previous if-statements are not met
+-       Seems like just for pausing */
+-    gPostTimeTrialReplayCannotSave = 1;
++    // Paused: nothing is recorded or played back until the race resumes.
+ }
 diff --git a/src/spawn_players.c b/src/spawn_players.c
 index 40ec5c4a6..e7b2d3270 100644
 --- a/src/spawn_players.c
@@ -3087,9 +4105,18 @@ index cbc1966f2..b4990bba4 100644
  void func_8003C0F0(void);
  void func_8003CD78(void);
 diff --git a/src/update_objects.c b/src/update_objects.c
-index fcba99ee5..e7286f96b 100644
+index fcba99ee5..3f3eb5b4a 100644
 --- a/src/update_objects.c
 +++ b/src/update_objects.c
+@@ -213,7 +213,7 @@ void func_80072180(void) {
+     if (gModeSelection == TIME_TRIALS) {
+         if (((gPlayerOne->type & PLAYER_EXISTS) != 0) &&
+             ((gPlayerOne->type & (PLAYER_INVISIBLE_OR_BOMB | PLAYER_CPU)) == 0)) {
+-            gPostTimeTrialReplayCannotSave = 1;
++            /* the run is still saved as a ghost */
+         }
+     }
+ }
 @@ -2473,6 +2473,9 @@ s32 func_8007B040(s32 objectIndex, s32 playerId) {
      return var_t3;
  }
@@ -3141,6 +4168,13 @@ index b2eee3f4c..54d44b58e 100644
  void func_8007BB9C(s32);
  void func_8007BBBC(s32);
  void func_8007BD04(s32);
+diff --git a/tools/blender/fast64 b/tools/blender/fast64
+index d89593c8c..768bc0e81 160000
+--- a/tools/blender/fast64
++++ b/tools/blender/fast64
+@@ -1 +1 @@
+-Subproject commit d89593c8ccde9ef511e96ec1f0169988d60fc0a1
++Subproject commit 768bc0e81c94f26d4ddcd12058755768604393ea
 -- 
 2.43.0
 

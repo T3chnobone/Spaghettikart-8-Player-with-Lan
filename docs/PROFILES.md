@@ -1,6 +1,9 @@
 # Players, profiles and the new menus
 
 ## Joining on the main menu
+- The player who presses START on the title screen gets SELECT PROFILE first:
+  Up/Down, A picks a profile (or CREATE PROFILE / REMOVE PROFILE), B carries on
+  with the profile shown as IN USE. Then the main menu.
 - Press START (or A) on a controller to join. Up to 8 players.
 - Each player gets a small pad in their colour along the bottom of the screen,
   player 1 on the right: blue, red, orange, green, purple, pink, turquoise, brown.
@@ -14,11 +17,17 @@
 - GRAND PRIX: 1 to 8 players.
 - TIME TRIAL: 1 to 8 players. Everyone races as ghosts and nobody can bump
   anyone. The others' ghosts only appear once they have left the start line.
-  Times are saved under each player's profile, and the best times are shown
-  after the race.
+  Times are saved under each player's profile. As each player crosses the
+  line, the course's best times and best lap show over their own screen and
+  update as the others finish; once everyone is done the full board fills the
+  screen. Course records also show who drove the single fastest lap.
+- TIME TRIAL ghosts (1 player): every run is kept as the profile's ghost for
+  that course when it beats their own best (pausing, Lakitu and so on no longer
+  stop it saving). On the course select, Left/Right under the course picture
+  picks whose ghost to race: any profile's best, or NONE. Ghosts are kept in
+  the ghosts folder next to Spaghettify.exe.
 - VERSUS and LOCAL LAN as before.
-- Players may pick the same character (Settings > Unique Character Selections
-  turns the old rule back on).
+- Players may always pick the same character, in every mode.
 - In races and battles, other human players' profile names float above their kart.
 
 ## Pausing (2-8 players)
@@ -29,10 +38,11 @@
   on; START or B goes back to the race. Retired players are placed last.
 
 ## Options
-- CREATE PROFILE: a name keyboard. Up/Down letter, Left/Right move, A next,
-  B delete, START save, START+B cancel. The new profile goes to player 1.
-- MANAGE PROFILES: Up/Down choose, A deletes (with a yes/no), B back.
-  PLAYER is the default profile and can't be deleted.
+- PROFILES: the profiles at the top (Up/Down, A uses one for player 1), then
+  - CREATE PROFILE: a name keyboard. Up/Down letter, Left/Right move, A next,
+    B delete, START save, START+B cancel. The new profile goes to player 1.
+  - REMOVE PROFILE: Up/Down choose, A removes (with a yes/no), B back.
+    PLAYER is the default profile and can't be removed.
 - VIDEO SETTINGS: Left/Right changes a setting, B back. Saved at once.
   - RESOLUTION: the picture's internal resolution (50% to 400% of the window).
   - GRAPHICS: REGULAR or HD. HD turns on alternate (HD) assets, so it needs an
