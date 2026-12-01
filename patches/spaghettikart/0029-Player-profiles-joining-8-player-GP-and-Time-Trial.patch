@@ -1,4 +1,4 @@
-From 678ca7856737e08bc8224c2d9a3713fc5373d5eb Mon Sep 17 00:00:00 2001
+From 77b0f9a0acadb4ef1f6bfd27d1f08886328aebbe Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -24,10 +24,11 @@ the right face button goes back in menus.
  src/menus.c                              |   82 +-
  src/player_controller.c                  |   12 +
  src/port/couch/CouchParty.cpp            |  174 ++-
+ src/port/couch/LanSetup.cpp              |    5 +-
  src/port/couch/couch.h                   |   25 +
  src/port/leaderboard/Leaderboard.cpp     |   45 +-
  src/port/leaderboard/Leaderboard.h       |   16 +-
- src/port/leaderboard/LeaderboardGame.cpp |  483 +++++---
+ src/port/leaderboard/LeaderboardGame.cpp |  489 +++++---
  src/port/leaderboard/leaderboard_game.h  |    3 +
  src/port/localplay/ViewLayout.cpp        |    6 +
  src/port/localplay/localplay.cpp         |   83 ++
@@ -57,7 +58,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 46 files changed, 3506 insertions(+), 325 deletions(-)
+ 47 files changed, 3513 insertions(+), 329 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -1565,6 +1566,22 @@ index 5ee4b503c..c5c1cf067 100644
      }
      for (size_t i = 0; i < order.size(); i++) {
          int k = order[i];
+diff --git a/src/port/couch/LanSetup.cpp b/src/port/couch/LanSetup.cpp
+index 4342783de..8c9cb8602 100644
+--- a/src/port/couch/LanSetup.cpp
++++ b/src/port/couch/LanSetup.cpp
+@@ -572,8 +572,9 @@ extern "C" void lan_setup_render(void) {
+     const bool busy = ClientBusy();
+ 
+     // Backdrop over the character screen.
+-    Box(0, 0, 320, 240, 18, 40, 120, 255);
+-    Box(0, 120, 320, 240, 12, 26, 84, 255);
++    // The backdrop fills the whole window (widescreen too).
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 320, 240, 18, 40, 120, 255);
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 120, 320, 240, 12, 26, 84, 255);
+ 
+     // Banner.
+     Box(70, 6, 250, 28, 255, 216, 0, 255);
 diff --git a/src/port/couch/couch.h b/src/port/couch/couch.h
 index 2d258636e..05e1d808a 100644
 --- a/src/port/couch/couch.h
@@ -1723,7 +1740,7 @@ index 537545ad7..5ac4e0b88 100644
      const Board* Get(const std::string& track) const;
      std::vector<std::string> Tracks() const; // tracks with at least one entry
 diff --git a/src/port/leaderboard/LeaderboardGame.cpp b/src/port/leaderboard/LeaderboardGame.cpp
-index fea87e888..b38ed048c 100644
+index fea87e888..918f6e277 100644
 --- a/src/port/leaderboard/LeaderboardGame.cpp
 +++ b/src/port/leaderboard/LeaderboardGame.cpp
 @@ -13,6 +13,8 @@
@@ -2069,7 +2086,7 @@ index fea87e888..b38ed048c 100644
          play_sound2(SOUND_MENU_OK_CLICKED);
      }
  }
-@@ -373,75 +463,158 @@ extern "C" const char* leaderboard_record_name(u32 timeCs, s32 character, bool l
+@@ -373,75 +463,159 @@ extern "C" const char* leaderboard_record_name(u32 timeCs, s32 character, bool l
              return sName;
          }
      }
@@ -2136,13 +2153,6 @@ index fea87e888..b38ed048c 100644
 +            Text(58, y, e.name, fresh ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
 +            Text(164, y, kShortNames[e.character & 7], TEXT_BLUE, 0.5f);
 +            TextRight(284, y, FormatTime(e.timeCs), color, 0.5f);
-+        }
-+    }
-+    // Times from this race that didn't make the top 10.
-+    y = std::max(y, 82 + 12 * (int) kMaxEntries) + 2;
-+    for (size_t i = 0; i < sBoard.fresh.size() && y <= 198; i++) {
-+        if (sBoard.onBoard[i]) {
-+            continue;
          }
 -        Box(x, baseY + 3, x + slotW - 2, baseY + 5, cur ? 255 : 127, cur ? 225 : 216, cur ? 74 : 255, 255);
 -        if ((size_t) i < len && p.name[i] != ' ') {
@@ -2150,6 +2160,13 @@ index fea87e888..b38ed048c 100644
 -            // says (they lean), so nudge them back to sit in the middle of the slot.
 -            TextCentered(x + (slotW - 2) / 2 - 3, baseY - 1, std::string(1, p.name[i]), cur ? TEXT_YELLOW : TEXT_GREEN,
 -                         0.75f);
++    }
++    // Times from this race that didn't make the top 10.
++    y = std::max(y, 82 + 12 * (int) kMaxEntries) + 2;
++    for (size_t i = 0; i < sBoard.fresh.size() && y <= 198; i++) {
++        if (sBoard.onBoard[i]) {
++            continue;
+         }
 +        const Entry& e = sBoard.fresh[i];
 +        Text(38, y, "-", TEXT_RED, 0.5f);
 +        Text(58, y, e.name, TEXT_RED, 0.5f);
@@ -2166,31 +2183,6 @@ index fea87e888..b38ed048c 100644
 +    }
 +    if (sBoard.lockFrames == 0 && (gGlobalTimer / 20) % 2 == 0) {
 +        TextCentered(160, 222, "PUSH A BUTTON", TEXT_YELLOW, 0.5f);
-+    }
-+}
-+
-+// 2-8 player Time Trial: once a player crosses the line, the course's best
-+// times and best lap over their own view, updated as the others finish.
-+// A retired player's view: the track's records and nothing else.
-+static void RenderRetiredView() {
-+    std::string track = CurrentTrack();
-+    const Board* board = track.empty() ? nullptr : GetStore().Get(track);
-+    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 255);
-+    Box(0, 0, 320, 240, 18, 40, 120, 255);
-+    Box(0, 120, 320, 240, 12, 26, 84, 255);
-+    TextCentered(160, 30, Printable(TrackDisplayName(track)), TEXT_BLUE_GREEN_RED_CYCLE_1, 0.85f);
-+    TextCentered(160, 48, "TRACK RECORDS", TEXT_YELLOW, 0.65f);
-+    Panel(30, 58, 290, 220, 215);
-+    int y = 82;
-+    int shown = 0;
-+    if (board != nullptr) {
-+        for (size_t i = 0; i < board->entries.size() && shown < 5; i++, shown++, y += 18) {
-+            const Entry& e = board->entries[i];
-+            int color = i == 0 ? TEXT_YELLOW : TEXT_GREEN;
-+            Text(42, y, std::to_string(i + 1), color, 0.75f);
-+            Text(62, y, Printable(e.name), color, 0.75f);
-+            TextRight(280, y, FormatTime(e.timeCs), color, 0.75f);
-         }
      }
 -    Text(110, 116, "DRIVER", TEXT_YELLOW, 0.5f);
 -    Text(160, 116, kShortNames[p.entry.character & 7], TEXT_RED, 0.5f);
@@ -2216,6 +2208,40 @@ index fea87e888..b38ed048c 100644
 -        bool me = i == at;
 -        if (me) {
 -            Box(44, y - 10, 276, y + 2, 255, 225, 74, 90);
++}
++
++// 2-8 player Time Trial: once a player crosses the line, the course's best
++// times and best lap over their own view, updated as the others finish.
++// A retired player's view: the track's records and nothing else.
++static void RenderRetiredView() {
++    std::string track = CurrentTrack();
++    const Board* board = track.empty() ? nullptr : GetStore().Get(track);
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 255);
++    // The backdrop fills the whole window (widescreen too).
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 320, 240, 18, 40, 120, 255);
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 120, 320, 240, 12, 26, 84, 255);
++    TextCentered(160, 30, Printable(TrackDisplayName(track)), TEXT_BLUE_GREEN_RED_CYCLE_1, 0.85f);
++    TextCentered(160, 48, "TRACK RECORDS", TEXT_YELLOW, 0.65f);
++    Panel(30, 58, 290, 220, 215);
++    int y = 82;
++    int shown = 0;
++    if (board != nullptr) {
++        for (size_t i = 0; i < board->entries.size() && shown < 5; i++, shown++, y += 18) {
++            const Entry& e = board->entries[i];
++            int color = i == 0 ? TEXT_YELLOW : TEXT_GREEN;
++            Text(42, y, std::to_string(i + 1), color, 0.75f);
++            Text(62, y, Printable(e.name), color, 0.75f);
++            TextRight(280, y, FormatTime(e.timeCs), color, 0.75f);
+         }
+-        Text(48, y, std::to_string(i + 1), i == 0 ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
+-        Text(66, y, rows[i].name, me ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
+-        Text(168, y, kShortNames[rows[i].character & 7], TEXT_BLUE, 0.5f);
+-        TextRight(272, y, FormatTime(rows[i].timeCs), me ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
+-    }
+-    TextCentered(160, 204, "UP DOWN LETTER  LEFT RIGHT MOVE  A NEXT  B DELETE", TEXT_YELLOW, 0.42f);
+-    TextCentered(160, 216, std::string("Z USE ") + kShortNames[p.entry.character & 7] + "  START SAVE  START+B SKIP",
+-                 TEXT_YELLOW, 0.42f);
++    }
 +    if (shown == 0) {
 +        TextCentered(160, 120, "NO TIMES SAVED", TEXT_GREEN, 0.75f);
 +    }
@@ -2263,15 +2289,7 @@ index fea87e888..b38ed048c 100644
 +            Text(42, y, std::to_string(i + 1), color, 0.7f);
 +            Text(62, y, Printable(e.name), color, 0.7f);
 +            TextRight(280, y, FormatTime(e.timeCs), color, 0.7f);
-         }
--        Text(48, y, std::to_string(i + 1), i == 0 ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
--        Text(66, y, rows[i].name, me ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
--        Text(168, y, kShortNames[rows[i].character & 7], TEXT_BLUE, 0.5f);
--        TextRight(272, y, FormatTime(rows[i].timeCs), me ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
--    }
--    TextCentered(160, 204, "UP DOWN LETTER  LEFT RIGHT MOVE  A NEXT  B DELETE", TEXT_YELLOW, 0.42f);
--    TextCentered(160, 216, std::string("Z USE ") + kShortNames[p.entry.character & 7] + "  START SAVE  START+B SKIP",
--                 TEXT_YELLOW, 0.42f);
++        }
 +    }
 +    if (shown == 0) {
 +        TextCentered(160, y, "NO TIMES SAVED", TEXT_GREEN, 0.7f);
@@ -2285,7 +2303,19 @@ index fea87e888..b38ed048c 100644
  }
  
  // DATA screen (a track's records): the top 10 page.
-@@ -486,6 +659,10 @@ extern "C" void leaderboard_render_menus(void) {
+@@ -455,8 +629,9 @@ extern "C" void leaderboard_render_menus(void) {
+     }
+     int index = std::clamp<int>(gTimeTrialDataCourseIndex, 0, 15);
+     const std::string track = kDataTracks[index];
+-    Box(0, 0, 320, 240, 18, 40, 120, 255);
+-    Box(0, 120, 320, 240, 12, 26, 84, 255);
++    // The backdrop fills the whole window (widescreen too).
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 320, 240, 18, 40, 120, 255);
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 120, 320, 240, 12, 26, 84, 255);
+     TextCentered(160, 26, TrackDisplayName(track), TEXT_BLUE_GREEN_RED_CYCLE_1, 0.75f);
+     TextCentered(160, 42, "TIME TRIAL  TOP 10", TEXT_YELLOW, 0.55f);
+     Panel(26, 50, 294, 214, 200);
+@@ -486,6 +661,10 @@ extern "C" void leaderboard_render_menus(void) {
                  }
              }
          }
