@@ -1,4 +1,4 @@
-From 42e1cfa3bc374371e80282cfca79c805d1c01a0f Mon Sep 17 00:00:00 2001
+From 0a5bfc335a3a501434775905e35d3a2018ccede6 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -42,7 +42,7 @@ the right face button goes back in menus.
  src/racing/actors.c                      |    4 +-
  src/racing/race_logic.c                  |  101 +-
  src/racing/race_logic.h                  |    2 +
- src/render_objects.c                     |   19 +-
+ src/render_objects.c                     |   28 +-
  src/render_player.c                      |   26 +-
  src/replays.c                            |   40 +-
  src/spawn_players.c                      |   56 +
@@ -50,7 +50,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 39 files changed, 3090 insertions(+), 312 deletions(-)
+ 39 files changed, 3098 insertions(+), 313 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -4178,10 +4178,18 @@ index 995f7b928..7da0d4fdd 100644
  void update_race_position_data(void);
  void func_8028F474(void);
 diff --git a/src/render_objects.c b/src/render_objects.c
-index 63c9cdcf7..2035c9a6f 100644
+index 63c9cdcf7..6c7b2082a 100644
 --- a/src/render_objects.c
 +++ b/src/render_objects.c
-@@ -2445,9 +2445,13 @@ void func_8004E6C4(s32 playerId) {
+@@ -4,6 +4,7 @@
+  **/
+ 
+ #include "port/couch/couch.h"
++#include "port/localplay/localplay.h"
+ #include "port/netplay/netrace.h"
+ #include <libultraship.h>
+ #include <libultra/gbi.h>
+@@ -2445,9 +2446,13 @@ void func_8004E6C4(s32 playerId) {
  }
  
  void draw_simplified_lap_count(s32 playerId) {
@@ -4198,7 +4206,7 @@ index 63c9cdcf7..2035c9a6f 100644
                                (u8*) gHudLapTextures[playerHUD[playerId].alsoLapCount]);
  }
  
-@@ -2689,6 +2693,9 @@ void draw_minimap_character(s32 arg0, s32 playerId, s32 characterId) {
+@@ -2689,6 +2694,9 @@ void draw_minimap_character(s32 arg0, s32 playerId, s32 characterId) {
      s32 center = 0;
      Player* player = &gPlayerOne[playerId];
  
@@ -4208,7 +4216,22 @@ index 63c9cdcf7..2035c9a6f 100644
      if (player->type & (1 << 15)) {
          gMinimapIconsRightAnchored = (gScreenModeSelection != SCREEN_MODE_3P_4P_SPLITSCREEN);
          thing0 = player->pos[0] * CM_GetProps()->Minimap.PlayerScaleFactor; // gMinimapPlayerScale;
-@@ -2759,6 +2766,12 @@ void func_8004F3E4(s32 arg0) {
+@@ -2718,7 +2726,13 @@ void draw_minimap_character(s32 arg0, s32 playerId, s32 characterId) {
+             FrameInterpolation_RecordCloseChild();
+         } else {
+             FrameInterpolation_RecordOpenChild("minimap_dots2", TAG_MINIMAP_DOTS( ((arg0 & 0x1) << 6) | ((playerId & 0x7) << 3) | (characterId & 0x7) ));
+-            if (gGPCurrentRaceRankByPlayerId[playerId] == 0) {
++            if (localplay_views_active() && (gScreenModeSelection != SCREEN_MODE_3P_4P_SPLITSCREEN)) {
++                // Per-player views: drawn the same way as the karts' own icons,
++                // so the dots sit on the track like they do (a screen
++                // rectangle drifted off it in a view's own framebuffer).
++                func_800463B0(x, y, 0, 1.0f, (u8*) common_texture_minimap_progress[player->characterId],
++                              common_vtx_player_minimap_icon, 8, 8, 8, 8);
++            } else if (gGPCurrentRaceRankByPlayerId[playerId] == 0) {
+                 func_8004C450(x, y, 8, 8, (u8*) common_texture_minimap_progress[player->characterId]);
+             } else if (gScreenModeSelection != SCREEN_MODE_3P_4P_SPLITSCREEN) {
+                 // Ghosts and CPU dots: placed like the minimap itself (stuck to the right
+@@ -2759,6 +2773,12 @@ void func_8004F3E4(s32 arg0) {
              }
              break;
          case TIME_TRIALS:
