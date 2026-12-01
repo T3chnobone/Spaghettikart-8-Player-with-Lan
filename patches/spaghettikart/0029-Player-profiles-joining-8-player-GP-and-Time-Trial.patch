@@ -1,4 +1,4 @@
-From ac29e72b5c81f1d53cba0152bb68701b555e23d8 Mon Sep 17 00:00:00 2001
+From c5cc42101b06473abcf4de81d183468dd1efe30e Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -24,7 +24,7 @@ the right face button goes back in menus.
  src/port/couch/couch.h                   |   23 +
  src/port/leaderboard/Leaderboard.cpp     |   45 +-
  src/port/leaderboard/Leaderboard.h       |   16 +-
- src/port/leaderboard/LeaderboardGame.cpp |  446 +++++---
+ src/port/leaderboard/LeaderboardGame.cpp |  481 +++++---
  src/port/leaderboard/leaderboard_game.h  |    3 +
  src/port/localplay/localplay_render.c    |   88 ++
  src/port/netplay/Netplay.cpp             |    1 -
@@ -39,17 +39,17 @@ the right face button goes back in menus.
  src/port/ui/LeaderboardWindow.cpp        |    2 +-
  src/port/ui/PortMenu.cpp                 |    7 -
  src/racing/actors.c                      |    4 +-
- src/racing/race_logic.c                  |  100 +-
+ src/racing/race_logic.c                  |  101 +-
  src/racing/race_logic.h                  |    2 +
- src/render_objects.c                     |   16 +-
- src/render_player.c                      |   24 +-
+ src/render_objects.c                     |   19 +-
+ src/render_player.c                      |   26 +-
  src/replays.c                            |   40 +-
  src/spawn_players.c                      |   56 +
  src/spawn_players.h                      |    4 +
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 38 files changed, 2825 insertions(+), 278 deletions(-)
+ 38 files changed, 2866 insertions(+), 278 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -1125,7 +1125,7 @@ index 537545ad7..5ac4e0b88 100644
      const Board* Get(const std::string& track) const;
      std::vector<std::string> Tracks() const; // tracks with at least one entry
 diff --git a/src/port/leaderboard/LeaderboardGame.cpp b/src/port/leaderboard/LeaderboardGame.cpp
-index fea87e888..5b59496b8 100644
+index fea87e888..eb5966ebf 100644
 --- a/src/port/leaderboard/LeaderboardGame.cpp
 +++ b/src/port/leaderboard/LeaderboardGame.cpp
 @@ -13,6 +13,8 @@
@@ -1292,12 +1292,12 @@ index fea87e888..5b59496b8 100644
 -        if (sPending.active) {
 -            SkipPending(); // left the race (e.g. reset) with the entry open
 -        }
--        return;
--    }
--    if (!sArmed) {
 +        sBoard.active = false;
          return;
      }
+-    if (!sArmed) {
+-        return;
+-    }
 -    // The finish time and lap splits are filled in once the HUD sees the last lap.
 -    const hud_player& hud = playerHUD[PLAYER_ONE];
 -    if (!hud.raceCompleteBool || hud.someTimer == 0) {
@@ -1469,7 +1469,7 @@ index fea87e888..5b59496b8 100644
          play_sound2(SOUND_MENU_OK_CLICKED);
      }
  }
-@@ -373,75 +461,123 @@ extern "C" const char* leaderboard_record_name(u32 timeCs, s32 character, bool l
+@@ -373,75 +461,158 @@ extern "C" const char* leaderboard_record_name(u32 timeCs, s32 character, bool l
              return sName;
          }
      }
@@ -1536,13 +1536,7 @@ index fea87e888..5b59496b8 100644
 +            Text(58, y, e.name, fresh ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
 +            Text(164, y, kShortNames[e.character & 7], TEXT_BLUE, 0.5f);
 +            TextRight(284, y, FormatTime(e.timeCs), color, 0.5f);
-         }
--        Box(x, baseY + 3, x + slotW - 2, baseY + 5, cur ? 255 : 127, cur ? 225 : 216, cur ? 74 : 255, 255);
--        if ((size_t) i < len && p.name[i] != ' ') {
--            // The game's letters are drawn about 3 pixels right of where their width
--            // says (they lean), so nudge them back to sit in the middle of the slot.
--            TextCentered(x + (slotW - 2) / 2 - 3, baseY - 1, std::string(1, p.name[i]), cur ? TEXT_YELLOW : TEXT_GREEN,
--                         0.75f);
++        }
 +    }
 +    // Times from this race that didn't make the top 10.
 +    y = std::max(y, 82 + 12 * (int) kMaxEntries) + 2;
@@ -1550,6 +1544,12 @@ index fea87e888..5b59496b8 100644
 +        if (sBoard.onBoard[i]) {
 +            continue;
          }
+-        Box(x, baseY + 3, x + slotW - 2, baseY + 5, cur ? 255 : 127, cur ? 225 : 216, cur ? 74 : 255, 255);
+-        if ((size_t) i < len && p.name[i] != ' ') {
+-            // The game's letters are drawn about 3 pixels right of where their width
+-            // says (they lean), so nudge them back to sit in the middle of the slot.
+-            TextCentered(x + (slotW - 2) / 2 - 3, baseY - 1, std::string(1, p.name[i]), cur ? TEXT_YELLOW : TEXT_GREEN,
+-                         0.75f);
 +        const Entry& e = sBoard.fresh[i];
 +        Text(38, y, "-", TEXT_RED, 0.5f);
 +        Text(58, y, e.name, TEXT_RED, 0.5f);
@@ -1566,6 +1566,31 @@ index fea87e888..5b59496b8 100644
 +    }
 +    if (sBoard.lockFrames == 0 && (gGlobalTimer / 20) % 2 == 0) {
 +        TextCentered(160, 222, "PUSH A BUTTON", TEXT_YELLOW, 0.5f);
++    }
++}
++
++// 2-8 player Time Trial: once a player crosses the line, the course's best
++// times and best lap over their own view, updated as the others finish.
++// A retired player's view: the track's records and nothing else.
++static void RenderRetiredView() {
++    std::string track = CurrentTrack();
++    const Board* board = track.empty() ? nullptr : GetStore().Get(track);
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 255);
++    Box(0, 0, 320, 240, 18, 40, 120, 255);
++    Box(0, 120, 320, 240, 12, 26, 84, 255);
++    TextCentered(160, 30, Printable(TrackDisplayName(track)), TEXT_BLUE_GREEN_RED_CYCLE_1, 0.85f);
++    TextCentered(160, 48, "TRACK RECORDS", TEXT_YELLOW, 0.65f);
++    Panel(30, 58, 290, 220, 215);
++    int y = 82;
++    int shown = 0;
++    if (board != nullptr) {
++        for (size_t i = 0; i < board->entries.size() && shown < 5; i++, shown++, y += 18) {
++            const Entry& e = board->entries[i];
++            int color = i == 0 ? TEXT_YELLOW : TEXT_GREEN;
++            Text(42, y, std::to_string(i + 1), color, 0.75f);
++            Text(62, y, Printable(e.name), color, 0.75f);
++            TextRight(280, y, FormatTime(e.timeCs), color, 0.75f);
+         }
      }
 -    Text(110, 116, "DRIVER", TEXT_YELLOW, 0.5f);
 -    Text(160, 116, kShortNames[p.entry.character & 7], TEXT_RED, 0.5f);
@@ -1591,11 +1616,21 @@ index fea87e888..5b59496b8 100644
 -        bool me = i == at;
 -        if (me) {
 -            Box(44, y - 10, 276, y + 2, 255, 225, 74, 90);
++    if (shown == 0) {
++        TextCentered(160, 120, "NO TIMES SAVED", TEXT_GREEN, 0.75f);
++    }
++    if (board != nullptr && board->bestLap.timeCs > 0) {
++        Text(42, 206, "BEST LAP", TEXT_BLUE, 0.65f);
++        Text(130, 206, Printable(board->bestLap.name), TEXT_GREEN, 0.65f);
++        TextRight(280, 206, FormatTime(board->bestLap.timeCs), TEXT_YELLOW, 0.65f);
++    }
 +}
 +
-+// 2-8 player Time Trial: once a player crosses the line, the course's best
-+// times and best lap over their own view, updated as the others finish.
 +extern "C" void leaderboard_render_view(s32 player) {
++    if (gGamestate == RACING && couch_player_retired(player)) {
++        RenderRetiredView();
++        return;
++    }
 +    if (sBoard.active || gGamestate != RACING || gModeSelection != TIME_TRIALS || !couch_ghost_race() ||
 +        player < 0 || player >= NUM_PLAYERS || !sLive.saved[player]) {
 +        return;
@@ -1650,7 +1685,7 @@ index fea87e888..5b59496b8 100644
  }
  
  // DATA screen (a track's records): the top 10 page.
-@@ -486,6 +622,10 @@ extern "C" void leaderboard_render_menus(void) {
+@@ -486,6 +657,10 @@ extern "C" void leaderboard_render_menus(void) {
                  }
              }
          }
@@ -1676,7 +1711,7 @@ index 635ab6db6..341daf28b 100644
  // best lap), if the leaderboard has it; NULL otherwise.
  const char* leaderboard_record_name(u32 timeCs, s32 character, bool lap, bool dataScreen);
 diff --git a/src/port/localplay/localplay_render.c b/src/port/localplay/localplay_render.c
-index b550d48ad..6c3461ece 100644
+index b550d48ad..926c42cb3 100644
 --- a/src/port/localplay/localplay_render.c
 +++ b/src/port/localplay/localplay_render.c
 @@ -17,6 +17,9 @@
@@ -1737,7 +1772,7 @@ index b550d48ad..6c3461ece 100644
 +        char name[16];
 +        const char* src;
 +
-+        if (k == viewer || !(pl->type & PLAYER_EXISTS)) {
++        if (k == viewer || !(pl->type & PLAYER_EXISTS) || couch_player_retired(k)) {
 +            continue;
 +        }
 +        d[0] = pl->pos[0] - cam->pos[0];
@@ -3650,10 +3685,10 @@ index fe768d665..471c95119 100644
                      if (player->effects & STAR_EFFECT) {
                          actor->velocity[1] = 10.0f;
 diff --git a/src/racing/race_logic.c b/src/racing/race_logic.c
-index 050b7cb6b..8d0210a46 100644
+index 050b7cb6b..c9f27c6a9 100644
 --- a/src/racing/race_logic.c
 +++ b/src/racing/race_logic.c
-@@ -481,6 +481,65 @@ void func_8028EEF0(s32 i) {
+@@ -481,6 +481,66 @@ void func_8028EEF0(s32 i) {
      gPlayers[i].type |= PLAYER_CINEMATIC_MODE;
  }
  
@@ -3681,7 +3716,8 @@ index 050b7cb6b..8d0210a46 100644
 +        return;
 +    }
 +    func_8028EEF0(i);
-+    player->type |= PLAYER_CPU;
++    // Off the course: not drawn, and nobody can bump into the kart.
++    player->type |= PLAYER_CPU | PLAYER_INVISIBLE_OR_BOMB;
 +    func_800CA118((u8) i);
 +    switch (gModeSelection) {
 +        case VERSUS:
@@ -3719,7 +3755,7 @@ index 050b7cb6b..8d0210a46 100644
  void func_8028EF28(void) {
      s16 currentPosition;
      s32 i;
-@@ -497,7 +556,7 @@ void func_8028EF28(void) {
+@@ -497,7 +557,7 @@ void func_8028EF28(void) {
          } else if (gLapCountByPlayerId[i] > gPlayers[i].lapCount) {
              gPlayers[i].lapCount++;
  
@@ -3728,7 +3764,7 @@ index 050b7cb6b..8d0210a46 100644
                  if (gPlayers[i].lapCount == 3) {
                      func_8028EEF0(i);
  
-@@ -516,7 +575,12 @@ void func_8028EF28(void) {
+@@ -516,7 +576,12 @@ void func_8028EF28(void) {
                      if (gModeSelection == GRAND_PRIX && gPlayerCountSelection1 == 2 && D_802BA048 == 0) {
                          D_802BA048 = 1;
                      }
@@ -3742,7 +3778,7 @@ index 050b7cb6b..8d0210a46 100644
                          gRaceState = RACE_CALCULATE_RANKS;
                      }
                      if (gModeSelection == TIME_TRIALS) {
-@@ -812,17 +876,8 @@ void func_8028F970(void) {
+@@ -812,17 +877,8 @@ void func_8028F970(void) {
              controller->buttonPressed = 0;
              func_800C9F90(1);
              gPauseTriggered = 1;
@@ -3762,7 +3798,7 @@ index 050b7cb6b..8d0210a46 100644
              return;
          }
      }
-@@ -977,6 +1032,11 @@ void func_8028FCBC(void) {
+@@ -977,6 +1033,11 @@ void func_8028FCBC(void) {
                  update_race_position_data();
                  func_8028EF28();
              }
@@ -3774,7 +3810,7 @@ index 050b7cb6b..8d0210a46 100644
              func_8028F4E8();
              func_8028F970();
              break;
-@@ -1052,6 +1112,16 @@ void func_8028FCBC(void) {
+@@ -1052,6 +1113,16 @@ void func_8028FCBC(void) {
                          }
                          break;
                      case TIME_TRIALS:
@@ -3791,7 +3827,7 @@ index 050b7cb6b..8d0210a46 100644
                          func_8028E678();
                          break;
                      case VERSUS:
-@@ -1240,6 +1310,10 @@ void func_802909F0(void) {
+@@ -1240,6 +1311,10 @@ void func_802909F0(void) {
      s32 i;
      s32 k;
  
@@ -3816,7 +3852,7 @@ index 995f7b928..7da0d4fdd 100644
  void update_race_position_data(void);
  void func_8028F474(void);
 diff --git a/src/render_objects.c b/src/render_objects.c
-index 63c9cdcf7..3b8946f8c 100644
+index 63c9cdcf7..2035c9a6f 100644
 --- a/src/render_objects.c
 +++ b/src/render_objects.c
 @@ -2445,9 +2445,13 @@ void func_8004E6C4(s32 playerId) {
@@ -3836,7 +3872,17 @@ index 63c9cdcf7..3b8946f8c 100644
                                (u8*) gHudLapTextures[playerHUD[playerId].alsoLapCount]);
  }
  
-@@ -2759,6 +2763,12 @@ void func_8004F3E4(s32 arg0) {
+@@ -2689,6 +2693,9 @@ void draw_minimap_character(s32 arg0, s32 playerId, s32 characterId) {
+     s32 center = 0;
+     Player* player = &gPlayerOne[playerId];
+ 
++    if (couch_player_retired(playerId)) {
++        return; // retired: off the course, off the map
++    }
+     if (player->type & (1 << 15)) {
+         gMinimapIconsRightAnchored = (gScreenModeSelection != SCREEN_MODE_3P_4P_SPLITSCREEN);
+         thing0 = player->pos[0] * CM_GetProps()->Minimap.PlayerScaleFactor; // gMinimapPlayerScale;
+@@ -2759,6 +2766,12 @@ void func_8004F3E4(s32 arg0) {
              }
              break;
          case TIME_TRIALS:
@@ -3850,7 +3896,7 @@ index 63c9cdcf7..3b8946f8c 100644
                  if (((gPlayerOne + idx)->type & PLAYER_INVISIBLE_OR_BOMB) == PLAYER_INVISIBLE_OR_BOMB) {
                      draw_minimap_character(arg0, idx, 8);
 diff --git a/src/render_player.c b/src/render_player.c
-index 8b3d41645..fde585701 100644
+index 8b3d41645..6eacc3e43 100644
 --- a/src/render_player.c
 +++ b/src/render_player.c
 @@ -797,6 +797,13 @@ void func_8002276C(void) {
@@ -3875,7 +3921,7 @@ index 8b3d41645..fde585701 100644
      OSMesg* sp34;
  
      update_wheel_palette(player, playerId, screenId, D_801651D0[screenId][playerId]);
-@@ -1641,7 +1649,10 @@ void render_player(Player* player, s8 playerId, s8 screenId) {
+@@ -1641,7 +1649,12 @@ void render_player(Player* player, s8 playerId, s8 screenId) {
      }
      func_80023BF0(player, playerId, screenId, var_v1);
      temp_t1 = SIDE_OF_KART << (screenId * 4);
@@ -3883,11 +3929,13 @@ index 8b3d41645..fde585701 100644
 +    // TIME TRIAL, 2-8 players: everyone starts on the same spot, so the
 +    // others' ghosts only show once they have left the start line.
 +    hideGhost = couch_ghost_race() && (playerId != netrace_view_player()) && !couch_ghost_left_start(playerId);
++    // Retired players are off the course.
++    hideGhost = hideGhost || couch_player_retired(playerId);
 +    if (!hideGhost && (temp_t1 == (player->unk_002 & temp_t1)) && (player->collision.surfaceDistance[2] <= 50.0f) &&
          (player->surfaceType != ICE)) {
          if ((player->effects & BOO_EFFECT) == BOO_EFFECT) {
              if (playerId == screenId) {
-@@ -1651,17 +1662,22 @@ void render_player(Player* player, s8 playerId, s8 screenId) {
+@@ -1651,17 +1664,22 @@ void render_player(Player* player, s8 playerId, s8 screenId) {
              render_player_shadow(player, playerId, screenId);
          }
      }
