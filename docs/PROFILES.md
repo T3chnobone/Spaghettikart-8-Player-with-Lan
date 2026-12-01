@@ -44,6 +44,8 @@
 - BATTLE has no HUD layouts to cycle (C-Right does nothing): speed and race
   positions mean nothing there.
 - Every player can zoom their own camera out (C-Up / right stick up).
+- With a view per player, the minimap and the speedometer sit on the middle
+  right of each view.
 - Split-screen races: the race positions (each racer's portrait, further right
   the further round the lap) always run along the split line between the
   views. C-Right only swaps the minimap and the speedometer.

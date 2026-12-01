@@ -1,4 +1,4 @@
-From d90a3d47e8a260289edc094c025032c37fbbaf92 Mon Sep 17 00:00:00 2001
+From 678ca7856737e08bc8224c2d9a3713fc5373d5eb Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -17,7 +17,7 @@ the right face button goes back in menus.
  src/camera.c                             |   10 +-
  src/code_80005FD0.c                      |   19 +-
  src/code_80005FD0.h                      |    1 +
- src/code_80057C60.c                      |   32 +-
+ src/code_80057C60.c                      |   37 +-
  src/data/textures.c                      |   10 +-
  src/menu_items.c                         |  462 ++++++--
  src/menu_items.h                         |    3 +
@@ -48,7 +48,7 @@ the right face button goes back in menus.
  src/racing/race_logic.c                  |  101 +-
  src/racing/race_logic.h                  |    2 +
  src/racing/skybox_and_splitscreen.c      |    8 +
- src/render_objects.c                     |   50 +-
+ src/render_objects.c                     |   56 +-
  src/render_objects.h                     |    2 +
  src/render_player.c                      |   26 +-
  src/replays.c                            |   40 +-
@@ -57,7 +57,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 46 files changed, 3497 insertions(+), 323 deletions(-)
+ 46 files changed, 3506 insertions(+), 325 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -222,10 +222,18 @@ index 68deca13f..e7ef8a7c7 100644
  void calculate_camera_up_vector(Camera*, s32);
  void func_8001530C(void);
 diff --git a/src/code_80057C60.c b/src/code_80057C60.c
-index 41b15fe4e..ffeecc248 100644
+index 41b15fe4e..f33ca3ddc 100644
 --- a/src/code_80057C60.c
 +++ b/src/code_80057C60.c
-@@ -1346,11 +1346,22 @@ static void hud_set_1p_layout(s32 mode) {
+@@ -1334,6 +1334,7 @@ static s8 sViewHudMode[NETRACE_MAX_HUMANS];
+ static s8 sSavedHudModes;
+ static bool sSavedE6, sSavedE8, sSavedF0;
+ static bool sViewHudSaved = false;
++static s32 sSavedMapY;
+ // Each player's own speedometer needle (the stock one follows player 1).
+ static u16 sViewNeedle[NETRACE_MAX_HUMANS];
+ static u8 sViewNeedleJitter[NETRACE_MAX_HUMANS];
+@@ -1346,11 +1347,22 @@ static void hud_set_1p_layout(s32 mode) {
      D_801657F0 = (mode == 2);
  }
  
@@ -248,7 +256,7 @@ index 41b15fe4e..ffeecc248 100644
  
      couch_local_players(&first, &count); // LAN GAME: only this PC's players
      for (p = first; (p < first + count) && (p < gNetHumanCount) && (p < NETRACE_MAX_HUMANS); p++) {
-@@ -1358,7 +1369,7 @@ static bool view_hud_toggle(void) {
+@@ -1358,7 +1370,7 @@ static bool view_hud_toggle(void) {
              continue;
          }
          if (get_player_controller(p)->buttonPressed & R_CBUTTONS) {
@@ -257,11 +265,16 @@ index 41b15fe4e..ffeecc248 100644
                  sViewHudMode[p] = 0;
              }
              changed = true;
-@@ -1378,7 +1389,13 @@ void view_hud_begin(s32 playerId) {
+@@ -1376,9 +1388,18 @@ void view_hud_begin(s32 playerId) {
+         sSavedE6 = D_801657E6;
+         sSavedE8 = D_801657E8;
          sSavedF0 = D_801657F0;
++        sSavedMapY = CM_GetProps()->Minimap.Pos[0].Y;
          sViewHudSaved = true;
      }
 -    hud_set_1p_layout(sViewHudMode[playerId]);
++    // The minimap sits on the middle right of each view.
++    CM_GetProps()->Minimap.Pos[0].Y = SCREEN_HEIGHT / 2;
 +    {
 +        s32 mode = sViewHudMode[playerId];
 +        if ((gModeSelection == BATTLE) || ((mode == 2) && (view_hud_local_count() > 1))) {
@@ -272,7 +285,15 @@ index 41b15fe4e..ffeecc248 100644
  }
  
  void view_hud_end(void) {
-@@ -1426,6 +1443,10 @@ void func_8005A3C0(void) {
+@@ -1387,6 +1408,7 @@ void view_hud_end(void) {
+         D_801657E6 = sSavedE6;
+         D_801657E8 = sSavedE8;
+         D_801657F0 = sSavedF0;
++        CM_GetProps()->Minimap.Pos[0].Y = sSavedMapY;
+         sViewHudSaved = false;
+     }
+ }
+@@ -1426,6 +1448,10 @@ void func_8005A3C0(void) {
      if ((gGamestate != ENDING) && (gGamestate != CREDITS_SEQUENCE) && !D_8018D204) {
          switch (gPlayerCountSelection1) {
              case 1:
@@ -283,7 +304,7 @@ index 41b15fe4e..ffeecc248 100644
                  // Couch Party / LAN with a view per player: each player cycles their own view's
                  // layout (map / speedometer / positions) with their own C-right.
                  if (localplay_views_active()) {
-@@ -6704,6 +6725,13 @@ void func_8006E058(void) {
+@@ -6704,6 +6730,13 @@ void func_8006E058(void) {
  
                      break;
                  case TIME_TRIALS:
@@ -4782,7 +4803,7 @@ index 800170337..1c4d46e7c 100644
  
          case SCREEN_MODE_2P_SPLITSCREEN_VERTICAL:
 diff --git a/src/render_objects.c b/src/render_objects.c
-index 63c9cdcf7..9c2f1f8b6 100644
+index 63c9cdcf7..504a3ce70 100644
 --- a/src/render_objects.c
 +++ b/src/render_objects.c
 @@ -4,6 +4,7 @@
@@ -4810,7 +4831,26 @@ index 63c9cdcf7..9c2f1f8b6 100644
                                (u8*) gHudLapTextures[playerHUD[playerId].alsoLapCount]);
  }
  
-@@ -2689,6 +2694,9 @@ void draw_minimap_character(s32 arg0, s32 playerId, s32 characterId) {
+@@ -2601,14 +2606,16 @@ Vtx speedometer_vtx[] = {
+ 
+ // render the speedometer for the player
+ void render_speedometer(s32 playerIdx) {
++    // Couch Party / LAN views: on the middle right of the view, like the minimap.
++    s32 dy = localplay_views_active() ? (120 - 0xB6) : 0;
+     gSPClearGeometryMode(gDisplayListHead++, G_ZBUFFER);
+-    func_8004A2F4(playerHUD[playerIdx].speedometerX, playerHUD[playerIdx].speedometerY, 0U, 1.0f,
++    func_8004A2F4(playerHUD[playerIdx].speedometerX, playerHUD[playerIdx].speedometerY + dy, 0U, 1.0f,
+                   // RGBA
+                   CM_GetProps()->Minimap.Colour.r, CM_GetProps()->Minimap.Colour.g, CM_GetProps()->Minimap.Colour.b,
+                   0xFF, (u8*) common_texture_speedometer, speedometer_vtx, 64, 96, 64, 48);
+     // x, y, needle rot. The needle sits on this player's own dial (each view
+     // of a Couch Party / LAN race has one); D_8018CFEC/D_8018CFF4 are player 1's.
+-    func_8004A258(playerHUD[playerIdx].speedometerX + 0x18, playerHUD[playerIdx].speedometerY + 6, view_hud_needle(playerIdx), 1.0f, (u8*) common_texture_speedometer_needle, D_0D005FF0, 0x40,
++    func_8004A258(playerHUD[playerIdx].speedometerX + 0x18, playerHUD[playerIdx].speedometerY + 6 + dy, view_hud_needle(playerIdx), 1.0f, (u8*) common_texture_speedometer_needle, D_0D005FF0, 0x40,
+                   0x20, 0x40, 0x20);
+ }
+ 
+@@ -2689,6 +2696,9 @@ void draw_minimap_character(s32 arg0, s32 playerId, s32 characterId) {
      s32 center = 0;
      Player* player = &gPlayerOne[playerId];
  
@@ -4820,7 +4860,7 @@ index 63c9cdcf7..9c2f1f8b6 100644
      if (player->type & (1 << 15)) {
          gMinimapIconsRightAnchored = (gScreenModeSelection != SCREEN_MODE_3P_4P_SPLITSCREEN);
          thing0 = player->pos[0] * CM_GetProps()->Minimap.PlayerScaleFactor; // gMinimapPlayerScale;
-@@ -2718,7 +2726,13 @@ void draw_minimap_character(s32 arg0, s32 playerId, s32 characterId) {
+@@ -2718,7 +2728,13 @@ void draw_minimap_character(s32 arg0, s32 playerId, s32 characterId) {
              FrameInterpolation_RecordCloseChild();
          } else {
              FrameInterpolation_RecordOpenChild("minimap_dots2", TAG_MINIMAP_DOTS( ((arg0 & 0x1) << 6) | ((playerId & 0x7) << 3) | (characterId & 0x7) ));
@@ -4835,7 +4875,7 @@ index 63c9cdcf7..9c2f1f8b6 100644
                  func_8004C450(x, y, 8, 8, (u8*) common_texture_minimap_progress[player->characterId]);
              } else if (gScreenModeSelection != SCREEN_MODE_3P_4P_SPLITSCREEN) {
                  // Ghosts and CPU dots: placed like the minimap itself (stuck to the right
-@@ -2759,6 +2773,12 @@ void func_8004F3E4(s32 arg0) {
+@@ -2759,6 +2775,12 @@ void func_8004F3E4(s32 arg0) {
              }
              break;
          case TIME_TRIALS:
@@ -4848,7 +4888,7 @@ index 63c9cdcf7..9c2f1f8b6 100644
              for (idx = 0; idx < 8; idx++) {
                  if (((gPlayerOne + idx)->type & PLAYER_INVISIBLE_OR_BOMB) == PLAYER_INVISIBLE_OR_BOMB) {
                      draw_minimap_character(arg0, idx, 8);
-@@ -3189,6 +3209,10 @@ void func_80050C68(void) {
+@@ -3189,6 +3211,10 @@ void func_80050C68(void) {
      }
  }
  
@@ -4859,7 +4899,7 @@ index 63c9cdcf7..9c2f1f8b6 100644
  void func_80050E34(s32 playerId, s32 arg1) {
      s32 objectIndex;
      s32 spD0;
-@@ -3208,7 +3232,7 @@ void func_80050E34(s32 playerId, s32 arg1) {
+@@ -3208,7 +3234,7 @@ void func_80050E34(s32 playerId, s32 arg1) {
      if (gPlayerCountSelection1 == 1) {
          spC4 = 0x00000012;
      } else {
@@ -4868,7 +4908,7 @@ index 63c9cdcf7..9c2f1f8b6 100644
      }
  
      result = func_80050644(playerId, &spD0, &spCC);
-@@ -3299,6 +3323,22 @@ void func_800514BC(void) {
+@@ -3299,6 +3325,22 @@ void func_800514BC(void) {
      gSPTexture(gDisplayListHead++, 1, 1, 0, G_TX_RENDERTILE, G_OFF);
  }
  
