@@ -21,6 +21,13 @@
   turns the old rule back on).
 - In races and battles, other human players' profile names float above their kart.
 
+## Pausing (2-8 players)
+- Anyone can pause. The top left shows whose profile paused the game.
+- The player who drives the main menu gets the full pause menu, including quit.
+- Everyone else gets just RETIRE: A retires (their race ends, the computer
+  takes their kart home, or their balloons go in a battle) and the others carry
+  on; START or B goes back to the race. Retired players are placed last.
+
 ## Options
 - CREATE PROFILE: a name keyboard. Up/Down letter, Left/Right move, A next,
   B delete, START save, START+B cancel. The new profile goes to player 1.

@@ -1,4 +1,4 @@
-From 8d144a973a09b7b49577d5a39f83be2ca55142e7 Mon Sep 17 00:00:00 2001
+From 18bb90821475e7ddbbb528d341c20aaf2ea021ad Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -14,12 +14,12 @@ the right face button goes back in menus.
  src/camera.c                             |    6 +-
  src/code_80057C60.c                      |    7 +
  src/data/textures.c                      |   10 +-
- src/menu_items.c                         |  150 ++-
+ src/menu_items.c                         |  209 +++-
  src/menu_items.h                         |    2 +
  src/menus.c                              |   45 +-
  src/player_controller.c                  |   12 +
- src/port/couch/CouchParty.cpp            |  105 +-
- src/port/couch/couch.h                   |   16 +
+ src/port/couch/CouchParty.cpp            |  157 ++-
+ src/port/couch/couch.h                   |   23 +
  src/port/leaderboard/LeaderboardGame.cpp |  316 +++---
  src/port/localplay/localplay_render.c    |   86 ++
  src/port/netplay/netrace.c               |    5 +-
@@ -30,7 +30,8 @@ the right face button goes back in menus.
  src/port/ui/GameDraw.h                   |   25 +
  src/port/ui/LeaderboardWindow.cpp        |    2 +-
  src/port/ui/PortMenu.cpp                 |    4 +-
- src/racing/race_logic.c                  |   26 +-
+ src/racing/race_logic.c                  |   87 +-
+ src/racing/race_logic.h                  |    2 +
  src/render_objects.c                     |   16 +-
  src/render_player.c                      |   24 +-
  src/replays.c                            |    4 +
@@ -38,7 +39,7 @@ the right face button goes back in menus.
  src/spawn_players.h                      |    4 +
  src/update_objects.c                     |   12 +-
  src/update_objects.h                     |    1 +
- 27 files changed, 1903 insertions(+), 232 deletions(-)
+ 28 files changed, 2081 insertions(+), 235 deletions(-)
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profiles.h
 
@@ -110,7 +111,7 @@ index 6e518ba03..ee812e63e 100644
  };
  
 diff --git a/src/menu_items.c b/src/menu_items.c
-index fa4cbabdf..3e4a2d3d7 100644
+index fa4cbabdf..9b76e29c6 100644
 --- a/src/menu_items.c
 +++ b/src/menu_items.c
 @@ -3,6 +3,7 @@
@@ -280,7 +281,58 @@ index fa4cbabdf..3e4a2d3d7 100644
              break;
          case SUB_MENU_ERASE_QUIT:
          case SUB_MENU_ERASE_ERASE:
-@@ -8891,9 +8946,17 @@ void func_800A6154(MenuItem* arg0) {
+@@ -8382,7 +8437,42 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
+     print_text1_center_mode_1(arg0->column - 3, arg0->row, gTextMenuAnnounceGhost, 0, 0.85f, 0.85f);
+ }
+ 
++// Top left of the pause screen: whose profile paused the game.
++static void render_paused_by(void) {
++    char text[32];
++    const char* name;
++
++    if (couch_race_active()) {
++        name = couch_player_name(gIsGamePaused - 1);
++    } else if (roster_count() > 0) {
++        name = roster_name(0);
++    } else {
++        return;
++    }
++    set_text_color(TEXT_YELLOW);
++    print_text_mode_1(12, 22, "PAUSED BY", 0, 0.6f, 0.6f);
++    snprintf(text, sizeof(text), "%s", name);
++    set_text_color(TEXT_GREEN);
++    print_text_mode_1(12, 38, text, 0, 0.8f, 0.8f);
++}
++
++// Couch Party, paused by someone who doesn't drive the menus: just RETIRE.
++static void render_pause_retire_only(MenuItem* arg0) {
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 0x13F, 0xEF, 0, 0, 0, 140);
++    set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_1);
++    print_text1_center_mode_1(160, 104, "PAUSE", 0, 1.0f, 1.0f);
++    text_rainbow_effect(0, 0, TEXT_GREEN);
++    print_text1_center_mode_1(160, 134, "RETIRE", 0, 0.9f, 0.9f);
++    set_text_color(TEXT_YELLOW);
++    print_text1_center_mode_1(160, 162, "A RETIRE   START CONTINUE", 0, 0.5f, 0.5f);
++}
++
+ void render_pause_menu(MenuItem* arg0) {
++    if ((gIsGamePaused != 0) && couch_pause_limited(gIsGamePaused - 1)) {
++        render_pause_retire_only(arg0);
++        render_paused_by();
++        return;
++    }
+     if (gIsGamePaused != 0) {
+         switch (gModeSelection) {
+             case TIME_TRIALS:
+@@ -8398,6 +8488,7 @@ void render_pause_menu(MenuItem* arg0) {
+                 render_pause_battle(arg0);
+                 break;
+         }
++        render_paused_by();
+     }
+ }
+ 
+@@ -8891,9 +8982,17 @@ void func_800A6154(MenuItem* arg0) {
  // Players on the VS / Battle results: the couch party's players while its
  // results are up (races run as 1P), otherwise the stock player count.
  static s32 results_player_count(void) {
@@ -298,7 +350,7 @@ index fa4cbabdf..3e4a2d3d7 100644
  // Couch Party with 5-8 players: the four portraits don't fit, so the results
  // list everyone's place, player number, driver and wins in the game's font.
  static void couch_results_standings(MenuItem* arg0) {
-@@ -8917,6 +8980,18 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8917,6 +9016,18 @@ static void couch_results_standings(MenuItem* arg0) {
              set_text_color(TEXT_BLUE);
          }
          print_text_mode_1(0x30, row, (char*) sPlaceNames[place], 0, 0.7f, 0.7f);
@@ -317,7 +369,7 @@ index fa4cbabdf..3e4a2d3d7 100644
          sprintf(text, "%dP", player + 1);
          print_text_mode_1(0x5C, row, text, 0, 0.7f, 0.7f);
          print_text_mode_1(0x80, row, D_800E76A8[character & 7], 0, 0.7f, 0.7f);
-@@ -8925,6 +9000,16 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8925,6 +9036,16 @@ static void couch_results_standings(MenuItem* arg0) {
      }
  }
  
@@ -334,7 +386,7 @@ index fa4cbabdf..3e4a2d3d7 100644
  void func_800A638C(MenuItem* arg0) {
      UNUSED s32 temp_a0;
      s32 var_a1;
-@@ -8936,11 +9021,11 @@ void func_800A638C(MenuItem* arg0) {
+@@ -8936,11 +9057,11 @@ void func_800A638C(MenuItem* arg0) {
          gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 0x0000013F, 0x000000EF, 0, 0, 0, arg0->param1);
          set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_2);
          gDPSetPrimColor(gDisplayListHead++, 0, 0, 0x00, 0x00, 0x00, (arg0->param1 * 0xFF) / 100);
@@ -348,7 +400,7 @@ index fa4cbabdf..3e4a2d3d7 100644
      }
      switch (arg0->state) {
          default:
-@@ -10942,10 +11027,6 @@ void func_800AAC18(MenuItem* arg0) {
+@@ -10942,10 +11063,6 @@ void func_800AAC18(MenuItem* arg0) {
  // Couch Party cursors, for all 8 players: a thick frame in the player's colour
  // around the highlighted portrait and a numbered tag in its corner.
  void render_couch_cursor(MenuItem* arg0, s32 playerId) {
@@ -359,7 +411,7 @@ index fa4cbabdf..3e4a2d3d7 100644
      static char* const sNumbers[8] = { "1", "2", "3", "4", "5", "6", "7", "8" };
      const u8* c;
      s32 x0 = arg0->column;
-@@ -10960,7 +11041,12 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
+@@ -10960,7 +11077,12 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
          (gCharacterGridSelections[playerId] == 0)) {
          return;
      }
@@ -373,6 +425,36 @@ index fa4cbabdf..3e4a2d3d7 100644
      if (gCharacterGridIsSelected[playerId]) {
          // Picked: pulse, like the stock cursors.
          s32 t = gGlobalTimer % 16;
+@@ -12474,6 +12596,29 @@ void func_800ADF48(MenuItem* arg0) {
+     UNUSED s32 stackPadding;
+     struct Controller* controller;
+ 
++    // Couch Party: someone who doesn't drive the menus only gets RETIRE.
++    // A retires (their race ends, the others go on); START or B carries on.
++    if ((gIsGamePaused != 0) && couch_pause_limited(gIsGamePaused - 1)) {
++        if (arg0->state == 0) {
++            arg0->state = D_800F0B50[gModeSelection];
++            return;
++        }
++        if (is_screen_being_faded() != 0) {
++            return;
++        }
++        controller = get_player_controller(gIsGamePaused - 1);
++        if (controller->buttonPressed & A_BUTTON) {
++            race_retire_player(gIsGamePaused - 1);
++            play_sound2(SOUND_MENU_OK_CLICKED);
++        } else if (!(controller->buttonPressed & (START_BUTTON | B_BUTTON))) {
++            return;
++        }
++        arg0->state = 0;
++        gIsGamePaused = 0;
++        func_8028DF38();
++        func_800C9F90(0U);
++        return;
++    }
+     if (gIsGamePaused != 0) {
+         switch (arg0->state) {
+             case 0:
 diff --git a/src/menu_items.h b/src/menu_items.h
 index 4e8697527..eb507faf0 100644
 --- a/src/menu_items.h
@@ -524,7 +606,7 @@ index 2b292a175..1f4d02728 100644
                          handle_a_press_for_player_during_race(gPlayerOne, gControllerOne, 0);
                          temp_v0_3 = gPlayerTwo->type;
 diff --git a/src/port/couch/CouchParty.cpp b/src/port/couch/CouchParty.cpp
-index 5ee4b503c..5529374a9 100644
+index 5ee4b503c..5ae83ba02 100644
 --- a/src/port/couch/CouchParty.cpp
 +++ b/src/port/couch/CouchParty.cpp
 @@ -25,6 +25,7 @@ extern "C" {
@@ -535,7 +617,7 @@ index 5ee4b503c..5529374a9 100644
  }
  
  namespace GameUI {
-@@ -68,6 +69,15 @@ bool sLanMode = false;
+@@ -68,8 +69,18 @@ bool sLanMode = false;
  bool sLanEnded = false; // the session dropped; tidy up once back on the menus
  bool sWasCouch = false;
  
@@ -550,8 +632,11 @@ index 5ee4b503c..5529374a9 100644
 +
  // Race tracking.
  std::vector<int> sFinishOrder;
++std::vector<int> sRetired; // gave up from the pause menu (RETIRE)
  std::vector<int> sEliminated;
-@@ -191,18 +201,29 @@ void Leave(int k) {
+ 
+ enum class Pending { None, Result };
+@@ -191,18 +202,29 @@ void Leave(int k) {
      play_sound2(SOUND_MENU_GO_BACK);
  }
  
@@ -587,7 +672,7 @@ index 5ee4b503c..5529374a9 100644
  }
  
  // LAN GAME: everyone in the session has a cursor from the start.
-@@ -409,7 +430,7 @@ const char* CharacterName(int character) {
+@@ -409,7 +431,7 @@ const char* CharacterName(int character) {
  }
  
  bool UniqueCharacters() {
@@ -596,7 +681,15 @@ index 5ee4b503c..5529374a9 100644
  }
  
  void ChooseResult(int option) {
-@@ -541,6 +562,10 @@ extern "C" void couch_filter_pads(OSContPad* pads) {
+@@ -453,6 +475,7 @@ extern "C" void couch_lan_begin(s32 total) {
+     sPlaces = {};
+     sResultsReady = false;
+     sFinishOrder.clear();
++    sRetired.clear();
+     sEliminated.clear();
+     LanRoster(std::clamp<int>(total, 1, kMaxPlayers));
+     GameUI::ShowCouchResults(false);
+@@ -541,6 +564,10 @@ extern "C" void couch_filter_pads(OSContPad* pads) {
          std::memset(pads, 0, sizeof(OSContPad) * MAXCONTROLLERS);
          return;
      }
@@ -607,16 +700,18 @@ index 5ee4b503c..5529374a9 100644
      if (!gCouchParty) {
          return;
      }
-@@ -582,6 +607,8 @@ extern "C" void couch_on_setup_race(void) {
+@@ -582,7 +609,10 @@ extern "C" void couch_on_setup_race(void) {
      gPlayerCountSelection1 = 1;
      gScreenModeSelection = SCREEN_MODE_1P;
      ApplyRoster();
 +    sTrialTimes.fill(0);
 +    sTrialWaitTicks = 0;
      sFinishOrder.clear();
++    sRetired.clear();
      sEliminated.clear();
      sResults = Results{};
-@@ -603,11 +630,29 @@ static s32 NormalizeMenu(s32 menuSelection) {
+     sResultsReady = false;
+@@ -603,11 +633,29 @@ static s32 NormalizeMenu(s32 menuSelection) {
      }
  }
  
@@ -647,7 +742,7 @@ index 5ee4b503c..5529374a9 100644
      if (menu == MAIN_MENU && sLanMode) {
          // A LAN GAME ends back at the main menu (every PC on the same frame).
          Netplay_EndSession("Back to the main menu");
-@@ -625,6 +670,9 @@ extern "C" void couch_on_load_menu(s32 menuSelection) {
+@@ -625,6 +673,9 @@ extern "C" void couch_on_load_menu(s32 menuSelection) {
              gPlayerCount = (s8) couch_menu_column();
              gPlayerCountSelection1 = couch_menu_column();
              gScreenModeSelection = SCREEN_MODE_3P_4P_SPLITSCREEN;
@@ -657,7 +752,58 @@ index 5ee4b503c..5529374a9 100644
              break;
          default:
              CouchOff();
-@@ -713,6 +761,47 @@ extern "C" void couch_battle_eliminated(s32 playerId) {
+@@ -700,11 +751,49 @@ extern "C" bool couch_select_can_finish(void) {
+     return !couch_select_active() || JoinedCount() >= 2;
+ }
+ 
++static int DoneCount() {
++    int n = (int) sFinishOrder.size();
++    for (int k : sRetired) {
++        if (std::find(sFinishOrder.begin(), sFinishOrder.end(), k) == sFinishOrder.end()) {
++            n++;
++        }
++    }
++    return n;
++}
++
++extern "C" bool couch_player_retired(s32 playerId) {
++    return couch_race_active() && std::find(sRetired.begin(), sRetired.end(), playerId) != sRetired.end();
++}
++
++extern "C" void couch_mark_retired(s32 playerId) {
++    if (std::find(sRetired.begin(), sRetired.end(), playerId) == sRetired.end()) {
++        sRetired.push_back(playerId);
++    }
++}
++
++extern "C" bool couch_race_all_done(bool allButOne) {
++    return DoneCount() >= sCount - (allButOne ? 1 : 0);
++}
++
++// Only whoever drives the main menu gets the whole pause menu (and can quit);
++// everyone else gets RETIRE. Not in LAN GAME, which has its own rules.
++extern "C" bool couch_pause_limited(s32 playerId) {
++    if (!couch_race_active() || sLanMode || playerId < 0 || playerId >= kMaxPlayers) {
++        return false;
++    }
++    int port = sCommitted ? sPorts[playerId] : sSlotPort[playerId];
++    int host = roster_port(0);
++    if (host < 0) {
++        return playerId != 0;
++    }
++    return port != host;
++}
++
+ extern "C" bool couch_versus_finished(s32 playerId) {
+     if (std::find(sFinishOrder.begin(), sFinishOrder.end(), playerId) == sFinishOrder.end()) {
+         sFinishOrder.push_back(playerId);
+     }
+-    return (int) sFinishOrder.size() >= sCount - 1;
++    return DoneCount() >= sCount - 1;
+ }
+ 
+ extern "C" void couch_battle_eliminated(s32 playerId) {
+@@ -713,6 +802,47 @@ extern "C" void couch_battle_eliminated(s32 playerId) {
      }
  }
  
@@ -672,7 +818,7 @@ index 5ee4b503c..5529374a9 100644
 +    if (std::find(sFinishOrder.begin(), sFinishOrder.end(), playerId) == sFinishOrder.end()) {
 +        sFinishOrder.push_back(playerId);
 +    }
-+    return (int) sFinishOrder.size() >= sCount;
++    return DoneCount() >= sCount;
 +}
 +
 +extern "C" bool couch_timetrial_timed_out(void) {
@@ -705,11 +851,33 @@ index 5ee4b503c..5529374a9 100644
  extern "C" void couch_on_race_over(void) {
      Results r;
      r.active = true;
+@@ -736,13 +866,20 @@ extern "C" void couch_on_race_over(void) {
+         order = sFinishOrder;
+         std::vector<int> rest;
+         for (int k = 0; k < sCount; k++) {
+-            if (std::find(order.begin(), order.end(), k) == order.end()) {
++            if (std::find(order.begin(), order.end(), k) == order.end() &&
++                std::find(sRetired.begin(), sRetired.end(), k) == sRetired.end()) {
+                 rest.push_back(k);
+             }
+         }
+         std::sort(rest.begin(), rest.end(),
+                   [](int a, int b) { return gGPCurrentRaceRankByPlayerId[a] < gGPCurrentRaceRankByPlayerId[b]; });
+         order.insert(order.end(), rest.begin(), rest.end());
++        // Those who retired come last, the latest to give up first.
++        for (auto it = sRetired.rbegin(); it != sRetired.rend(); ++it) {
++            if (std::find(order.begin(), order.end(), *it) == order.end()) {
++                order.push_back(*it);
++            }
++        }
+     }
+     for (size_t i = 0; i < order.size(); i++) {
+         int k = order[i];
 diff --git a/src/port/couch/couch.h b/src/port/couch/couch.h
-index 2d258636e..8d8e142ae 100644
+index 2d258636e..c6481eb89 100644
 --- a/src/port/couch/couch.h
 +++ b/src/port/couch/couch.h
-@@ -52,6 +52,22 @@ bool couch_local_players(s32* first, s32* count);
+@@ -52,6 +52,29 @@ bool couch_local_players(s32* first, s32* count);
  // B on the character screen may go back to the main menu.
  bool couch_allow_back(void);
  
@@ -726,6 +894,13 @@ index 2d258636e..8d8e142ae 100644
 +u32 couch_timetrial_time(s32 playerId);
 +// The profile name of couch player `playerId`.
 +const char* couch_player_name(s32 playerId);
++// RETIRE from the pause menu: the player's race is over and the rest go on.
++bool couch_player_retired(s32 playerId);
++void couch_mark_retired(s32 playerId);
++// Everyone (or all but one) has finished or retired.
++bool couch_race_all_done(bool allButOne);
++// The pause menu for this player is just RETIRE (they don't drive the menus).
++bool couch_pause_limited(s32 playerId);
 +// Couch player `playerId`'s colour (the colour they joined with on the main menu).
 +void couch_player_color(s32 playerId, u8* r, u8* g, u8* b);
 +
@@ -2553,10 +2728,85 @@ index 43183bf66..4b193e75c 100644
      AddWidget(path, "No Itemboxes", WIDGET_CVAR_CHECKBOX)
          .CVar("gDisableItemboxes")
 diff --git a/src/racing/race_logic.c b/src/racing/race_logic.c
-index 050b7cb6b..1338aea38 100644
+index 050b7cb6b..b3a1bfedb 100644
 --- a/src/racing/race_logic.c
 +++ b/src/racing/race_logic.c
-@@ -516,7 +516,12 @@ void func_8028EF28(void) {
+@@ -481,6 +481,65 @@ void func_8028EEF0(s32 i) {
+     gPlayers[i].type |= PLAYER_CINEMATIC_MODE;
+ }
+ 
++// Couch Party: RETIRE from the pause menu. The player's race ends there (the
++// computer takes the kart home, or their balloons go in a battle) and the
++// others carry on; they're placed last.
++void race_retire_player(s32 i) {
++    Player* player;
++    s32 k;
++    bool allIn;
++
++    if ((i < 0) || (i >= NUM_PLAYERS) || !couch_race_active()) {
++        return;
++    }
++    player = &gPlayers[i];
++    if (!(player->type & PLAYER_EXISTS) || (player->type & PLAYER_CINEMATIC_MODE) || couch_player_retired(i)) {
++        return;
++    }
++    if ((gRaceState != RACE_IN_PROGRESS) && (gRaceState != RACE_CALCULATE_RANKS)) {
++        return;
++    }
++    couch_mark_retired(i);
++    if (gModeSelection == BATTLE) {
++        gPlayerBalloonCount[i] = -1; // out on the next update, like losing the last balloon
++        return;
++    }
++    func_8028EEF0(i);
++    player->type |= PLAYER_CPU;
++    func_800CA118((u8) i);
++    switch (gModeSelection) {
++        case VERSUS:
++            if (couch_race_all_done(true) && (gRaceState == RACE_IN_PROGRESS)) {
++                D_802BA038 = 180;
++                gRaceState = RACE_FINISHED;
++                for (k = 0; k < couch_player_count(); k++) {
++                    if (!(gPlayers[k].type & PLAYER_CINEMATIC_MODE)) {
++                        gPlayers[k].triggers |= SPINOUT_TRIGGER;
++                        gPlayers[k].type |= PLAYER_CPU;
++                        func_800CA118((u8) k);
++                    }
++                }
++            }
++            break;
++        case TIME_TRIALS:
++            if (couch_race_all_done(false)) {
++                gRaceState = RACE_CALCULATE_RANKS;
++            }
++            break;
++        default: // GRAND PRIX: once every human is home or out, the race ends
++            allIn = true;
++            for (k = 0; k < couch_player_count() && k < NUM_PLAYERS; k++) {
++                if ((gPlayers[k].type & PLAYER_EXISTS) && !(gPlayers[k].type & PLAYER_CINEMATIC_MODE)) {
++                    allIn = false;
++                }
++            }
++            if (allIn && (gRaceState == RACE_IN_PROGRESS)) {
++                gRaceState = RACE_CALCULATE_RANKS;
++            }
++            break;
++    }
++}
++
+ void func_8028EF28(void) {
+     s16 currentPosition;
+     s32 i;
+@@ -497,7 +556,7 @@ void func_8028EF28(void) {
+         } else if (gLapCountByPlayerId[i] > gPlayers[i].lapCount) {
+             gPlayers[i].lapCount++;
+ 
+-            if ((gPlayers[i].type & PLAYER_HUMAN) != 0) {
++            if (((gPlayers[i].type & PLAYER_HUMAN) != 0) && !couch_player_retired(i)) {
+                 if (gPlayers[i].lapCount == 3) {
+                     func_8028EEF0(i);
+ 
+@@ -516,7 +575,12 @@ void func_8028EF28(void) {
                      if (gModeSelection == GRAND_PRIX && gPlayerCountSelection1 == 2 && D_802BA048 == 0) {
                          D_802BA048 = 1;
                      }
@@ -2570,7 +2820,7 @@ index 050b7cb6b..1338aea38 100644
                          gRaceState = RACE_CALCULATE_RANKS;
                      }
                      if (gModeSelection == TIME_TRIALS) {
-@@ -977,6 +982,11 @@ void func_8028FCBC(void) {
+@@ -977,6 +1041,11 @@ void func_8028FCBC(void) {
                  update_race_position_data();
                  func_8028EF28();
              }
@@ -2582,7 +2832,7 @@ index 050b7cb6b..1338aea38 100644
              func_8028F4E8();
              func_8028F970();
              break;
-@@ -1052,6 +1062,16 @@ void func_8028FCBC(void) {
+@@ -1052,6 +1121,16 @@ void func_8028FCBC(void) {
                          }
                          break;
                      case TIME_TRIALS:
@@ -2599,7 +2849,7 @@ index 050b7cb6b..1338aea38 100644
                          func_8028E678();
                          break;
                      case VERSUS:
-@@ -1240,6 +1260,10 @@ void func_802909F0(void) {
+@@ -1240,6 +1319,10 @@ void func_802909F0(void) {
      s32 i;
      s32 k;
  
@@ -2610,6 +2860,19 @@ index 050b7cb6b..1338aea38 100644
      for (i = 0; i < 7; i++) {
          ply = &gPlayers[i];
  
+diff --git a/src/racing/race_logic.h b/src/racing/race_logic.h
+index 995f7b928..7da0d4fdd 100644
+--- a/src/racing/race_logic.h
++++ b/src/racing/race_logic.h
+@@ -18,6 +18,8 @@ void start_race(void);
+ f32 func_8028EE8C(s32);
+ void func_8028EEF0(s32);
+ void func_8028EF28(void);
++// Couch Party: RETIRE from the pause menu ends this player's race.
++void race_retire_player(s32 playerId);
+ void func_8028F3E8(void);
+ void update_race_position_data(void);
+ void func_8028F474(void);
 diff --git a/src/render_objects.c b/src/render_objects.c
 index 63c9cdcf7..3b8946f8c 100644
 --- a/src/render_objects.c
