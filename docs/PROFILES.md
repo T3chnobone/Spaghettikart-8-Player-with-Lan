@@ -12,6 +12,12 @@
   (Player 1, who drives the menus, uses C-Left / C-Right to pick again.)
 - B (the right face button on most pads) leaves and frees the slot.
 - The first player in drives the menus. In every menu, B goes back.
+- Only that player drives the menus: the main menu, options, the course
+  select, the results and records screens. On the character select everyone
+  picks their own character, but only that player can confirm OK or go back to
+  the main menu. The one exception is RETIRE, which only the player who paused
+  controls.
+- The main menu's OK sits at the bottom left, away from the players' pads.
 - Joining is only on the main menu; the character select keeps the players who
   joined there (B before picking still lets a player leave).
 
@@ -33,6 +39,8 @@
 - BATTLE on a split screen: one shared minimap, placed in an empty corner of
   the screen if there is one, otherwise where the views meet (one per display
   when the game spans several).
+- BATTLE has no HUD layouts to cycle (C-Right does nothing): speed and race
+  positions mean nothing there.
 - Every player can zoom their own camera out (C-Up / right stick up).
 - Players may always pick the same character, in every mode.
 - In races, battles and Time Trials, other human players' profile names float

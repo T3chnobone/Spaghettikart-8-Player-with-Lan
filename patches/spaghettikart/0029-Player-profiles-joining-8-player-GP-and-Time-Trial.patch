@@ -1,4 +1,4 @@
-From 9c643da5de0ad647d1f6b978676b41a09604d5aa Mon Sep 17 00:00:00 2001
+From ac3448d949234b94a380525bafa4f3fba9c25ca4 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -15,17 +15,17 @@ the right face button goes back in menus.
  src/actors/kiwano_fruit/update.inc.c     |    2 +-
  src/camera.c                             |    6 +-
  src/code_80005FD0.c                      |    7 +
- src/code_80057C60.c                      |    7 +
+ src/code_80057C60.c                      |   13 +-
  src/data/textures.c                      |   10 +-
- src/menu_items.c                         |  406 +++++--
+ src/menu_items.c                         |  408 +++++--
  src/menu_items.h                         |    2 +
- src/menus.c                              |   72 +-
+ src/menus.c                              |   82 +-
  src/player_controller.c                  |   12 +
- src/port/couch/CouchParty.cpp            |  167 ++-
- src/port/couch/couch.h                   |   23 +
+ src/port/couch/CouchParty.cpp            |  174 ++-
+ src/port/couch/couch.h                   |   25 +
  src/port/leaderboard/Leaderboard.cpp     |   45 +-
  src/port/leaderboard/Leaderboard.h       |   16 +-
- src/port/leaderboard/LeaderboardGame.cpp |  481 +++++---
+ src/port/leaderboard/LeaderboardGame.cpp |  483 +++++---
  src/port/leaderboard/leaderboard_game.h  |    3 +
  src/port/localplay/ViewLayout.cpp        |    6 +
  src/port/localplay/localplay.cpp         |   83 ++
@@ -53,7 +53,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 42 files changed, 3248 insertions(+), 313 deletions(-)
+ 42 files changed, 3272 insertions(+), 318 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -123,10 +123,30 @@ index 78bdc9ad1..1271e5d52 100644
          D_801645D0[cameraId] += 1;
      } else {
 diff --git a/src/code_80057C60.c b/src/code_80057C60.c
-index 41b15fe4e..d565fc106 100644
+index 41b15fe4e..81d318267 100644
 --- a/src/code_80057C60.c
 +++ b/src/code_80057C60.c
-@@ -6704,6 +6704,13 @@ void func_8006E058(void) {
+@@ -1378,7 +1378,7 @@ void view_hud_begin(s32 playerId) {
+         sSavedF0 = D_801657F0;
+         sViewHudSaved = true;
+     }
+-    hud_set_1p_layout(sViewHudMode[playerId]);
++    hud_set_1p_layout((gModeSelection == BATTLE) ? 0 : sViewHudMode[playerId]); // battle: map only
+ }
+ 
+ void view_hud_end(void) {
+@@ -1426,6 +1426,10 @@ void func_8005A3C0(void) {
+     if ((gGamestate != ENDING) && (gGamestate != CREDITS_SEQUENCE) && !D_8018D204) {
+         switch (gPlayerCountSelection1) {
+             case 1:
++                // Battle: no layouts to cycle (no speedometer or race positions).
++                if (gModeSelection == BATTLE) {
++                    break;
++                }
+                 // Couch Party / LAN with a view per player: each player cycles their own view's
+                 // layout (map / speedometer / positions) with their own C-right.
+                 if (localplay_views_active()) {
+@@ -6704,6 +6708,13 @@ void func_8006E058(void) {
  
                      break;
                  case TIME_TRIALS:
@@ -169,7 +189,7 @@ index 6e518ba03..ee812e63e 100644
  };
  
 diff --git a/src/menu_items.c b/src/menu_items.c
-index fa4cbabdf..4d7e967e8 100644
+index fa4cbabdf..aa7371fb2 100644
 --- a/src/menu_items.c
 +++ b/src/menu_items.c
 @@ -1,8 +1,11 @@
@@ -184,6 +204,15 @@ index fa4cbabdf..4d7e967e8 100644
  #include <libultraship.h>
  #include <stdio.h>
  #include "port/netplay/netrace.h"
+@@ -121,7 +124,7 @@ s32 sIntroLogoTimer;
+ 
+ Unk_D_800E70A0 D_800E70A0[] = {
+     { 0x3d, 0x11, 0x00, 0x00 }, { 0x15, 0x3e, 0x00, 0x00 }, { 0x5c, 0x3e, 0x00, 0x00 },
+-    { 0xa3, 0x3e, 0x00, 0x00 }, { 0xea, 0x3e, 0x00, 0x00 }, { 0x10a, 0xc8, 0x00, 0x00 },
++    { 0xa3, 0x3e, 0x00, 0x00 }, { 0xea, 0x3e, 0x00, 0x00 }, { 0x06, 0xc8, 0x00, 0x00 }, // OK: bottom left, clear of the gamepads
+     { 0x15, 0xc8, 0x00, 0x00 }, { 0x55, 0xc8, 0x00, 0x00 }, { 0x00, 0x00, 0x00, 0x00 },
+ };
+ 
 @@ -2620,6 +2623,7 @@ void func_80094A64(UNUSED struct GfxPool* pool) {
              break;
      }
@@ -786,7 +815,7 @@ index 4e8697527..eb507faf0 100644
  void update_couch_cursor(MenuItem*);
  void func_800A10CC(MenuItem*);
 diff --git a/src/menus.c b/src/menus.c
-index 9daba8a69..7dad6deb6 100644
+index 9daba8a69..68eabf56d 100644
 --- a/src/menus.c
 +++ b/src/menus.c
 @@ -1,3 +1,4 @@
@@ -841,7 +870,18 @@ index 9daba8a69..7dad6deb6 100644
  };
  
  // Map from character grid position id to character id
-@@ -1329,7 +1332,14 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -238,6 +241,10 @@ void update_menus(void) {
+                     break;
+                 case COURSE_SELECT_MENU_FROM_QUIT:
+                 case COURSE_SELECT_MENU:
++                    // Couch Party: only the player driving the menus (player 1's pad).
++                    if (gCouchParty && !couch_lan_mode() && (controllerIdx != PLAYER_ONE)) {
++                        break;
++                    }
+                     course_select_menu_act(&gControllers[controllerIdx], controllerIdx);
+                     break;
+             }
+@@ -1329,7 +1336,14 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
                  break;
              }
              case MAIN_MENU_PLAYER_SELECT: {
@@ -857,7 +897,7 @@ index 9daba8a69..7dad6deb6 100644
                  if ((btnAndStick & R_JPAD) && gPlayerCount < 4) {
                      gPlayerCount += 1;
                      reset_cycle_flash_menu();
-@@ -1489,7 +1499,9 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -1489,7 +1503,9 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
                  } else if (btnAndStick & A_BUTTON) {
                      // L800B31DC
                      reset_cycle_flash_menu();
@@ -868,7 +908,7 @@ index 9daba8a69..7dad6deb6 100644
                          func_8009E258();
                          play_sound2(SOUND_MENU_DATA);
                      } else { // BEGIN
-@@ -1532,6 +1544,8 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -1532,6 +1548,8 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
                      func_8009E1C0();
                      play_sound2(SOUND_MENU_OK_CLICKED);
                      setup_game_mode_selected();
@@ -877,7 +917,7 @@ index 9daba8a69..7dad6deb6 100644
                      newMode = gGameModePlayerSelection[gPlayerCount - 1][gGameModeMenuColumn[gPlayerCount - 1]];
                  } else {
                      newMode = gGameModePlayerSelection[gPlayerCount - 1][gGameModeMenuColumn[gPlayerCount - 1]];
-@@ -1560,15 +1574,9 @@ GLOBAL_ASM("asm/non_matchings/menus/main_menu_act.s")
+@@ -1560,15 +1578,9 @@ GLOBAL_ASM("asm/non_matchings/menus/main_menu_act.s")
   * hovered character at grid position `gridId`
   */
  bool is_character_spot_free(s32 gridId) {
@@ -896,7 +936,34 @@ index 9daba8a69..7dad6deb6 100644
      return true;
  }
  
-@@ -1835,6 +1843,14 @@ void course_select_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -1596,7 +1608,7 @@ void player_select_menu_act(struct Controller* controller, u16 controllerIdx) {
+             case PLAYER_SELECT_MENU_MAIN: {
+                 savedSelection = gCharacterGridSelections[controllerIdx];
+                 if (savedSelection == 0) {
+-                    if ((btnAndStick & B_BUTTON) && couch_allow_back()) {
++                    if ((btnAndStick & B_BUTTON) && couch_allow_back() && couch_may_drive_menus(controllerIdx)) {
+                         func_8009E208();
+                         play_sound2(0x49008002);
+                     }
+@@ -1607,7 +1619,7 @@ void player_select_menu_act(struct Controller* controller, u16 controllerIdx) {
+                     if (gCharacterGridIsSelected[controllerIdx]) {
+                         gCharacterGridIsSelected[controllerIdx] = false;
+                         play_sound2(SOUND_MENU_GO_BACK);
+-                    } else if (couch_allow_back()) { // LAN GAME: not back to the menu mid-match
++                    } else if (couch_allow_back() && couch_may_drive_menus(controllerIdx)) { // LAN GAME: not back to the menu mid-match
+                         func_8009E208();
+                         play_sound2(0x49008002);
+                     }
+@@ -1747,7 +1759,7 @@ void player_select_menu_act(struct Controller* controller, u16 controllerIdx) {
+                     play_sound2(SOUND_MENU_GO_BACK);
+                     break;
+                 }
+-                if (btnAndStick & A_BUTTON) {
++                if ((btnAndStick & A_BUTTON) && couch_may_drive_menus(controllerIdx)) {
+                     func_8009E1C0();
+                     play_sound2(0x49008016);
+                     func_8000F124();
+@@ -1835,6 +1847,14 @@ void course_select_menu_act(struct Controller* controller, u16 controllerIdx) {
  
                  gCurrentCourseId = gCupCourseOrder[gCupSelection][gCourseIndexInCup];
                  TrackBrowser_SetTrackFromCup();
@@ -911,7 +978,7 @@ index 9daba8a69..7dad6deb6 100644
                  if ((btnAndStick & B_BUTTON) != 0) {
                      if (gSubMenuSelection == SUB_MENU_MAP_SELECT_COURSE) {
                          gSubMenuSelection = SUB_MENU_MAP_SELECT_CUP;
-@@ -1875,7 +1891,15 @@ void course_select_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -1875,7 +1895,15 @@ void course_select_menu_act(struct Controller* controller, u16 controllerIdx) {
                      play_sound2(SOUND_MENU_GO_BACK);
                      return;
                  }
@@ -962,7 +1029,7 @@ index 2b292a175..1f4d02728 100644
                          handle_a_press_for_player_during_race(gPlayerOne, gControllerOne, 0);
                          temp_v0_3 = gPlayerTwo->type;
 diff --git a/src/port/couch/CouchParty.cpp b/src/port/couch/CouchParty.cpp
-index 5ee4b503c..9a14d3f17 100644
+index 5ee4b503c..c5c1cf067 100644
 --- a/src/port/couch/CouchParty.cpp
 +++ b/src/port/couch/CouchParty.cpp
 @@ -25,6 +25,7 @@ extern "C" {
@@ -1039,7 +1106,17 @@ index 5ee4b503c..9a14d3f17 100644
              } else if (k > 0 && (pressed[port] & B_BUTTON) && !gCharacterGridIsSelected[k] &&
                         (gPlayerSelectMenuSelection == PLAYER_SELECT_MENU_MAIN)) {
                  // B before picking: that player leaves (player 1's B goes back, as usual).
-@@ -409,7 +429,7 @@ const char* CharacterName(int character) {
+@@ -317,6 +337,9 @@ void ApplyRoster() {
+ void ResultsInput(const OSContPad* pads) {
+     for (int p = 0; p < sCount; p++) {
+         PadInput in = ReadEdge(p, pads[p]);
++        if (p != 0 && !sLanMode) {
++            continue; // on one PC only the player driving the menus picks
++        }
+         if (in.dirY > 0 && sResults.cursor > 0) {
+             sResults.cursor--;
+             play_sound2(SOUND_MENU_CURSOR_MOVE);
+@@ -409,7 +432,7 @@ const char* CharacterName(int character) {
  }
  
  bool UniqueCharacters() {
@@ -1048,7 +1125,7 @@ index 5ee4b503c..9a14d3f17 100644
  }
  
  void ChooseResult(int option) {
-@@ -453,6 +473,7 @@ extern "C" void couch_lan_begin(s32 total) {
+@@ -453,6 +476,7 @@ extern "C" void couch_lan_begin(s32 total) {
      sPlaces = {};
      sResultsReady = false;
      sFinishOrder.clear();
@@ -1056,7 +1133,7 @@ index 5ee4b503c..9a14d3f17 100644
      sEliminated.clear();
      LanRoster(std::clamp<int>(total, 1, kMaxPlayers));
      GameUI::ShowCouchResults(false);
-@@ -541,6 +562,10 @@ extern "C" void couch_filter_pads(OSContPad* pads) {
+@@ -541,6 +565,10 @@ extern "C" void couch_filter_pads(OSContPad* pads) {
          std::memset(pads, 0, sizeof(OSContPad) * MAXCONTROLLERS);
          return;
      }
@@ -1067,7 +1144,7 @@ index 5ee4b503c..9a14d3f17 100644
      if (!gCouchParty) {
          return;
      }
-@@ -582,7 +607,10 @@ extern "C" void couch_on_setup_race(void) {
+@@ -582,7 +610,10 @@ extern "C" void couch_on_setup_race(void) {
      gPlayerCountSelection1 = 1;
      gScreenModeSelection = SCREEN_MODE_1P;
      ApplyRoster();
@@ -1078,7 +1155,7 @@ index 5ee4b503c..9a14d3f17 100644
      sEliminated.clear();
      sResults = Results{};
      sResultsReady = false;
-@@ -603,11 +631,29 @@ static s32 NormalizeMenu(s32 menuSelection) {
+@@ -603,11 +634,29 @@ static s32 NormalizeMenu(s32 menuSelection) {
      }
  }
  
@@ -1109,7 +1186,7 @@ index 5ee4b503c..9a14d3f17 100644
      if (menu == MAIN_MENU && sLanMode) {
          // A LAN GAME ends back at the main menu (every PC on the same frame).
          Netplay_EndSession("Back to the main menu");
-@@ -625,6 +671,9 @@ extern "C" void couch_on_load_menu(s32 menuSelection) {
+@@ -625,6 +674,9 @@ extern "C" void couch_on_load_menu(s32 menuSelection) {
              gPlayerCount = (s8) couch_menu_column();
              gPlayerCountSelection1 = couch_menu_column();
              gScreenModeSelection = SCREEN_MODE_3P_4P_SPLITSCREEN;
@@ -1119,7 +1196,15 @@ index 5ee4b503c..9a14d3f17 100644
              break;
          default:
              CouchOff();
-@@ -700,11 +749,49 @@ extern "C" bool couch_select_can_finish(void) {
+@@ -696,15 +748,57 @@ extern "C" bool couch_allow_back(void) {
+     return !(sLanMode && couch_select_active()); // LAN: leaving is from the results/pause menu
+ }
+ 
++extern "C" bool couch_may_drive_menus(s32 playerIdx) {
++    return !gCouchParty || sLanMode || playerIdx == 0;
++}
++
+ extern "C" bool couch_select_can_finish(void) {
      return !couch_select_active() || JoinedCount() >= 2;
  }
  
@@ -1170,7 +1255,7 @@ index 5ee4b503c..9a14d3f17 100644
  }
  
  extern "C" void couch_battle_eliminated(s32 playerId) {
-@@ -713,6 +800,53 @@ extern "C" void couch_battle_eliminated(s32 playerId) {
+@@ -713,6 +807,53 @@ extern "C" void couch_battle_eliminated(s32 playerId) {
      }
  }
  
@@ -1224,7 +1309,7 @@ index 5ee4b503c..9a14d3f17 100644
  extern "C" void couch_on_race_over(void) {
      Results r;
      r.active = true;
-@@ -736,13 +870,20 @@ extern "C" void couch_on_race_over(void) {
+@@ -736,13 +877,20 @@ extern "C" void couch_on_race_over(void) {
          order = sFinishOrder;
          std::vector<int> rest;
          for (int k = 0; k < sCount; k++) {
@@ -1247,13 +1332,16 @@ index 5ee4b503c..9a14d3f17 100644
      for (size_t i = 0; i < order.size(); i++) {
          int k = order[i];
 diff --git a/src/port/couch/couch.h b/src/port/couch/couch.h
-index 2d258636e..c6481eb89 100644
+index 2d258636e..05e1d808a 100644
 --- a/src/port/couch/couch.h
 +++ b/src/port/couch/couch.h
-@@ -52,6 +52,29 @@ bool couch_local_players(s32* first, s32* count);
+@@ -51,6 +51,31 @@ bool couch_lan_hosting(void);           // this PC is hosting from the LAN setup
+ bool couch_local_players(s32* first, s32* count);
  // B on the character screen may go back to the main menu.
  bool couch_allow_back(void);
- 
++// Player `playerIdx` may drive the shared menus (on one PC: only the main-menu player).
++bool couch_may_drive_menus(s32 playerIdx);
++
 +// OK on the main menu's game select, from column 1-4.
 +void couch_on_game_mode_ok(s32 column);
 +// TIME TRIAL with 2-8 players: everyone races alone (no bumping), the others
@@ -1276,10 +1364,9 @@ index 2d258636e..c6481eb89 100644
 +bool couch_pause_limited(s32 playerId);
 +// Couch player `playerId`'s colour (the colour they joined with on the main menu).
 +void couch_player_color(s32 playerId, u8* r, u8* g, u8* b);
-+
+ 
  // Hooks.
  void couch_menu_tick(void);                // every frame (Game.cpp)
- void couch_filter_pads(OSContPad* pads);   // read_controllers: joining, results input, controller order
 diff --git a/src/port/leaderboard/Leaderboard.cpp b/src/port/leaderboard/Leaderboard.cpp
 index c00b60d93..94d729d71 100644
 --- a/src/port/leaderboard/Leaderboard.cpp
@@ -1402,7 +1489,7 @@ index 537545ad7..5ac4e0b88 100644
      const Board* Get(const std::string& track) const;
      std::vector<std::string> Tracks() const; // tracks with at least one entry
 diff --git a/src/port/leaderboard/LeaderboardGame.cpp b/src/port/leaderboard/LeaderboardGame.cpp
-index fea87e888..eb5966ebf 100644
+index fea87e888..b38ed048c 100644
 --- a/src/port/leaderboard/LeaderboardGame.cpp
 +++ b/src/port/leaderboard/LeaderboardGame.cpp
 @@ -13,6 +13,8 @@
@@ -1631,7 +1718,7 @@ index fea87e888..eb5966ebf 100644
  }
  
  // DATA screen (a track's records): Z flips between the top 10 and the game's
-@@ -262,93 +403,40 @@ static void DataScreenPads(OSContPad* pads) {
+@@ -262,93 +403,42 @@ static void DataScreenPads(OSContPad* pads) {
  
  extern "C" void leaderboard_filter_pads(OSContPad* pads) {
      DataScreenPads(pads);
@@ -1651,7 +1738,9 @@ index fea87e888..eb5966ebf 100644
 +        }
 +        uint16_t pressed = held & ~sBoard.prev[i];
 +        sBoard.prev[i] = held;
-+        if (pressed & (A_BUTTON | B_BUTTON | START_BUTTON)) {
++        // Only the player driving the menus (pad 0 once the couch has ordered
++        // the controllers) closes it; over LAN, any local player.
++        if ((pressed & (A_BUTTON | B_BUTTON | START_BUTTON)) && (i == 0 || couch_lan_mode())) {
 +            go = true;
 +        }
          pads[i].button = 0;
@@ -1746,7 +1835,7 @@ index fea87e888..eb5966ebf 100644
          play_sound2(SOUND_MENU_OK_CLICKED);
      }
  }
-@@ -373,75 +461,158 @@ extern "C" const char* leaderboard_record_name(u32 timeCs, s32 character, bool l
+@@ -373,75 +463,158 @@ extern "C" const char* leaderboard_record_name(u32 timeCs, s32 character, bool l
              return sName;
          }
      }
@@ -1962,7 +2051,7 @@ index fea87e888..eb5966ebf 100644
  }
  
  // DATA screen (a track's records): the top 10 page.
-@@ -486,6 +657,10 @@ extern "C" void leaderboard_render_menus(void) {
+@@ -486,6 +659,10 @@ extern "C" void leaderboard_render_menus(void) {
                  }
              }
          }
