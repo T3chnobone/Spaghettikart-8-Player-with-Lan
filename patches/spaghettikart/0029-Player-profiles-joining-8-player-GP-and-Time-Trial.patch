@@ -1,0 +1,2883 @@
+From 8d144a973a09b7b49577d5a39f83be2ca55142e7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 1 Dec 2026 09:14:57 +0000
+Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
+ Prix and Time Trial
+
+Up to 8 players join on the main menu with their own coloured pad and
+profile; CREATE PROFILE, MANAGE PROFILES and VIDEO SETTINGS in Options;
+GRAND PRIX / TIME TRIAL / VERSUS / LOCAL LAN main menu pictures; Time
+Trial for 2-8 players as ghosts with times saved per profile; name tags
+over human drivers; widescreen menu backgrounds; same character allowed;
+the right face button goes back in menus.
+---
+ src/camera.c                             |    6 +-
+ src/code_80057C60.c                      |    7 +
+ src/data/textures.c                      |   10 +-
+ src/menu_items.c                         |  150 ++-
+ src/menu_items.h                         |    2 +
+ src/menus.c                              |   45 +-
+ src/player_controller.c                  |   12 +
+ src/port/couch/CouchParty.cpp            |  105 +-
+ src/port/couch/couch.h                   |   16 +
+ src/port/leaderboard/LeaderboardGame.cpp |  316 +++---
+ src/port/localplay/localplay_render.c    |   86 ++
+ src/port/netplay/netrace.c               |    5 +-
+ src/port/profiles/Profiles.cpp           | 1135 ++++++++++++++++++++++
+ src/port/profiles/profiles.h             |   57 ++
+ src/port/textures/CustomTextures.cpp     |    4 +-
+ src/port/textures/custom_textures.h      |    5 +
+ src/port/ui/GameDraw.h                   |   25 +
+ src/port/ui/LeaderboardWindow.cpp        |    2 +-
+ src/port/ui/PortMenu.cpp                 |    4 +-
+ src/racing/race_logic.c                  |   26 +-
+ src/render_objects.c                     |   16 +-
+ src/render_player.c                      |   24 +-
+ src/replays.c                            |    4 +
+ src/spawn_players.c                      |   56 ++
+ src/spawn_players.h                      |    4 +
+ src/update_objects.c                     |   12 +-
+ src/update_objects.h                     |    1 +
+ 27 files changed, 1903 insertions(+), 232 deletions(-)
+ create mode 100644 src/port/profiles/Profiles.cpp
+ create mode 100644 src/port/profiles/profiles.h
+
+diff --git a/src/camera.c b/src/camera.c
+index 2654cad81..fdcdb9d2c 100644
+--- a/src/camera.c
++++ b/src/camera.c
+@@ -1,3 +1,4 @@
++#include "port/couch/couch.h"
+ #include <libultraship.h>
+ #include <stdio.h>
+ #include <macros.h>
+@@ -1078,7 +1079,10 @@ void func_8001EE98(Player* player, Camera* camera, s8 index) {
+             }
+             break;
+         case TIME_TRIALS:
+-            if (((gPlayerOne->type & PLAYER_CINEMATIC_MODE) == PLAYER_CINEMATIC_MODE) || (gDemoMode == 1)) {
++            // TIME TRIAL, 2-8 players: each camera follows its own player home.
++            if ((((couch_ghost_race() ? player : gPlayerOne)->type & PLAYER_CINEMATIC_MODE) ==
++                 PLAYER_CINEMATIC_MODE) ||
++                (gDemoMode == 1)) {
+                 camera->mode = 3;
+             } else {
+                 if (gIsGamePaused == 1) {
+diff --git a/src/code_80057C60.c b/src/code_80057C60.c
+index 41b15fe4e..d565fc106 100644
+--- a/src/code_80057C60.c
++++ b/src/code_80057C60.c
+@@ -6704,6 +6704,13 @@ void func_8006E058(void) {
+ 
+                     break;
+                 case TIME_TRIALS:
++                    if (couch_ghost_race()) { // TIME TRIAL, 2-8 players
++                        s32 k;
++                        for (k = 0; k < couch_player_count(); k++) {
++                            func_8006E420(&gPlayers[k], k, 0);
++                        }
++                        break;
++                    }
+                     func_8006E420(gPlayerOne, 0, 0);
+ 
+                     if ((gPlayerTwo->type & PLAYER_INVISIBLE_OR_BOMB) == PLAYER_INVISIBLE_OR_BOMB) {
+diff --git a/src/data/textures.c b/src/data/textures.c
+index 6e518ba03..ee812e63e 100644
+--- a/src/data/textures.c
++++ b/src/data/textures.c
+@@ -4209,8 +4209,8 @@ MenuTexture seg2_game_select_texture[2] = {
+  */
+ MenuTexture seg2_menu_1p_column[4] = {
+     { 1, texture_menu_1p_game, 64, 54, 0, 0, 0x0 },
+-    { 1, texture_mode_mario_gp, 64, 18, 0, 65, 0x0 },
+-    { 1, texture_mode_time_trials, 64, 18, 0, 83, 0x0 },
++    { 1, texture_mode_mario_gp, 64, 18, 0, 65, 0x0 }, // GRAND PRIX: one row
++    { 0, NULL, 0, 0, 0, 0, 0 },
+     { 0, NULL, 0, 0, 0, 0, 0 },
+ };
+ 
+@@ -4220,9 +4220,9 @@ MenuTexture seg2_menu_1p_column[4] = {
+  */
+ MenuTexture seg2_menu_2p_column[5] = {
+     { 1, texture_menu_2p_game, 64, 54, 0, 0, 0x0 },
+-    { 1, texture_mode_mario_gp, 64, 18, 0, 65, 0x0 },
+-    { 1, texture_mode_vs, 64, 18, 0, 83, 0x0 },
+-    { 1, texture_mode_battle, 64, 18, 0, 101, 0x0 },
++    { 1, texture_mode_time_trials, 64, 18, 0, 65, 0x0 }, // TIME TRIAL: one row
++    { 0, NULL, 0, 0, 0, 0, 0 },
++    { 0, NULL, 0, 0, 0, 0, 0 },
+     { 0, NULL, 0, 0, 0, 0, 0 },
+ };
+ 
+diff --git a/src/menu_items.c b/src/menu_items.c
+index fa4cbabdf..3e4a2d3d7 100644
+--- a/src/menu_items.c
++++ b/src/menu_items.c
+@@ -3,6 +3,7 @@
+ #include "port/leaderboard/leaderboard_game.h"
+ #include "port/couch/lan_setup.h"
+ #include "port/textures/custom_textures.h"
++#include "port/profiles/profiles.h"
+ #include <libultraship.h>
+ #include <stdio.h>
+ #include "port/netplay/netrace.h"
+@@ -6562,13 +6563,23 @@ void render_menus(MenuItem* arg0) {
+                                      gBackgroundColor[arg0->type - MAIN_MENU_BACKGROUND].blue,
+                                      gBackgroundColor[arg0->type - MAIN_MENU_BACKGROUND].alpha);
+                 gSPGrayscale(gDisplayListHead++, true);
+-                gDisplayListHead = func_8009BC9C(gDisplayListHead, gMenuTexturesBackground[has_unlocked_extra_mode()],
+-                                                 arg0->column, arg0->row, 3, 0);
++                // Stretched across the whole window, like the title screen
++                // (4:3 windows draw it as the original did).
++                if (OTRGetDimensionFromRightEdge((f32) SCREEN_WIDTH) - OTRGetDimensionFromLeftEdge(0.0f) >
++                    (f32) SCREEN_WIDTH + 0.5f) {
++                    gDisplayListHead = render_menu_textures_full_width(
++                        gDisplayListHead, gMenuTexturesBackground[has_unlocked_extra_mode()], arg0->column, arg0->row);
++                } else {
++                    gDisplayListHead = func_8009BC9C(gDisplayListHead,
++                                                     gMenuTexturesBackground[has_unlocked_extra_mode()], arg0->column,
++                                                     arg0->row, 3, 0);
++                }
+                 gSPGrayscale(gDisplayListHead++, false);
+                 break;
+             case MENU_ITEM_UI_GAME_SELECT:
+                 gDisplayListHead =
+                     render_menu_textures(gDisplayListHead, seg2_game_select_texture, arg0->column, arg0->row);
++                roster_render_main_menu(); // joined players' pads, bottom right
+                 if (CVarGetInteger("gShowSpaghettiVersion", true)) {
+                     draw_version();
+                     draw_debug();
+@@ -6580,21 +6591,33 @@ void render_menus(MenuItem* arg0) {
+             case MENU_ITEM_UI_4P_GAME:
+                 var_a1 = arg0->type - MENU_ITEM_UI_1P_GAME;
+                 func_800A8270(var_a1, arg0);
+-                // Couch Party and LAN GAME relabel the 3P and 4P columns, with
+-                // textures/couch_party_button.png and lan_game_button.png if
+-                // they are there.
+-                if (couch_enabled() && (var_a1 >= 2) &&
+-                    custom_texture_present((var_a1 == 2) ? CUSTOM_TEX_COUCH_PARTY_BUTTON
+-                                                         : CUSTOM_TEX_LAN_GAME_BUTTON)) {
+-                    draw_couch_party_column_picture(arg0, var_a1);
++                // GRAND PRIX, TIME TRIAL, VERSUS and LOCAL LAN: each column's
++                // picture is textures/menu_*.png (the game's lettering when
++                // a file isn't there). With Couch Party turned off, columns 3
++                // and 4 are the stock 3P and 4P.
++                if ((var_a1 < 2) || couch_enabled()) {
++                    if (custom_texture_present(main_menu_column_texture(var_a1))) {
++                        draw_couch_party_column_picture(arg0, var_a1);
++                        break;
++                    }
++                    func_800A0FA4(arg0, var_a1);
++                    switch (var_a1) {
++                        case 0:
++                            draw_couch_party_column_title(arg0, "GRAND", "PRIX");
++                            break;
++                        case 1:
++                            draw_couch_party_column_title(arg0, "TIME", "TRIAL");
++                            break;
++                        case 2:
++                            draw_couch_party_column_title(arg0, "VERSUS", "");
++                            break;
++                        default:
++                            draw_couch_party_column_title(arg0, "LOCAL", "LAN");
++                            break;
++                    }
+                     break;
+                 }
+                 func_800A0FA4(arg0, var_a1);
+-                if (couch_enabled() && (var_a1 == 2)) {
+-                    draw_couch_party_column_title(arg0, "COUCH", "PARTY");
+-                } else if (couch_enabled() && (var_a1 == 3)) {
+-                    draw_couch_party_column_title(arg0, "LAN", "GAME");
+-                }
+                 break;
+             case MENU_ITEM_UI_OK:
+                 func_800A8564(arg0);
+@@ -7178,6 +7201,23 @@ void func_800A0EB8(UNUSED MenuItem* arg0, s32 arg1) {
+     gDisplayListHead = render_menu_textures(gDisplayListHead, D_0200184C, (s32) temp_v0->column, (s32) temp_v0->row);
+ }
+ 
++// The picture for main menu column 0-3: GRAND PRIX, TIME TRIAL, VERSUS, LOCAL
++// LAN. The older COUCH PARTY / LAN GAME button files still work for 3 and 4.
++CustomTextureId main_menu_column_texture(s32 column) {
++    switch (column) {
++        case 0:
++            return CUSTOM_TEX_MENU_GRAND_PRIX;
++        case 1:
++            return CUSTOM_TEX_MENU_TIME_TRIAL;
++        case 2:
++            return custom_texture_present(CUSTOM_TEX_MENU_VERSUS) ? CUSTOM_TEX_MENU_VERSUS
++                                                                  : CUSTOM_TEX_COUCH_PARTY_BUTTON;
++        default:
++            return custom_texture_present(CUSTOM_TEX_MENU_LOCAL_LAN) ? CUSTOM_TEX_MENU_LOCAL_LAN
++                                                                     : CUSTOM_TEX_LAN_GAME_BUTTON;
++    }
++}
++
+ // Fade alpha of a main menu column, as the stock pictures fade.
+ static s32 couch_party_column_alpha(MenuItem* arg0) {
+     s32 alpha = 255;
+@@ -7201,8 +7241,7 @@ void draw_couch_party_column_picture(MenuItem* arg0, s32 column) {
+     MenuTexture* picture = seg2_menu_3p_column; // its first entry is the 64x54 picture
+     s32 alpha = couch_party_column_alpha(arg0);
+ 
+-    gDisplayListHead = custom_texture_draw(gDisplayListHead,
+-                                           (column == 2) ? CUSTOM_TEX_COUCH_PARTY_BUTTON : CUSTOM_TEX_LAN_GAME_BUTTON,
++    gDisplayListHead = custom_texture_draw(gDisplayListHead, main_menu_column_texture(column),
+                                            arg0->column + picture->dX, arg0->row + picture->dY, picture->width,
+                                            picture->height, 255, 255, 255, alpha);
+     // The rows below the picture, and the arrow (stock drawing, minus the picture).
+@@ -7240,10 +7279,8 @@ void draw_couch_party_column_title(MenuItem* arg0, char* line1, char* line2) {
+     if (alpha < 128) {
+         return;
+     }
+-    set_text_color((gPlayerCount == ((arg0->type == MENU_ITEM_UI_4P_GAME) ? COUCH_LAN_PLAYER_COUNT
+-                                                                           : COUCH_MENU_PLAYER_COUNT))
+-                       ? TEXT_BLUE_GREEN_RED_CYCLE_1
+-                       : TEXT_YELLOW);
++    set_text_color((gPlayerCount == (arg0->type - MENU_ITEM_UI_1P_GAME + 1)) ? TEXT_BLUE_GREEN_RED_CYCLE_1
++                                                                            : TEXT_YELLOW);
+     print_text1_center_mode_1(x + 32, y + 22, line1, 0, 0.62f, 0.75f);
+     print_text1_center_mode_1(x + 32, y + 40, line2, 0, 0.62f, 0.75f);
+ }
+@@ -7579,16 +7616,34 @@ void func_800A1FB0(MenuItem* arg0) {
+         case SUB_MENU_OPTION_SOUND_MODE:
+         case SUB_MENU_OPTION_COPY_CONTROLLER_PAK:
+         case SUB_MENU_OPTION_ERASE_ALL_DATA:
++            // Rows a little closer than the original so CREATE PROFILE,
++            // MANAGE PROFILES and VIDEO SETTINGS fit under them.
++#define OPTION_ROW_Y(i) (0x48 + (0x18 * (i)))
+             for (i = 0; i < ARRAY_COUNT(gTextOptionMenu); i++) {
+-                set_text_color_rainbow_if_selected(gSubMenuSelection - SUB_MENU_OPTION_MIN, i, 3);
+-                print_text_mode_1(0x00000032, 0x55 + (0x23 * i), gTextOptionMenu[i], 0, 0.9f, 1.0f);
+-                if (i == (gSubMenuSelection - SUB_MENU_OPTION_MIN)) {
++                set_text_color_rainbow_if_selected(
++                    roster_options_row_focused() ? -1 : (gSubMenuSelection - SUB_MENU_OPTION_MIN), i, 3);
++                print_text_mode_1(0x00000032, OPTION_ROW_Y(i), gTextOptionMenu[i], 0, 0.9f, 1.0f);
++                if ((i == (gSubMenuSelection - SUB_MENU_OPTION_MIN)) && !roster_options_row_focused()) {
+                     spE0.column = 0x0032;
+-                    spE0.row = 0x55 + (0x23 * i);
++                    spE0.row = OPTION_ROW_Y(i);
+                 }
+             }
+             set_text_color(TEXT_GREEN);
+-            print_text1_center_mode_1(0x000000E6, 0x00000078, gSoundModeNames[gSoundMode], 0, 1.0f, 1.0f);
++            print_text1_center_mode_1(0x000000E6, OPTION_ROW_Y(1), gSoundModeNames[gSoundMode], 0, 1.0f, 1.0f);
++            // Player profiles: CREATE PROFILE and MANAGE PROFILES (their
++            // screens are drawn over the page).
++            set_text_color_rainbow_if_selected(roster_options_focus_row() == 1 ? 0 : 1, 0, 3);
++            print_text_mode_1(0x00000032, OPTION_ROW_Y(4), "CREATE PROFILE", 0, 0.9f, 1.0f);
++            set_text_color_rainbow_if_selected(roster_options_focus_row() == 2 ? 0 : 1, 0, 3);
++            print_text_mode_1(0x00000032, OPTION_ROW_Y(5), "MANAGE PROFILES", 0, 0.9f, 1.0f);
++            set_text_color_rainbow_if_selected(roster_options_focus_row() == 3 ? 0 : 1, 0, 3);
++            print_text_mode_1(0x00000032, OPTION_ROW_Y(6), "VIDEO SETTINGS", 0, 0.9f, 1.0f);
++            if (roster_options_focus_row() != 0) {
++                spE0.column = 0x0032;
++                spE0.row = OPTION_ROW_Y(3 + roster_options_focus_row());
++            }
++#undef OPTION_ROW_Y
++            roster_render_options();
+             break;
+         case SUB_MENU_ERASE_QUIT:
+         case SUB_MENU_ERASE_ERASE:
+@@ -8891,9 +8946,17 @@ void func_800A6154(MenuItem* arg0) {
+ // Players on the VS / Battle results: the couch party's players while its
+ // results are up (races run as 1P), otherwise the stock player count.
+ static s32 results_player_count(void) {
++    if (couch_ghost_race() && couch_results_ready()) {
++        return 8; // TIME TRIAL, 2-8 players: always the list, with times
++    }
+     return couch_results_player_count(gPlayerCount);
+ }
+ 
++// "1'23"45" as the game prints times.
++static void results_format_time(char* out, u32 cs) {
++    sprintf(out, "%d'%02d\"%02d", (s32) (cs / 6000), (s32) ((cs / 100) % 60), (s32) (cs % 100));
++}
++
+ // Couch Party with 5-8 players: the four portraits don't fit, so the results
+ // list everyone's place, player number, driver and wins in the game's font.
+ static void couch_results_standings(MenuItem* arg0) {
+@@ -8917,6 +8980,18 @@ static void couch_results_standings(MenuItem* arg0) {
+             set_text_color(TEXT_BLUE);
+         }
+         print_text_mode_1(0x30, row, (char*) sPlaceNames[place], 0, 0.7f, 0.7f);
++        if (couch_ghost_race()) {
++            // TIME TRIAL: place, profile name, driver, time.
++            print_text_mode_1(0x50, row, (char*) couch_player_name(player), 0, 0.7f, 0.7f);
++            print_text_mode_1(0x98, row, D_800E76A8[character & 7], 0, 0.6f, 0.7f);
++            if (finished && (couch_timetrial_time(player) != 0)) {
++                results_format_time(text, couch_timetrial_time(player));
++            } else {
++                sprintf(text, "--'--\"--");
++            }
++            print_text_mode_1(0xD8, row, text, 0, 0.7f, 0.7f);
++            continue;
++        }
+         sprintf(text, "%dP", player + 1);
+         print_text_mode_1(0x5C, row, text, 0, 0.7f, 0.7f);
+         print_text_mode_1(0x80, row, D_800E76A8[character & 7], 0, 0.7f, 0.7f);
+@@ -8925,6 +9000,16 @@ static void couch_results_standings(MenuItem* arg0) {
+     }
+ }
+ 
++static char* results_title(void) {
++    if (gModeSelection == TIME_TRIALS) {
++        return "TIME TRIAL RANKING";
++    }
++    if (gModeSelection == GRAND_PRIX) {
++        return D_800E7778[0];
++    }
++    return D_800E7778[gModeSelection / 3];
++}
++
+ void func_800A638C(MenuItem* arg0) {
+     UNUSED s32 temp_a0;
+     s32 var_a1;
+@@ -8936,11 +9021,11 @@ void func_800A638C(MenuItem* arg0) {
+         gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 0x0000013F, 0x000000EF, 0, 0, 0, arg0->param1);
+         set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_2);
+         gDPSetPrimColor(gDisplayListHead++, 0, 0, 0x00, 0x00, 0x00, (arg0->param1 * 0xFF) / 100);
+-        print_text1_center_mode_2(0x000000A0, arg0->row + 0x1E, D_800E7778[gModeSelection / 3], 0, 1.0f, 1.0f);
++        print_text1_center_mode_2(0x000000A0, arg0->row + 0x1E, results_title(), 0, 1.0f, 1.0f);
+     } else {
+         gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 0x0000013F, 0x000000EF, 0, 0, 0, 0x00000064);
+         set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_2);
+-        print_text1_center_mode_1(0x000000A0, arg0->row + 0x1E, D_800E7778[gModeSelection / 3], 0, 1.0f, 1.0f);
++        print_text1_center_mode_1(0x000000A0, arg0->row + 0x1E, results_title(), 0, 1.0f, 1.0f);
+     }
+     switch (arg0->state) {
+         default:
+@@ -10942,10 +11027,6 @@ void func_800AAC18(MenuItem* arg0) {
+ // Couch Party cursors, for all 8 players: a thick frame in the player's colour
+ // around the highlighted portrait and a numbered tag in its corner.
+ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
+-    static const u8 sColors[8][3] = {
+-        { 230, 50, 50 },  { 50, 110, 240 }, { 245, 205, 30 }, { 50, 200, 80 },
+-        { 255, 140, 30 }, { 170, 80, 240 }, { 30, 210, 210 }, { 255, 90, 170 },
+-    };
+     static char* const sNumbers[8] = { "1", "2", "3", "4", "5", "6", "7", "8" };
+     const u8* c;
+     s32 x0 = arg0->column;
+@@ -10960,7 +11041,12 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
+         (gCharacterGridSelections[playerId] == 0)) {
+         return;
+     }
+-    c = sColors[playerId];
++    {
++        // The colour the player joined with on the main menu.
++        static u8 sJoined[3];
++        couch_player_color(playerId, &sJoined[0], &sJoined[1], &sJoined[2]);
++        c = sJoined;
++    }
+     if (gCharacterGridIsSelected[playerId]) {
+         // Picked: pulse, like the stock cursors.
+         s32 t = gGlobalTimer % 16;
+diff --git a/src/menu_items.h b/src/menu_items.h
+index 4e8697527..eb507faf0 100644
+--- a/src/menu_items.h
++++ b/src/menu_items.h
+@@ -3,6 +3,7 @@
+ 
+ #include <common_structs.h>
+ #include "textures.h"
++#include "port/textures/custom_textures.h"
+ #include "main.h"
+ 
+ #ifdef __cplusplus
+@@ -510,6 +511,7 @@ void func_800A0EB8(MenuItem*, s32);
+ void func_800A0FA4(MenuItem*, s32);
+ void draw_couch_party_column_title(MenuItem*, char* line1, char* line2);
+ void draw_couch_party_column_picture(MenuItem*, s32 column);
++CustomTextureId main_menu_column_texture(s32 column);
+ void render_couch_cursor(MenuItem*, s32 playerId);
+ void update_couch_cursor(MenuItem*);
+ void func_800A10CC(MenuItem*);
+diff --git a/src/menus.c b/src/menus.c
+index 9daba8a69..909c0bda3 100644
+--- a/src/menus.c
++++ b/src/menus.c
+@@ -104,31 +104,33 @@ const s8 sScreenModePlayerTable[] = { SCREEN_MODE_1P, SCREEN_MODE_2P_SPLITSCREEN
+ const s8 sScreenModePlayerCount[] = { 1, 2, 2, 3, 4 };
+ 
+ // Set indexed slots numbers for one-two-three-four mode selection
+-const s8 gPlayerModeSelection[] = { 1, 2, 1, 1 };
++// GRAND PRIX and TIME TRIAL have one row each (any number of joined players);
++// VERSUS (Couch Party) and LOCAL LAN keep VS and BATTLE.
++const s8 gPlayerModeSelection[] = { 0, 0, 1, 1 };
+ 
+ // Limit for each index column in one-two-three-four mode selection
+ const s8 sGameModePlayerColumnDefault[][3] = {
+-    { 2, 1, 0 }, // 1p (GP options, TT options, ...)
+-    { 2, 2, 0 }, // 2p (GP options, VS options, Battle)
+-    { 2, 0, 0 }, // 3p (VS options, Battle, ...)
+-    { 2, 0, 0 }, // 4p (VS options, Battle, ...)
++    { 2, 0, 0 }, // GRAND PRIX (cc options)
++    { 1, 0, 0 }, // TIME TRIAL (begin, data)
++    { 2, 0, 0 }, // VERSUS (VS options, Battle)
++    { 2, 0, 0 }, // LOCAL LAN (VS options, Battle)
+ };
+ 
+ // Limit for each index column in one-two-three-four mode selection
+ // for extra mode (mirror mode), hence the extra value (3 instead of 2)
+ const s8 sGameModePlayerColumnExtra[][3] = {
+-    { 3, 1, 0 }, // 1p (GP options, TT options, ...)
+-    { 3, 3, 0 }, // 2p (GP options, VS options, Battle)
+-    { 3, 0, 0 }, // 3p (VS options, Battle, ...)
+-    { 3, 0, 0 }, // 4p (VS options, Battle, ...)
++    { 3, 0, 0 }, // GRAND PRIX (cc options)
++    { 1, 0, 0 }, // TIME TRIAL (begin, data)
++    { 3, 0, 0 }, // VERSUS (VS options, Battle)
++    { 3, 0, 0 }, // LOCAL LAN (VS options, Battle)
+ };
+ 
+ // Modes to select in one-two-three-four mode selection
+ const s32 gGameModePlayerSelection[][3] = {
+-    { GRAND_PRIX, TIME_TRIALS, 0x00000000 }, // 1p game modes
+-    { GRAND_PRIX, VERSUS, BATTLE },          // 2p game modes
+-    { VERSUS, BATTLE, 0x00000000 },          // 3p game modes
+-    { VERSUS, BATTLE, 0x00000000 },          // 4p game modes
++    { GRAND_PRIX, 0x00000000, 0x00000000 },  // GRAND PRIX: 1-8 players
++    { TIME_TRIALS, 0x00000000, 0x00000000 }, // TIME TRIAL: 1-8 players
++    { VERSUS, BATTLE, 0x00000000 },          // VERSUS (Couch Party)
++    { VERSUS, BATTLE, 0x00000000 },          // LOCAL LAN
+ };
+ 
+ // Map from character grid position id to character id
+@@ -1329,7 +1331,14 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
+                 break;
+             }
+             case MAIN_MENU_PLAYER_SELECT: {
+-                // Couch Party takes the 3rd column and LAN GAME the 4th (instead of 3P and 4P).
++                // GRAND PRIX, TIME TRIAL, VERSUS (Couch Party) and LOCAL LAN.
++                if (gGameModeMenuColumn[gPlayerCount - 1] > gPlayerModeSelection[gPlayerCount - 1]) {
++                    gGameModeMenuColumn[gPlayerCount - 1] = 0; // from an older layout
++                }
++                if (gGameModeSubMenuColumn[gPlayerCount - 1][gGameModeMenuColumn[gPlayerCount - 1]] >
++                    sGameModePlayerColumnExtra[gPlayerCount - 1][gGameModeMenuColumn[gPlayerCount - 1]]) {
++                    gGameModeSubMenuColumn[gPlayerCount - 1][gGameModeMenuColumn[gPlayerCount - 1]] = 0;
++                }
+                 if ((btnAndStick & R_JPAD) && gPlayerCount < 4) {
+                     gPlayerCount += 1;
+                     reset_cycle_flash_menu();
+@@ -1489,7 +1498,9 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
+                 } else if (btnAndStick & A_BUTTON) {
+                     // L800B31DC
+                     reset_cycle_flash_menu();
+-                    if (gPlayerCount == 1 && gGameModeMenuColumn[gPlayerCount - 1] == 1 && subMode == 1) { // DATA
++                    if ((gGameModePlayerSelection[gPlayerCount - 1][gGameModeMenuColumn[gPlayerCount - 1]] ==
++                         TIME_TRIALS) &&
++                        subMode == 1) { // DATA
+                         func_8009E258();
+                         play_sound2(SOUND_MENU_DATA);
+                     } else { // BEGIN
+@@ -1532,6 +1543,8 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
+                     func_8009E1C0();
+                     play_sound2(SOUND_MENU_OK_CLICKED);
+                     setup_game_mode_selected();
++                    // GRAND PRIX / TIME TRIAL with 2-8 joined players run as a couch party.
++                    couch_on_game_mode_ok(gPlayerCount);
+                     newMode = gGameModePlayerSelection[gPlayerCount - 1][gGameModeMenuColumn[gPlayerCount - 1]];
+                 } else {
+                     newMode = gGameModePlayerSelection[gPlayerCount - 1][gGameModeMenuColumn[gPlayerCount - 1]];
+@@ -1560,7 +1573,7 @@ GLOBAL_ASM("asm/non_matchings/menus/main_menu_act.s")
+  * hovered character at grid position `gridId`
+  */
+ bool is_character_spot_free(s32 gridId) {
+-    if (CVarGetInteger("gUniqueCharacterSelections", true) == false) {
++    if (CVarGetInteger("gUniqueCharacterSelections", false) == false) {
+         return true;
+     }
+   
+diff --git a/src/player_controller.c b/src/player_controller.c
+index 2b292a175..1f4d02728 100644
+--- a/src/player_controller.c
++++ b/src/player_controller.c
+@@ -1,3 +1,4 @@
++#include "port/couch/couch.h"
+ #include <libultraship.h>
+ #include "port/netplay/netrace.h"
+ #include <macros.h>
+@@ -1449,6 +1450,11 @@ void func_8002BF4C(Player* player, s8 arg1) {
+ 
+     var_a2 = 0;
+ 
++    if (couch_ghost_race()) {
++        player->unk_0E2 = 0; // TIME TRIAL, 2-8 players: no slipstream off the others
++        player->effects &= 0xFFDFFFFF;
++        return;
++    }
+     if (((player->speed / 18.0f) * 216.0f) < 50.0f) {
+         player->unk_0E2 = 0;
+         player->effects &= 0xFFDFFFFF;
+@@ -4436,6 +4442,12 @@ void handle_a_press_for_all_players_during_race(void) {
+                     }
+                     return;
+                 case TIME_TRIALS:
++                    if (couch_ghost_race()) { // every player drives
++                        for (k = 0; k < netrace_human_loop_count(); k++) {
++                            handle_a_press_for_player_during_race(&gPlayers[k], get_player_controller(k), k);
++                        }
++                        return;
++                    }
+                     if (D_8015F890 != 1) {
+                         handle_a_press_for_player_during_race(gPlayerOne, gControllerOne, 0);
+                         temp_v0_3 = gPlayerTwo->type;
+diff --git a/src/port/couch/CouchParty.cpp b/src/port/couch/CouchParty.cpp
+index 5ee4b503c..5529374a9 100644
+--- a/src/port/couch/CouchParty.cpp
++++ b/src/port/couch/CouchParty.cpp
+@@ -25,6 +25,7 @@ extern "C" {
+ #include "port/netplay/netrace.h"
+ #include "port/netplay/Netplay.h"
+ #include "port/couch/lan_setup.h"
++#include "port/profiles/profiles.h"
+ }
+ 
+ namespace GameUI {
+@@ -68,6 +69,15 @@ bool sLanMode = false;
+ bool sLanEnded = false; // the session dropped; tidy up once back on the menus
+ bool sWasCouch = false;
+ 
++// The main menu column the party came from (1 GRAND PRIX, 2 TIME TRIAL,
++// 3 VERSUS, 4 LOCAL LAN); the menus go back to it.
++int sHomeColumn = 0;
++// Time Trial: each player's finishing time (hundredths, 0 = not finished),
++// and game ticks since the first one finished.
++std::array<uint32_t, kMaxPlayers> sTrialTimes{};
++int sTrialWaitTicks = 0;
++constexpr int kTrialTimeoutTicks = 60 * 60; // a minute after the first finish
++
+ // Race tracking.
+ std::vector<int> sFinishOrder;
+ std::vector<int> sEliminated;
+@@ -191,18 +201,29 @@ void Leave(int k) {
+     play_sound2(SOUND_MENU_GO_BACK);
+ }
+ 
+-// Only player 1 to start with (as on the stock screen): the controller that
+-// was driving the menus. Others press A.
++// Everyone who joined on the main menu, in player order (with nobody joined
++// there: the controller that was driving the menus). Others can still press A.
+ void FreshRoster() {
+     sSlotPort.fill(-1);
+     sWaitRelease.fill(false);
+-    sSlotPort[0] = sMenuPort;
+-    sWaitRelease[0] = true; // the A that opened the screen mustn't pick a character
+     for (int k = 0; k < kMaxPlayers; k++) {
+-        gCharacterGridSelections[k] = (s8) (k == 0 ? 1 : 0);
++        gCharacterGridSelections[k] = 0;
+         gCharacterGridIsSelected[k] = false;
+     }
+-    gCharacterSelections[0] = sCharacterGridOrder[0];
++    int joined = std::min<int>(roster_count(), kMaxPlayers);
++    if (joined == 0) {
++        sSlotPort[0] = sMenuPort;
++        joined = 1;
++    } else {
++        for (int k = 0; k < joined; k++) {
++            sSlotPort[k] = roster_port(k);
++        }
++    }
++    for (int k = 0; k < joined; k++) {
++        sWaitRelease[k] = true; // the A that opened the screen mustn't pick a character
++        gCharacterGridSelections[k] = (s8) (k + 1);
++        gCharacterSelections[k] = sCharacterGridOrder[k];
++    }
+ }
+ 
+ // LAN GAME: everyone in the session has a cursor from the start.
+@@ -409,7 +430,7 @@ const char* CharacterName(int character) {
+ }
+ 
+ bool UniqueCharacters() {
+-    return CVarGetInteger("gUniqueCharacterSelections", true) != 0;
++    return CVarGetInteger("gUniqueCharacterSelections", false) != 0;
+ }
+ 
+ void ChooseResult(int option) {
+@@ -541,6 +562,10 @@ extern "C" void couch_filter_pads(OSContPad* pads) {
+         std::memset(pads, 0, sizeof(OSContPad) * MAXCONTROLLERS);
+         return;
+     }
++    // Main menu: players join with their controllers; one player: theirs is port 1.
++    if (roster_filter_pads(pads)) {
++        return;
++    }
+     if (!gCouchParty) {
+         return;
+     }
+@@ -582,6 +607,8 @@ extern "C" void couch_on_setup_race(void) {
+     gPlayerCountSelection1 = 1;
+     gScreenModeSelection = SCREEN_MODE_1P;
+     ApplyRoster();
++    sTrialTimes.fill(0);
++    sTrialWaitTicks = 0;
+     sFinishOrder.clear();
+     sEliminated.clear();
+     sResults = Results{};
+@@ -603,11 +630,29 @@ static s32 NormalizeMenu(s32 menuSelection) {
+     }
+ }
+ 
++extern "C" void couch_on_game_mode_ok(s32 column) {
++    sHomeColumn = column;
++    if ((column == 1) || (column == 2)) {
++        // GRAND PRIX / TIME TRIAL: 2-8 joined players race as a couch party.
++        gCouchParty = (couch_enabled() && (roster_count() >= 2)) ? 1 : 0;
++    }
++}
++
+ extern "C" void couch_on_load_menu(s32 menuSelection) {
++    s32 menu = NormalizeMenu(menuSelection);
+     if (!gCouchParty) {
++        if ((menu == CHARACTER_SELECT_MENU) && (gGamestate == 0) && (gMenuFadeType == MENU_FADE_TYPE_MAIN) &&
++            (gPlayerCount == 2) && (gModeSelection == TIME_TRIALS)) {
++            // TIME TRIAL is the 2nd column, but one player races it.
++            gPlayerCount = 1;
++            gPlayerCountSelection1 = 1;
++            gScreenModeSelection = SCREEN_MODE_1P;
++        } else if ((menu == MAIN_MENU) && (gMenuFadeType != MENU_FADE_TYPE_MAIN) && (sHomeColumn == 2) &&
++                   (gModeSelection == TIME_TRIALS)) {
++            gPlayerCount = 2; // back on the TIME TRIAL column
++        }
+         return;
+     }
+-    s32 menu = NormalizeMenu(menuSelection);
+     if (menu == MAIN_MENU && sLanMode) {
+         // A LAN GAME ends back at the main menu (every PC on the same frame).
+         Netplay_EndSession("Back to the main menu");
+@@ -625,6 +670,9 @@ extern "C" void couch_on_load_menu(s32 menuSelection) {
+             gPlayerCount = (s8) couch_menu_column();
+             gPlayerCountSelection1 = couch_menu_column();
+             gScreenModeSelection = SCREEN_MODE_3P_4P_SPLITSCREEN;
++            if ((menu == MAIN_MENU) && !sLanMode && (sHomeColumn >= 1) && (sHomeColumn <= 2)) {
++                gPlayerCount = (s8) sHomeColumn; // the GRAND PRIX / TIME TRIAL column
++            }
+             break;
+         default:
+             CouchOff();
+@@ -713,6 +761,47 @@ extern "C" void couch_battle_eliminated(s32 playerId) {
+     }
+ }
+ 
++extern "C" bool couch_ghost_race(void) {
++    return couch_race_active() && (gModeSelection == TIME_TRIALS);
++}
++
++extern "C" bool couch_timetrial_finished(s32 playerId, u32 timeCs) {
++    if (playerId >= 0 && playerId < kMaxPlayers && sTrialTimes[playerId] == 0) {
++        sTrialTimes[playerId] = std::max<u32>(timeCs, 1);
++    }
++    if (std::find(sFinishOrder.begin(), sFinishOrder.end(), playerId) == sFinishOrder.end()) {
++        sFinishOrder.push_back(playerId);
++    }
++    return (int) sFinishOrder.size() >= sCount;
++}
++
++extern "C" bool couch_timetrial_timed_out(void) {
++    if (sFinishOrder.empty()) {
++        return false;
++    }
++    return ++sTrialWaitTicks >= kTrialTimeoutTicks;
++}
++
++extern "C" u32 couch_timetrial_time(s32 playerId) {
++    return (playerId >= 0 && playerId < kMaxPlayers) ? sTrialTimes[playerId] : 0;
++}
++
++extern "C" const char* couch_player_name(s32 playerId) {
++    if (playerId < 0 || playerId >= kMaxPlayers) {
++        return "PLAYER";
++    }
++    int port = (sCommitted && !couch_select_active()) ? sPorts[playerId] : sSlotPort[playerId];
++    return roster_name_for_port(port);
++}
++
++extern "C" void couch_player_color(s32 playerId, u8* r, u8* g, u8* b) {
++    int k = std::clamp<int>(playerId, 0, kMaxPlayers - 1);
++    int port = couch_select_active() ? sSlotPort[k] : (sCommitted ? sPorts[k] : sSlotPort[k]);
++    if (sLanMode || port < 0 || !roster_color_for_port(port, r, g, b)) {
++        roster_slot_color(k, r, g, b);
++    }
++}
++
+ extern "C" void couch_on_race_over(void) {
+     Results r;
+     r.active = true;
+diff --git a/src/port/couch/couch.h b/src/port/couch/couch.h
+index 2d258636e..8d8e142ae 100644
+--- a/src/port/couch/couch.h
++++ b/src/port/couch/couch.h
+@@ -52,6 +52,22 @@ bool couch_local_players(s32* first, s32* count);
+ // B on the character screen may go back to the main menu.
+ bool couch_allow_back(void);
+ 
++// OK on the main menu's game select, from column 1-4.
++void couch_on_game_mode_ok(s32 column);
++// TIME TRIAL with 2-8 players: everyone races alone (no bumping), the others
++// drawn as ghosts.
++bool couch_ghost_race(void);
++// A Time Trial player crossed the line on the last lap. True when everyone has.
++bool couch_timetrial_finished(s32 playerId, u32 timeCs);
++// Once per race tick: true when the stragglers have had long enough.
++bool couch_timetrial_timed_out(void);
++// A player's Time Trial time (hundredths), 0 if they didn't finish.
++u32 couch_timetrial_time(s32 playerId);
++// The profile name of couch player `playerId`.
++const char* couch_player_name(s32 playerId);
++// Couch player `playerId`'s colour (the colour they joined with on the main menu).
++void couch_player_color(s32 playerId, u8* r, u8* g, u8* b);
++
+ // Hooks.
+ void couch_menu_tick(void);                // every frame (Game.cpp)
+ void couch_filter_pads(OSContPad* pads);   // read_controllers: joining, results input, controller order
+diff --git a/src/port/leaderboard/LeaderboardGame.cpp b/src/port/leaderboard/LeaderboardGame.cpp
+index fea87e888..9e2d1947b 100644
+--- a/src/port/leaderboard/LeaderboardGame.cpp
++++ b/src/port/leaderboard/LeaderboardGame.cpp
+@@ -13,6 +13,8 @@
+ #include "engine/World.h"
+ #include "port/netplay/Netplay.h"
+ #include "port/ui/GameDraw.h"
++#include <array>
++#include <cstdlib>
+ 
+ extern "C" {
+ #include "main.h"
+@@ -22,6 +24,8 @@ extern "C" {
+ #include "audio/external.h"
+ #include <sounds.h>
+ #include <defines.h>
++#include "port/couch/couch.h"
++#include "port/profiles/profiles.h"
+ }
+ 
+ 
+@@ -186,48 +190,116 @@ void SkipPending() {
+ 
+ using namespace Leaderboard;
+ 
++namespace {
++
++// After a Time Trial: the track's best times, with the new ones lit up.
++struct BoardView {
++    bool active = false;
++    std::string track;
++    std::string trackName;
++    std::vector<Entry> fresh;  // this race's times (name + time pick out their rows)
++    std::vector<bool> onBoard; // ... and whether each made the top 10
++    bool newRecord = false;
++    int lockFrames = 0;
++    std::array<uint16_t, MAXCONTROLLERS> prev{};
++};
++BoardView sBoard;
++int sArmTicks = 0;
++
++// What a player's time is saved under: their profile.
++std::string ProfileFor(int player) {
++    const char* name = couch_ghost_race() ? couch_player_name(player) : roster_name(0);
++    return CleanName(name != nullptr ? name : "PLAYER");
++}
++
++Entry MakeEntry(int player, uint32_t timeCs) {
++    Entry entry;
++    entry.name = ProfileFor(player);
++    entry.timeCs = timeCs;
++    const hud_player& hud = playerHUD[std::clamp(player, 0, HUD_PLAYERS_SIZE - 1)];
++    for (int i = 0; i < 3; i++) {
++        entry.lapsCs[i] = hud.lapDurations[i];
++    }
++    entry.character = gPlayers[std::clamp(player, 0, NUM_PLAYERS - 1)].characterId & 7;
++    entry.date = Today();
++    return entry;
++}
++
++void OpenBoard(const std::string& track, const std::vector<Entry>& entries) {
++    sBoard = BoardView{};
++    sBoard.track = track;
++    sBoard.trackName = TrackDisplayName(track);
++    bool save = !CVarGetInteger("gLeaderboard.Disabled", 0);
++    for (const Entry& e : entries) {
++        size_t rank = save ? GetStore().Insert(track, sBoard.trackName, e) : 0;
++        sBoard.fresh.push_back(e);
++        sBoard.onBoard.push_back(rank > 0);
++        sBoard.newRecord |= rank > 0;
++    }
++    if (sBoard.newRecord) {
++        SaveStore();
++    }
++    sBoard.active = true;
++    sBoard.lockFrames = 30;
++    sBoard.prev.fill(0xFFFF); // A held to drive over the line doesn't close it
++}
++
++bool IsFresh(const Entry& e) {
++    for (const Entry& f : sBoard.fresh) {
++        if (f.name == e.name && f.timeCs == e.timeCs && f.character == e.character) {
++            return true;
++        }
++    }
++    return false;
++}
++
++} // namespace
++
+ extern "C" void leaderboard_on_time_trial_finished(void) {
+     if (Netplay_IsInGame()) {
+-        return; // name entry would hold up the other PCs
++        return; // the board would hold up the other PCs
+     }
+     sArmed = true;
++    sArmTicks = 0;
+ }
+ 
+ extern "C" void leaderboard_tick(void) {
+     if (gGamestate != RACING || gModeSelection != TIME_TRIALS) {
+         sArmed = false;
+-        if (sPending.active) {
+-            SkipPending(); // left the race (e.g. reset) with the entry open
+-        }
++        sBoard.active = false;
+         return;
+     }
+     if (!sArmed) {
+         return;
+     }
+-    // The finish time and lap splits are filled in once the HUD sees the last lap.
+-    const hud_player& hud = playerHUD[PLAYER_ONE];
+-    if (!hud.raceCompleteBool || hud.someTimer == 0) {
+-        return;
+-    }
+-    sArmed = false;
+-    if (CVarGetInteger("gLeaderboard.Disabled", 0)) {
+-        return;
+-    }
+     std::string track = CurrentTrack();
+     if (track.empty()) {
++        sArmed = false;
+         return;
+     }
+-    Entry entry;
+-    entry.timeCs = hud.someTimer;
+-    for (int i = 0; i < 3; i++) {
+-        entry.lapsCs[i] = hud.lapDurations[i];
++    if (couch_ghost_race()) {
++        // Everyone's times, once the last lap splits are in.
++        if (++sArmTicks < 3) {
++            return;
++        }
++        sArmed = false;
++        std::vector<Entry> entries;
++        for (int k = 0; k < couch_player_count() && k < NUM_PLAYERS; k++) {
++            uint32_t t = couch_timetrial_time(k);
++            if (t != 0) {
++                entries.push_back(MakeEntry(k, t));
++            }
++        }
++        OpenBoard(track, entries);
++        return;
+     }
+-    entry.character = gPlayers[0].characterId & 7;
+-    entry.date = Today();
+-    size_t rank = GetStore().RankFor(track, entry.timeCs);
+-    if (rank > 0) {
+-        StartEntry(track, entry, rank);
++    // The finish time and lap splits are filled in once the HUD sees the last lap.
++    const hud_player& hud = playerHUD[PLAYER_ONE];
++    if (!hud.raceCompleteBool || hud.someTimer == 0) {
++        return;
+     }
++    sArmed = false;
++    OpenBoard(track, { MakeEntry(0, hud.someTimer) });
+ }
+ 
+ // DATA screen (a track's records): Z flips between the top 10 and the game's
+@@ -262,93 +334,40 @@ static void DataScreenPads(OSContPad* pads) {
+ 
+ extern "C" void leaderboard_filter_pads(OSContPad* pads) {
+     DataScreenPads(pads);
+-    if (!sPending.active && !sWaitRelease) {
++    if (!sBoard.active && !sWaitRelease) {
+         return;
+     }
+-    const OSContPad pad = pads[0];
++    // The best times are up: any player's A / B / START carries on. Nothing
++    // reaches the game (the results menu behind waits).
++    bool idle = true;
++    bool go = false;
+     for (int i = 0; i < MAXCONTROLLERS; i++) {
++        uint16_t held = (uint16_t) pads[i].button;
++        if (held != 0 || std::abs(pads[i].stick_x) > 30 || std::abs(pads[i].stick_y) > 30) {
++            idle = false;
++        }
++        uint16_t pressed = held & ~sBoard.prev[i];
++        sBoard.prev[i] = held;
++        if (pressed & (A_BUTTON | B_BUTTON | START_BUTTON)) {
++            go = true;
++        }
+         pads[i].button = 0;
+         pads[i].stick_x = pads[i].stick_y = 0;
+         pads[i].right_stick_x = pads[i].right_stick_y = 0;
+     }
+-
+-    uint16_t held = (uint16_t) pad.button;
+-    int8_t dirY = (held & U_JPAD) || pad.stick_y > 50 ? 1 : ((held & D_JPAD) || pad.stick_y < -50 ? -1 : 0);
+-    int8_t dirX = (held & R_JPAD) || pad.stick_x > 50 ? 1 : ((held & L_JPAD) || pad.stick_x < -50 ? -1 : 0);
+-
+     if (sWaitRelease) {
+-        // Don't let the button that closed the entry reach the results menu.
+-        if (held == 0 && dirX == 0 && dirY == 0) {
+-            sWaitRelease = false;
++        if (idle) {
++            sWaitRelease = false; // the button that closed the board doesn't reach the menu
+         }
+-        sPad.buttons = held;
+         return;
+     }
+-
+-    uint16_t pressed = held & ~sPad.buttons;
+-    bool newDir = dirY != sPad.dirY || dirX != sPad.dirX;
+-    if (newDir) {
+-        sPad.repeatTimer = 18; // first repeat after ~0.3 s
+-    } else if ((dirX != 0 || dirY != 0) && --sPad.repeatTimer <= 0) {
+-        sPad.repeatTimer = 4;
+-        newDir = true;
+-    }
+-    sPad.buttons = held;
+-    sPad.dirX = dirX;
+-    sPad.dirY = dirY;
+-
+-    PendingRecord& p = sPending;
+-    const int maxPos = (int) kMaxNameLength - 1;
+-
+-    // START+B: skip without saving.
+-    if (((pressed & B_BUTTON) && (held & START_BUTTON)) || ((pressed & START_BUTTON) && (held & B_BUTTON))) {
+-        SkipPending();
+-        play_sound2(SOUND_MENU_GO_BACK);
++    if (sBoard.lockFrames > 0) {
++        sBoard.lockFrames--;
+         return;
+     }
+-    if (newDir && dirY != 0) {
+-        int len = (int) std::strlen(p.name);
+-        char cur = p.cursor < len ? p.name[p.cursor] : ' ';
+-        int n = (int) sizeof(kPadCharset) - 1;
+-        int idx = (CharsetIndex(cur) + (dirY > 0 ? 1 : n - 1)) % n;
+-        SetNameChar(p.cursor, kPadCharset[idx]);
+-        play_sound2(SOUND_MENU_CURSOR_MOVE);
+-    }
+-    if ((newDir && dirX > 0) || (pressed & A_BUTTON)) {
+-        if ((pressed & A_BUTTON) && p.cursor >= maxPos) {
+-            SubmitPending();
+-            play_sound2(SOUND_MENU_OK_CLICKED);
+-            return;
+-        }
+-        if (p.cursor < maxPos) {
+-            if (p.cursor >= (int) std::strlen(p.name)) {
+-                SetNameChar(p.cursor, ' ');
+-            }
+-            p.cursor++;
+-        }
+-    }
+-    if (newDir && dirX < 0 && p.cursor > 0) {
+-        p.cursor--;
+-    }
+-    if (pressed & B_BUTTON) {
+-        // Delete the letter under the cursor, then step back.
+-        size_t len = std::strlen(p.name);
+-        if ((size_t) p.cursor < len) {
+-            std::memmove(p.name + p.cursor, p.name + p.cursor + 1, len - p.cursor);
+-        }
+-        if (p.cursor > 0) {
+-            p.cursor--;
+-        }
+-        play_sound2(SOUND_MENU_GO_BACK);
+-    }
+-    if (pressed & Z_TRIG) {
+-        // Use the driver's name.
+-        std::snprintf(p.name, sizeof(p.name), "%s", kShortNames[p.entry.character & 7]);
+-        p.cursor = std::min<int>((int) std::strlen(p.name), maxPos);
+-        play_sound2(SOUND_MENU_SELECT);
+-    }
+-    if (pressed & START_BUTTON) {
+-        SubmitPending();
++    if (go) {
++        sBoard.active = false;
++        sWaitRelease = true;
+         play_sound2(SOUND_MENU_OK_CLICKED);
+     }
+ }
+@@ -378,70 +397,59 @@ extern "C" const char* leaderboard_record_name(u32 timeCs, s32 character, bool l
+ 
+ using namespace GameDraw;
+ 
+-// Time Trial record: name entry, drawn over the race.
++// After a Time Trial: the track's best times, drawn over the race.
+ extern "C" void leaderboard_render_race(void) {
+-    if (!sPending.active || gGamestate != RACING) {
++    if (!sBoard.active || gGamestate != RACING) {
+         return;
+     }
+-    const PendingRecord& p = sPending;
+-    Panel(28, 18, 292, 224, 225);
+-    TextCentered(160, 38, "NEW RECORD! " + Ordinal(p.rank), TEXT_BLUE_GREEN_RED_CYCLE_1, 0.8f);
+-    std::string track = Printable(p.trackName);
+-    Text(52, 55, track, TEXT_YELLOW, 0.55f);
+-    TextRight(268, 55, FormatTime(p.entry.timeCs), TEXT_GREEN, 0.6f);
+-    TextCentered(160, 72, "ENTER YOUR NAME", TEXT_BLUE, 0.55f);
+-
+-    // Letter slots.
+-    const int slotW = 16, x0 = 160 - (int) kMaxNameLength * slotW / 2, baseY = 94;
+-    size_t len = std::strlen(p.name);
+-    for (int i = 0; i < (int) kMaxNameLength; i++) {
+-        int x = x0 + i * slotW;
+-        bool cur = i == p.cursor;
+-        if (cur) {
+-            int t = gGlobalTimer % 20;
+-            Box(x, baseY - 15, x + slotW - 2, baseY + 2, 255, 225, 74, t < 10 ? 170 : 110);
+-        }
+-        Box(x, baseY + 3, x + slotW - 2, baseY + 5, cur ? 255 : 127, cur ? 225 : 216, cur ? 74 : 255, 255);
+-        if ((size_t) i < len && p.name[i] != ' ') {
+-            // The game's letters are drawn about 3 pixels right of where their width
+-            // says (they lean), so nudge them back to sit in the middle of the slot.
+-            TextCentered(x + (slotW - 2) / 2 - 3, baseY - 1, std::string(1, p.name[i]), cur ? TEXT_YELLOW : TEXT_GREEN,
+-                         0.75f);
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 120);
++    Panel(26, 16, 294, 226, 225);
++    if (sBoard.newRecord) {
++        TextCentered(160, 36, "NEW RECORD!", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.8f);
++    } else {
++        TextCentered(160, 36, "BEST TIMES", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.8f);
++    }
++    TextCentered(160, 52, Printable(sBoard.trackName), TEXT_YELLOW, 0.55f);
++    Text(36, 68, "NO", TEXT_BLUE, 0.45f);
++    Text(58, 68, "NAME", TEXT_BLUE, 0.45f);
++    Text(164, 68, "DRIVER", TEXT_BLUE, 0.45f);
++    TextRight(284, 68, "TIME", TEXT_BLUE, 0.45f);
++
++    const Board* board = GetStore().Get(sBoard.track);
++    int y = 82;
++    if (board == nullptr || board->entries.empty()) {
++        TextCentered(160, 120, "NO TIMES SAVED", TEXT_GREEN, 0.6f);
++    } else {
++        int t = gGlobalTimer % 20;
++        for (size_t i = 0; i < board->entries.size() && i < kMaxEntries; i++, y += 12) {
++            const Entry& e = board->entries[i];
++            bool fresh = IsFresh(e);
++            if (fresh) {
++                Box(32, y - 10, 288, y + 2, 255, 225, 74, t < 10 ? 110 : 70);
++            }
++            int color = fresh ? TEXT_YELLOW : (i == 0 ? TEXT_YELLOW : TEXT_GREEN);
++            Text(38, y, std::to_string(i + 1), color, 0.5f);
++            Text(58, y, e.name, fresh ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
++            Text(164, y, kShortNames[e.character & 7], TEXT_BLUE, 0.5f);
++            TextRight(284, y, FormatTime(e.timeCs), color, 0.5f);
+         }
+     }
+-    Text(110, 116, "DRIVER", TEXT_YELLOW, 0.5f);
+-    Text(160, 116, kShortNames[p.entry.character & 7], TEXT_RED, 0.5f);
+-
+-    // The board around the new time, with it in place.
+-    std::vector<Entry> rows;
+-    if (const Board* b = GetStore().Get(p.track)) {
+-        rows = b->entries;
+-    }
+-    size_t at = std::min(p.rank - 1, rows.size());
+-    Entry mine = p.entry;
+-    mine.name = len ? std::string(p.name) : std::string("-");
+-    rows.insert(rows.begin() + at, mine);
+-    if (rows.size() > kMaxEntries) {
+-        rows.resize(kMaxEntries);
+-    }
+-    size_t first = at >= 2 ? at - 2 : 0;
+-    if (first + 5 > rows.size()) {
+-        first = rows.size() > 5 ? rows.size() - 5 : 0;
+-    }
+-    int y = 134;
+-    for (size_t i = first; i < rows.size() && i < first + 5; i++, y += 12) {
+-        bool me = i == at;
+-        if (me) {
+-            Box(44, y - 10, 276, y + 2, 255, 225, 74, 90);
++    // Times from this race that didn't make the top 10.
++    y = std::max(y, 82 + 12 * (int) kMaxEntries) + 2;
++    for (size_t i = 0; i < sBoard.fresh.size() && y <= 210; i++) {
++        if (sBoard.onBoard[i]) {
++            continue;
+         }
+-        Text(48, y, std::to_string(i + 1), i == 0 ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
+-        Text(66, y, rows[i].name, me ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
+-        Text(168, y, kShortNames[rows[i].character & 7], TEXT_BLUE, 0.5f);
+-        TextRight(272, y, FormatTime(rows[i].timeCs), me ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
+-    }
+-    TextCentered(160, 204, "UP DOWN LETTER  LEFT RIGHT MOVE  A NEXT  B DELETE", TEXT_YELLOW, 0.42f);
+-    TextCentered(160, 216, std::string("Z USE ") + kShortNames[p.entry.character & 7] + "  START SAVE  START+B SKIP",
+-                 TEXT_YELLOW, 0.42f);
++        const Entry& e = sBoard.fresh[i];
++        Text(38, y, "-", TEXT_RED, 0.5f);
++        Text(58, y, e.name, TEXT_RED, 0.5f);
++        Text(164, y, kShortNames[e.character & 7], TEXT_BLUE, 0.5f);
++        TextRight(284, y, FormatTime(e.timeCs), TEXT_RED, 0.5f);
++        y += 12;
++    }
++    if (sBoard.lockFrames == 0 && (gGlobalTimer / 20) % 2 == 0) {
++        TextCentered(160, 222, "PUSH A BUTTON", TEXT_YELLOW, 0.5f);
++    }
+ }
+ 
+ // DATA screen (a track's records): the top 10 page.
+diff --git a/src/port/localplay/localplay_render.c b/src/port/localplay/localplay_render.c
+index b550d48ad..70c84ad5a 100644
+--- a/src/port/localplay/localplay_render.c
++++ b/src/port/localplay/localplay_render.c
+@@ -17,6 +17,8 @@
+ #include "port/netplay/Netplay.h"
+ #include "localplay.h"
+ #include "localplay_internal.h"
++#include "menu_items.h"
++#include <math.h>
+ 
+ int gfx_create_framebuffer(uint32_t width, uint32_t height, uint32_t native_width, uint32_t native_height,
+                            uint8_t resize, bool forceFixedAspect);
+@@ -153,6 +155,89 @@ void localplay_capture_jumbotron(void* buffer) {
+     gDPSetScissor(gDisplayListHead++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+ }
+ 
++// Races and battles: each other human driver's profile name, just above
++// their kart, in this view. The projection is the one the race camera uses.
++static void render_name_tags(s32 viewer) {
++    Camera* cam = gScreenContexts[viewer].camera;
++    f32 f[3], r[3], u[3], len, t, aspect;
++    s32 k;
++
++    if (cam == NULL || !couch_race_active() || gModeSelection == TIME_TRIALS) {
++        return;
++    }
++    f[0] = cam->lookAt[0] - cam->pos[0];
++    f[1] = cam->lookAt[1] - cam->pos[1];
++    f[2] = cam->lookAt[2] - cam->pos[2];
++    len = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
++    if (len < 0.001f) {
++        return;
++    }
++    f[0] /= len, f[1] /= len, f[2] /= len;
++    // right = forward x up, true up = right x forward
++    r[0] = f[1] * cam->up[2] - f[2] * cam->up[1];
++    r[1] = f[2] * cam->up[0] - f[0] * cam->up[2];
++    r[2] = f[0] * cam->up[1] - f[1] * cam->up[0];
++    len = sqrtf(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
++    if (len < 0.001f) {
++        return;
++    }
++    r[0] /= len, r[1] /= len, r[2] /= len;
++    u[0] = r[1] * f[2] - r[2] * f[1];
++    u[1] = r[2] * f[0] - r[0] * f[2];
++    u[2] = r[0] * f[1] - r[1] * f[0];
++    t = tanf(cam->fieldOfView * (3.14159265f / 360.0f));
++    aspect = (gScreenAspect > 0.1f) ? gScreenAspect : (4.0f / 3.0f);
++    if (t < 0.01f) {
++        return;
++    }
++
++    for (k = 0; k < gNetHumanCount && k < NETRACE_MAX_HUMANS; k++) {
++        Player* pl = &gPlayers[k];
++        f32 d[3], z, x, y, sx, sy, scale;
++        u8 cr, cg, cb;
++        s32 i, tx, ty;
++        char name[16];
++        const char* src;
++
++        if (k == viewer || !(pl->type & PLAYER_EXISTS)) {
++            continue;
++        }
++        d[0] = pl->pos[0] - cam->pos[0];
++        d[1] = pl->pos[1] + 16.0f - cam->pos[1]; // just above the driver's head
++        d[2] = pl->pos[2] - cam->pos[2];
++        z = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
++        if (z < 25.0f || z > 2200.0f) {
++            continue;
++        }
++        x = (d[0] * r[0] + d[1] * r[1] + d[2] * r[2]) / (z * t * aspect);
++        y = (d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) / (z * t);
++        if (x < -1.4f || x > 1.4f || y < -1.0f || y > 1.0f) {
++            continue;
++        }
++        sx = 160.0f + x * 160.0f;
++        sy = 120.0f - y * 120.0f;
++        // Smaller further away, never tiny or huge.
++        scale = 140.0f / z;
++        scale = scale < 0.32f ? 0.32f : (scale > 0.6f ? 0.6f : scale);
++
++        src = couch_player_name(k);
++        for (i = 0; i < 15 && src != NULL && src[i] != 0; i++) {
++            name[i] = src[i];
++        }
++        name[i] = 0;
++
++        couch_player_color(k, &cr, &cg, &cb);
++        tx = (s32) sx;
++        ty = (s32) sy;
++        // A small pointer in the player's colour, then the name above it.
++        for (i = 0; i < 3; i++) {
++            gDisplayListHead = draw_box(gDisplayListHead, tx - 3 + i, ty - 4 + i, tx + 4 - i, ty - 3 + i, cr, cg, cb, 255);
++        }
++        set_text_color(TEXT_GREEN);
++        print_text1_center_mode_1(tx, ty - 6, name, 0, scale, scale);
++    }
++}
++
+ void localplay_render_views(void) {
+     LPRect rects[NETRACE_MAX_HUMANS];
+     s32 count = gNetHumanCount;
+@@ -211,6 +296,7 @@ void localplay_render_views(void) {
+         gsSPSetFB(gDisplayListHead++, fb);
+         render_screens(screen, RENDER_SCREEN_MODE_1P_PLAYER_ONE, 0, p);
+         func_800591B4(); // minimap and other overlays, per view
++        render_name_tags(p);
+         gsSPResetFB(gDisplayListHead++);
+         drawn[v] = 1;
+     }
+diff --git a/src/port/netplay/netrace.c b/src/port/netplay/netrace.c
+index dab4c1da7..b4082da3d 100644
+--- a/src/port/netplay/netrace.c
++++ b/src/port/netplay/netrace.c
+@@ -32,7 +32,10 @@ bool netrace_active(void) {
+     }
+     // The main menu's 1P column stays one player: no 8-player Grand Prix.
+     // Couch Party and LAN GAME run VS races and Battles this way.
+-    return gCouchParty && gNetLocalViews && ((gModeSelection == VERSUS) || (gModeSelection == BATTLE));
++    // GRAND PRIX and TIME TRIAL with 2-8 joined players too.
++    return gCouchParty && gNetLocalViews &&
++           ((gModeSelection == VERSUS) || (gModeSelection == BATTLE) || (gModeSelection == GRAND_PRIX) ||
++            (gModeSelection == TIME_TRIALS));
+ }
+ 
+ bool netrace_is_remote_human(s32 playerId) {
+diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
+new file mode 100644
+index 000000000..ffa3f17ed
+--- /dev/null
++++ b/src/port/profiles/Profiles.cpp
+@@ -0,0 +1,1135 @@
++// Player profiles, joining on the main menu, and the CREATE PROFILE screen.
++// See profiles.h.
++
++#include "profiles.h"
++
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <iterator>
++#include <memory>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <filesystem>
++#include <fstream>
++#include <string>
++#include <vector>
++
++#include <libultraship/libultraship.h>
++#include <nlohmann/json.hpp>
++#include "ship/Context.h"
++#include "ship/window/Window.h"
++#include "port/leaderboard/Leaderboard.h"
++#include "port/netplay/NetplayCore.h"
++#include "port/ui/GameDraw.h"
++
++extern "C" {
++#include "main.h"
++#include "menus.h"
++#include "menu_items.h"
++#include "audio/external.h"
++#include <sounds.h>
++#include <defines.h>
++#include "port/couch/couch.h"
++#include "port/textures/custom_textures.h"
++}
++
++namespace {
++
++constexpr int kSlots = ROSTER_MAX_PLAYERS;
++constexpr size_t kMaxProfiles = 40;
++const char* const kDefaultProfile = "PLAYER";
++
++// Blue, red, orange, green, purple, pink, turquoise, brown.
++const u8 kSlotColors[kSlots][3] = {
++    { 40, 110, 255 }, { 230, 40, 40 },  { 255, 140, 0 },  { 40, 200, 70 },
++    { 160, 70, 230 }, { 255, 105, 180 }, { 40, 215, 200 }, { 150, 95, 45 },
++};
++
++// ---------------------------------------------------------------- profiles
++
++std::vector<std::string> sProfiles;
++bool sProfilesLoaded = false;
++
++std::string ProfilesPath() {
++    return Ship::Context::GetPathRelativeToAppDirectory("profiles.json");
++}
++
++void SaveProfiles() {
++    nlohmann::json j;
++    j["profiles"] = sProfiles;
++    std::string path = ProfilesPath();
++    std::string tmp = path + ".tmp";
++    {
++        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
++        if (!out) {
++            SPDLOG_ERROR("[Profiles] Could not write {}", tmp);
++            return;
++        }
++        out << j.dump(2);
++    }
++    std::error_code ec;
++    std::filesystem::rename(tmp, path, ec);
++    if (ec) {
++        std::filesystem::remove(path, ec);
++        std::filesystem::rename(tmp, path, ec);
++    }
++}
++
++void LoadProfiles() {
++    if (sProfilesLoaded) {
++        return;
++    }
++    sProfilesLoaded = true;
++    sProfiles.clear();
++    sProfiles.push_back(kDefaultProfile);
++    std::ifstream in(ProfilesPath(), std::ios::binary);
++    if (!in) {
++        return;
++    }
++    try {
++        nlohmann::json j = nlohmann::json::parse(in);
++        if (j.contains("profiles") && j["profiles"].is_array()) {
++            for (const auto& v : j["profiles"]) {
++                if (!v.is_string()) {
++                    continue;
++                }
++                std::string name = Leaderboard::CleanName(v.get<std::string>());
++                if (std::find(sProfiles.begin(), sProfiles.end(), name) == sProfiles.end() &&
++                    sProfiles.size() < kMaxProfiles) {
++                    sProfiles.push_back(name);
++                }
++            }
++        }
++    } catch (const std::exception& e) {
++        SPDLOG_WARN("[Profiles] {} is damaged, ignoring it ({})", ProfilesPath(), e.what());
++    }
++}
++
++int ProfileCount() {
++    LoadProfiles();
++    return (int) sProfiles.size();
++}
++
++const std::string& ProfileName(int index) {
++    LoadProfiles();
++    if (index < 0 || index >= (int) sProfiles.size()) {
++        return sProfiles[0];
++    }
++    return sProfiles[index];
++}
++
++// Adds a profile (or finds the one with that name); returns its index.
++int AddProfile(const std::string& raw) {
++    LoadProfiles();
++    std::string name = Leaderboard::CleanName(raw);
++    auto it = std::find(sProfiles.begin(), sProfiles.end(), name);
++    if (it != sProfiles.end()) {
++        return (int) (it - sProfiles.begin());
++    }
++    if (sProfiles.size() >= kMaxProfiles) {
++        return 0;
++    }
++    sProfiles.push_back(name);
++    SaveProfiles();
++    return (int) sProfiles.size() - 1;
++}
++
++// ---------------------------------------------------------------- roster
++
++struct Slot {
++    int port = -1;      // controller port, -1 = free
++    int profile = 0;
++    bool choosing = false; // just joined: Left/Right picks the profile, A confirms
++    bool waitRelease = false;
++    int joinTimer = 0;  // pop-in animation
++};
++std::array<Slot, kSlots> sSlots;
++std::array<int, MAXCONTROLLERS> sLastProfileForPort;
++bool sLastProfileInit = false;
++
++// Raw input edges, per port.
++struct PadEdge {
++    uint16_t held = 0;
++    uint16_t pressed = 0;
++    int8_t dirX = 0, dirY = 0;
++    int stepX = 0, stepY = 0; // -1/0/1 this frame (press or auto-repeat)
++    int repeat = 0;
++};
++std::array<PadEdge, MAXCONTROLLERS> sEdges;
++int sTitlePort = -1;
++bool sWasOnMain = false;
++
++// Options: the CREATE PROFILE / MANAGE PROFILES rows, the keyboard and the
++// profile list.
++enum { ROW_NONE = 0, ROW_CREATE = 1, ROW_MANAGE = 2, ROW_VIDEO = 3 };
++int sRowFocus = ROW_NONE;
++struct Keyboard {
++    bool open = false;
++    char name[Leaderboard::kMaxNameLength + 1] = {};
++    int cursor = 0;
++    bool waitRelease = false;
++    int doneTimer = 0; // "SAVED" / "DELETED" message
++    std::string doneText;
++} sKb;
++struct ManageList {
++    bool open = false;
++    int cursor = 0;
++    int top = 0;
++    bool confirm = false; // "DELETE NAME?"
++    bool waitRelease = false;
++} sManage;
++constexpr int kManageRows = 7;
++// VIDEO SETTINGS: resolution, HD graphics, anti-aliasing, full screen.
++struct VideoPanel {
++    bool open = false;
++    int cursor = 0;
++    bool waitRelease = false;
++} sVideo;
++constexpr int kVideoRows = 4;
++const float kResolutions[] = { 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f };
++const int kMsaa[] = { 1, 2, 4, 8 };
++
++const char kCharset[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.!";
++
++void ReadEdges(const OSContPad* pads) {
++    for (int port = 0; port < MAXCONTROLLERS; port++) {
++        const OSContPad& pad = pads[port];
++        PadEdge& e = sEdges[port];
++        uint16_t held = (uint16_t) pad.button;
++        int8_t dirX = (held & R_JPAD) || pad.stick_x > 50 ? 1 : ((held & L_JPAD) || pad.stick_x < -50 ? -1 : 0);
++        int8_t dirY = (held & U_JPAD) || pad.stick_y > 50 ? 1 : ((held & D_JPAD) || pad.stick_y < -50 ? -1 : 0);
++        e.pressed = held & ~e.held;
++        e.held = held;
++        bool fresh = dirX != e.dirX || dirY != e.dirY;
++        if (fresh) {
++            e.repeat = 18;
++        } else if ((dirX != 0 || dirY != 0) && --e.repeat <= 0) {
++            e.repeat = 5;
++            fresh = true;
++        }
++        e.stepX = fresh ? dirX : 0;
++        e.stepY = fresh ? dirY : 0;
++        e.dirX = dirX;
++        e.dirY = dirY;
++    }
++}
++
++bool Idle(const OSContPad& pad) {
++    return pad.button == 0 && std::abs(pad.stick_x) < 30 && std::abs(pad.stick_y) < 30;
++}
++
++int SlotOfPort(int port) {
++    for (int k = 0; k < kSlots; k++) {
++        if (sSlots[k].port == port) {
++            return k;
++        }
++    }
++    return -1;
++}
++
++int MenuSlot() {
++    for (int k = 0; k < kSlots; k++) {
++        if (sSlots[k].port >= 0) {
++            return k;
++        }
++    }
++    return -1;
++}
++
++int JoinedCount() {
++    int n = 0;
++    for (const Slot& s : sSlots) {
++        n += s.port >= 0 ? 1 : 0;
++    }
++    return n;
++}
++
++void Join(int port) {
++    if (!sLastProfileInit) {
++        sLastProfileForPort.fill(0);
++        sLastProfileInit = true;
++    }
++    for (int k = 0; k < kSlots; k++) {
++        if (sSlots[k].port < 0) {
++            Slot& s = sSlots[k];
++            s = Slot{};
++            s.port = port;
++            int last = (port >= 0 && port < MAXCONTROLLERS) ? sLastProfileForPort[port] : 0;
++            s.profile = (last >= 0 && last < ProfileCount()) ? last : 0;
++            s.choosing = ProfileCount() > 1;
++            s.waitRelease = true; // the press that joined does nothing else
++            s.joinTimer = 12;
++            play_sound2(SOUND_MENU_SELECT);
++            return;
++        }
++    }
++}
++
++void Leave(int k) {
++    sSlots[k] = Slot{};
++    play_sound2(SOUND_MENU_GO_BACK);
++    int menu = MenuSlot();
++    if (menu >= 0) {
++        sSlots[menu].waitRelease = true; // a new player drives the menus: hands off first
++    }
++}
++
++void CycleProfile(Slot& s, int step) {
++    int n = ProfileCount();
++    if (n <= 1) {
++        return;
++    }
++    s.profile = ((s.profile + step) % n + n) % n;
++    if (s.port >= 0 && s.port < MAXCONTROLLERS && sLastProfileInit) {
++        sLastProfileForPort[s.port] = s.profile;
++    }
++    play_sound2(SOUND_MENU_CURSOR_MOVE);
++}
++
++// Deletes a profile (never PLAYER); joined players on it go back to PLAYER.
++void DeleteProfile(int index) {
++    LoadProfiles();
++    if (index <= 0 || index >= (int) sProfiles.size()) {
++        return;
++    }
++    sProfiles.erase(sProfiles.begin() + index);
++    SaveProfiles();
++    auto fix = [index](int& p) {
++        if (p == index) {
++            p = 0;
++        } else if (p > index) {
++            p--;
++        }
++    };
++    for (Slot& s : sSlots) {
++        fix(s.profile);
++    }
++    if (sLastProfileInit) {
++        for (int& p : sLastProfileForPort) {
++            fix(p);
++        }
++    }
++}
++
++bool OnTitle() {
++    return gGamestate < RACING && (gMenuSelection == START_MENU || gMenuSelection == START_MENU_FROM_QUIT);
++}
++
++bool OnMainMenus() {
++    if (gGamestate >= RACING) {
++        return false;
++    }
++    switch (gMenuSelection) {
++        case MAIN_MENU:
++        case MAIN_MENU_FROM_QUIT:
++        case OPTIONS_MENU:
++        case DATA_MENU:
++        case COURSE_DATA_MENU:
++            return true;
++        default:
++            return false;
++    }
++}
++
++bool OnOptions() {
++    return gGamestate < RACING && gMenuSelection == OPTIONS_MENU;
++}
++
++// ---- the CREATE PROFILE keyboard (player 1's controller)
++
++void KbSetChar(int pos, char c) {
++    size_t len = std::strlen(sKb.name);
++    while ((int) len < pos) {
++        sKb.name[len++] = ' ';
++    }
++    sKb.name[pos] = c;
++    if ((size_t) pos >= len) {
++        sKb.name[pos + 1] = '\0';
++    }
++    len = std::strlen(sKb.name);
++    while (len > 0 && sKb.name[len - 1] == ' ' && (int) len - 1 != pos) {
++        sKb.name[--len] = '\0';
++    }
++}
++
++int CharsetIndex(char c) {
++    const char* p = std::strchr(kCharset, c);
++    return (p != nullptr && c != '\0') ? (int) (p - kCharset) : 0;
++}
++
++bool KbNameEmpty() {
++    for (const char* p = sKb.name; *p; p++) {
++        if (*p != ' ') {
++            return false;
++        }
++    }
++    return true;
++}
++
++void KbOpen() {
++    sKb = Keyboard{};
++    sKb.open = true;
++    sKb.waitRelease = true;
++    play_sound2(SOUND_MENU_SELECT);
++}
++
++void KbClose() {
++    sKb.open = false;
++}
++
++void KbSave() {
++    if (KbNameEmpty()) {
++        play_sound2(SOUND_MENU_FILE_NOT_FOUND);
++        return;
++    }
++    int index = AddProfile(sKb.name);
++    int menu = MenuSlot();
++    if (menu >= 0) {
++        sSlots[menu].profile = index;
++        sSlots[menu].choosing = false;
++        if (sLastProfileInit && sSlots[menu].port >= 0 && sSlots[menu].port < MAXCONTROLLERS) {
++            sLastProfileForPort[sSlots[menu].port] = index;
++        }
++    }
++    sKb.doneText = "PROFILE " + ProfileName(index) + " SAVED";
++    sKb.doneTimer = 90;
++    KbClose();
++    sRowFocus = ROW_NONE;
++    play_sound2(SOUND_MENU_OK_CLICKED);
++}
++
++void KbInput(const OSContPad& pad, const PadEdge& e) {
++    if (sKb.waitRelease) {
++        if (Idle(pad)) {
++            sKb.waitRelease = false;
++        }
++        return;
++    }
++    const int maxPos = (int) Leaderboard::kMaxNameLength - 1;
++    uint16_t pressed = e.pressed;
++    if (((pressed & B_BUTTON) && (e.held & START_BUTTON)) || ((pressed & START_BUTTON) && (e.held & B_BUTTON))) {
++        KbClose();
++        play_sound2(SOUND_MENU_GO_BACK);
++        return;
++    }
++    if (e.stepY != 0) {
++        int len = (int) std::strlen(sKb.name);
++        char cur = sKb.cursor < len ? sKb.name[sKb.cursor] : ' ';
++        int n = (int) sizeof(kCharset) - 1;
++        int idx = (CharsetIndex(cur) + (e.stepY > 0 ? 1 : n - 1)) % n;
++        KbSetChar(sKb.cursor, kCharset[idx]);
++        play_sound2(SOUND_MENU_CURSOR_MOVE);
++    }
++    if ((e.stepX > 0) || (pressed & A_BUTTON)) {
++        if ((pressed & A_BUTTON) && sKb.cursor >= maxPos) {
++            KbSave();
++            return;
++        }
++        if (sKb.cursor < maxPos) {
++            if (sKb.cursor >= (int) std::strlen(sKb.name)) {
++                KbSetChar(sKb.cursor, ' ');
++            }
++            sKb.cursor++;
++            play_sound2(SOUND_MENU_CURSOR_MOVE);
++        }
++    }
++    if (e.stepX < 0 && sKb.cursor > 0) {
++        sKb.cursor--;
++        play_sound2(SOUND_MENU_CURSOR_MOVE);
++    }
++    if (pressed & B_BUTTON) {
++        size_t len = std::strlen(sKb.name);
++        if (len == 0 && sKb.cursor == 0) {
++            KbClose(); // nothing typed: B leaves, as everywhere else
++            play_sound2(SOUND_MENU_GO_BACK);
++            return;
++        }
++        if ((size_t) sKb.cursor < len) {
++            std::memmove(sKb.name + sKb.cursor, sKb.name + sKb.cursor + 1, len - sKb.cursor);
++        }
++        if (sKb.cursor > 0) {
++            sKb.cursor--;
++        }
++        play_sound2(SOUND_MENU_GO_BACK);
++    }
++    if (pressed & START_BUTTON) {
++        KbSave();
++    }
++}
++
++// MANAGE PROFILES: Up/Down picks a profile, A deletes it (after a yes/no),
++// B goes back.
++void ManageInput(const OSContPad& pad, const PadEdge& e) {
++    if (sManage.waitRelease) {
++        if (Idle(pad)) {
++            sManage.waitRelease = false;
++        }
++        return;
++    }
++    int n = ProfileCount();
++    sManage.cursor = std::clamp(sManage.cursor, 0, n - 1);
++    if (sManage.confirm) {
++        if (e.pressed & (A_BUTTON | START_BUTTON)) {
++            std::string name = ProfileName(sManage.cursor);
++            DeleteProfile(sManage.cursor);
++            sManage.confirm = false;
++            sManage.cursor = std::min(sManage.cursor, ProfileCount() - 1);
++            sKb.doneText = "PROFILE " + name + " DELETED";
++            sKb.doneTimer = 90;
++            play_sound2(SOUND_MENU_OK_CLICKED);
++        } else if (e.pressed & B_BUTTON) {
++            sManage.confirm = false;
++            play_sound2(SOUND_MENU_GO_BACK);
++        }
++        return;
++    }
++    if (e.pressed & B_BUTTON) {
++        sManage.open = false;
++        play_sound2(SOUND_MENU_GO_BACK);
++        return;
++    }
++    if (e.stepY != 0) {
++        int next = std::clamp(sManage.cursor - e.stepY, 0, n - 1);
++        if (next != sManage.cursor) {
++            sManage.cursor = next;
++            play_sound2(SOUND_MENU_CURSOR_MOVE);
++        }
++    }
++    if (sManage.cursor < sManage.top) {
++        sManage.top = sManage.cursor;
++    } else if (sManage.cursor >= sManage.top + kManageRows) {
++        sManage.top = sManage.cursor - kManageRows + 1;
++    }
++    if (e.pressed & (A_BUTTON | START_BUTTON)) {
++        if (sManage.cursor == 0) {
++            play_sound2(SOUND_MENU_FILE_NOT_FOUND); // PLAYER always stays
++        } else {
++            sManage.confirm = true;
++            play_sound2(SOUND_MENU_SELECT);
++        }
++    }
++}
++
++std::shared_ptr<Ship::Window> GameWindow() {
++    auto ctx = Ship::Context::GetRawInstance();
++    return ctx != nullptr ? ctx->GetWindow() : nullptr;
++}
++
++int ResolutionIndex() {
++    float cur = CVarGetFloat("gInternalResolution", 1.0f);
++    int best = 2;
++    for (int i = 0; i < (int) std::size(kResolutions); i++) {
++        if (std::abs(kResolutions[i] - cur) < std::abs(kResolutions[best] - cur)) {
++            best = i;
++        }
++    }
++    return best;
++}
++
++int MsaaIndex() {
++    int cur = CVarGetInteger("gMSAAValue", 1);
++    int best = 0;
++    for (int i = 0; i < (int) std::size(kMsaa); i++) {
++        if (kMsaa[i] <= cur) {
++            best = i;
++        }
++    }
++    return best;
++}
++
++void VideoChange(int row, int step) {
++    auto window = GameWindow();
++    switch (row) {
++        case 0: {
++            int n = (int) std::size(kResolutions);
++            float value = kResolutions[std::clamp(ResolutionIndex() + step, 0, n - 1)];
++            CVarSetFloat("gInternalResolution", value);
++            if (window) {
++                window->SetResolutionMultiplier(value);
++            }
++            break;
++        }
++        case 1:
++            CVarSetInteger("gEnhancements.Mods.AlternateAssets",
++                           CVarGetInteger("gEnhancements.Mods.AlternateAssets", 0) ? 0 : 1);
++            break;
++        case 2: {
++            int n = (int) std::size(kMsaa);
++            int value = kMsaa[std::clamp(MsaaIndex() + step, 0, n - 1)];
++            CVarSetInteger("gMSAAValue", value);
++            if (window) {
++                window->SetMsaaLevel(value);
++            }
++            break;
++        }
++        default:
++            if (window) {
++                window->ToggleFullscreen();
++            }
++            break;
++    }
++    CVarSave();
++    play_sound2(SOUND_MENU_CURSOR_MOVE);
++}
++
++std::string VideoValue(int row) {
++    auto window = GameWindow();
++    switch (row) {
++        case 0: {
++            float m = kResolutions[ResolutionIndex()];
++            if (!window) {
++                return std::to_string((int) (m * 100)) + " PERCENT";
++            }
++            return std::to_string((int) (window->GetWidth() * m)) + " X " + std::to_string((int) (window->GetHeight() * m));
++        }
++        case 1:
++            return CVarGetInteger("gEnhancements.Mods.AlternateAssets", 0) ? "HD" : "REGULAR";
++        case 2: {
++            int v = kMsaa[MsaaIndex()];
++            return v <= 1 ? "OFF" : std::to_string(v) + "X";
++        }
++        default:
++            return (window && window->IsFullscreen()) ? "ON" : "OFF";
++    }
++}
++
++// VIDEO SETTINGS: Up/Down picks a row, Left/Right (or A) changes it, B goes
++// back. Changes take effect at once and are saved.
++void VideoInput(const OSContPad& pad, const PadEdge& e) {
++    if (sVideo.waitRelease) {
++        if (Idle(pad)) {
++            sVideo.waitRelease = false;
++        }
++        return;
++    }
++    if (e.pressed & B_BUTTON) {
++        sVideo.open = false;
++        play_sound2(SOUND_MENU_GO_BACK);
++        return;
++    }
++    if (e.stepY != 0) {
++        int next = std::clamp(sVideo.cursor - e.stepY, 0, kVideoRows - 1);
++        if (next != sVideo.cursor) {
++            sVideo.cursor = next;
++            play_sound2(SOUND_MENU_CURSOR_MOVE);
++        }
++    }
++    if (e.stepX != 0) {
++        VideoChange(sVideo.cursor, e.stepX);
++    } else if (e.pressed & (A_BUTTON | START_BUTTON)) {
++        VideoChange(sVideo.cursor, 1);
++    }
++}
++
++// Options: CREATE PROFILE, MANAGE PROFILES and VIDEO SETTINGS, rows under
++// ERASE ALL DATA.
++// Returns true when the pad's input was used here (and must not reach the
++// options menu).
++bool OptionsInput(OSContPad& pad, const PadEdge& e) {
++    if (!OnOptions()) {
++        sRowFocus = ROW_NONE;
++        sKb.open = false;
++        sManage.open = false;
++        sVideo.open = false;
++        return false;
++    }
++    if (sKb.doneTimer > 0) {
++        sKb.doneTimer--;
++    }
++    if (sKb.open) {
++        KbInput(pad, e);
++        return true;
++    }
++    if (sManage.open) {
++        ManageInput(pad, e);
++        return true;
++    }
++    if (sVideo.open) {
++        VideoInput(pad, e);
++        return true;
++    }
++    if (is_screen_being_faded()) {
++        return sRowFocus != ROW_NONE;
++    }
++    if (sRowFocus != ROW_NONE) {
++        if (gSubMenuSelection != SUB_MENU_OPTION_ERASE_ALL_DATA) {
++            sRowFocus = ROW_NONE;
++            return false;
++        }
++        if (e.pressed & B_BUTTON) {
++            sRowFocus = ROW_NONE; // B still takes the options screen back
++            return false;
++        }
++        if (e.stepY > 0) {
++            sRowFocus--;
++            play_sound2(SOUND_MENU_CURSOR_MOVE);
++        } else if (e.stepY < 0 && sRowFocus < ROW_VIDEO) {
++            sRowFocus++;
++            play_sound2(SOUND_MENU_CURSOR_MOVE);
++        } else if (e.pressed & (A_BUTTON | START_BUTTON)) {
++            if (sRowFocus == ROW_CREATE) {
++                KbOpen();
++            } else if (sRowFocus == ROW_MANAGE) {
++                sManage = ManageList{};
++                sManage.open = true;
++                sManage.waitRelease = true;
++                play_sound2(SOUND_MENU_SELECT);
++            } else {
++                sVideo = VideoPanel{};
++                sVideo.open = true;
++                sVideo.waitRelease = true;
++                play_sound2(SOUND_MENU_SELECT);
++            }
++        }
++        return true;
++    }
++    if (gSubMenuSelection == SUB_MENU_OPTION_ERASE_ALL_DATA && e.stepY < 0) {
++        sRowFocus = ROW_CREATE;
++        play_sound2(SOUND_MENU_CURSOR_MOVE);
++        return true;
++    }
++    return false;
++}
++
++// Joining, leaving and profiles on the main menu. Leaves the menu player's
++// controller in port 1 and mutes the rest.
++void MainMenuInput(OSContPad* pads) {
++    OSContPad raw[MAXCONTROLLERS];
++    std::memcpy(raw, pads, sizeof(raw));
++    std::memset(pads, 0, sizeof(OSContPad) * MAXCONTROLLERS);
++
++    if (!sWasOnMain && JoinedCount() == 0 && sTitlePort >= 0) {
++        Join(sTitlePort); // whoever pressed START on the title screen is player 1
++    }
++    // For screenshots: SK_PREVIEW_PADS=n fills the free ports up to n players.
++    static bool sPreviewDone = false;
++    if (!sPreviewDone && JoinedCount() > 0) {
++        sPreviewDone = true;
++        const char* env = std::getenv("SK_PREVIEW_PADS");
++        int want = env != nullptr ? std::clamp(std::atoi(env), 0, kSlots) : 0;
++        for (int port = 0; port < MAXCONTROLLERS && JoinedCount() < want; port++) {
++            if (SlotOfPort(port) < 0) {
++                Join(port);
++                Slot& s = sSlots[SlotOfPort(port)];
++                s.profile = (JoinedCount() - 1) % ProfileCount();
++                s.choosing = false;
++                s.joinTimer = 0;
++            }
++        }
++    }
++    sWasOnMain = true;
++
++    bool faded = is_screen_being_faded();
++    bool topLevel = gMenuSelection == MAIN_MENU && gMainMenuSelection == MAIN_MENU_PLAYER_SELECT;
++    int menu = MenuSlot();
++
++    for (int k = 0; k < kSlots; k++) {
++        if (sSlots[k].joinTimer > 0) {
++            sSlots[k].joinTimer--;
++        }
++    }
++    // New players.
++    if (!faded && !sKb.open) {
++        const uint16_t kJoinButtons = A_BUTTON | START_BUTTON | Z_TRIG | L_TRIG | R_TRIG | U_CBUTTONS | D_CBUTTONS |
++                                      L_CBUTTONS | R_CBUTTONS;
++        for (int port = 0; port < MAXCONTROLLERS; port++) {
++            if (SlotOfPort(port) < 0 && (sEdges[port].pressed & kJoinButtons) && JoinedCount() < kSlots) {
++                Join(port);
++            }
++        }
++    }
++    menu = MenuSlot();
++
++    // Players who aren't driving the menus: Left/Right profile, B leaves.
++    for (int k = 0; k < kSlots; k++) {
++        Slot& s = sSlots[k];
++        if (s.port < 0 || k == menu) {
++            continue;
++        }
++        const PadEdge& e = sEdges[s.port];
++        if (s.waitRelease) {
++            if (Idle(raw[s.port])) {
++                s.waitRelease = false;
++            }
++            continue;
++        }
++        if (faded) {
++            continue;
++        }
++        if (e.pressed & B_BUTTON) {
++            Leave(k);
++            continue;
++        }
++        // Left/Right picks a profile (the arrows show); START (or A) settles it.
++        if (e.stepX != 0 && ProfileCount() > 1) {
++            s.choosing = true;
++            CycleProfile(s, e.stepX);
++        }
++        if ((e.pressed & (A_BUTTON | START_BUTTON)) && s.choosing) {
++            s.choosing = false;
++            play_sound2(SOUND_MENU_SELECT);
++        }
++    }
++
++    menu = MenuSlot();
++    if (menu < 0) {
++        return; // nobody in: the menus wait for someone to press a button
++    }
++    Slot& m = sSlots[menu];
++    OSContPad pad = raw[m.port];
++    const PadEdge& e = sEdges[m.port];
++    if (m.waitRelease) {
++        if (Idle(pad)) {
++            m.waitRelease = false;
++        }
++        return;
++    }
++    if (OptionsInput(pad, e)) {
++        return;
++    }
++    if (!faded && m.choosing && topLevel) {
++        // Just joined: pick a profile first.
++        if (e.pressed & B_BUTTON) {
++            Leave(menu);
++        } else if (e.stepX != 0) {
++            CycleProfile(m, e.stepX);
++        } else if (e.pressed & (A_BUTTON | START_BUTTON)) {
++            m.choosing = false;
++            m.waitRelease = true;
++            play_sound2(SOUND_MENU_SELECT);
++        }
++        return;
++    }
++    if (!faded && topLevel && (e.pressed & B_BUTTON)) {
++        Leave(menu); // B on the game select: player 1 logs out
++        return;
++    }
++    // C-Left / C-Right: player 1 picks another profile (START settles it).
++    if (!faded && topLevel && (e.pressed & (L_CBUTTONS | R_CBUTTONS)) && ProfileCount() > 1) {
++        m.choosing = true;
++        CycleProfile(m, (e.pressed & R_CBUTTONS) ? 1 : -1);
++    }
++    pad.button &= ~(L_CBUTTONS | R_CBUTTONS);
++    pads[0] = pad;
++}
++
++} // namespace
++
++// ------------------------------------------------------------------ C API
++
++extern "C" s32 roster_count(void) {
++    return JoinedCount();
++}
++
++static int SlotForIndex(s32 index) {
++    int n = 0;
++    for (int k = 0; k < kSlots; k++) {
++        if (sSlots[k].port >= 0) {
++            if (n == index) {
++                return k;
++            }
++            n++;
++        }
++    }
++    return -1;
++}
++
++extern "C" s32 roster_port(s32 index) {
++    int k = SlotForIndex(index);
++    return k >= 0 ? sSlots[k].port : -1;
++}
++
++extern "C" const char* roster_name(s32 index) {
++    int k = SlotForIndex(index);
++    return k >= 0 ? ProfileName(sSlots[k].profile).c_str() : kDefaultProfile;
++}
++
++extern "C" const char* roster_name_for_port(s32 port) {
++    int k = SlotOfPort(port);
++    return k >= 0 ? ProfileName(sSlots[k].profile).c_str() : kDefaultProfile;
++}
++
++extern "C" void roster_slot_color(s32 slot, u8* r, u8* g, u8* b) {
++    const u8* c = kSlotColors[std::clamp<int>(slot, 0, kSlots - 1)];
++    *r = c[0];
++    *g = c[1];
++    *b = c[2];
++}
++
++extern "C" bool roster_color_for_port(s32 port, u8* r, u8* g, u8* b) {
++    int k = SlotOfPort(port);
++    if (k < 0) {
++        return false;
++    }
++    roster_slot_color(k, r, g, b);
++    return true;
++}
++
++extern "C" bool roster_keyboard_open(void) {
++    return sKb.open && OnOptions();
++}
++
++extern "C" bool roster_options_row_focused(void) {
++    return (sRowFocus != ROW_NONE || sKb.open || sManage.open || sVideo.open) && OnOptions();
++}
++
++extern "C" s32 roster_options_focus_row(void) {
++    if (!OnOptions()) {
++        return 0;
++    }
++    if (sKb.open) {
++        return ROW_CREATE;
++    }
++    if (sManage.open) {
++        return ROW_MANAGE;
++    }
++    if (sVideo.open) {
++        return ROW_VIDEO;
++    }
++    return sRowFocus;
++}
++
++extern "C" bool roster_filter_pads(OSContPad* pads) {
++    // In the menus the pad's right face button (C-Down by default) goes back,
++    // like B.
++    if (gGamestate < RACING) {
++        for (int port = 0; port < MAXCONTROLLERS; port++) {
++            if (pads[port].button & D_CBUTTONS) {
++                pads[port].button = (pads[port].button & ~D_CBUTTONS) | B_BUTTON;
++            }
++        }
++    }
++    ReadEdges(pads);
++    // LAN netplay: every PC's pads arrive in player order; not ours to touch.
++    if (Netplay::Get().GetRole() != Netplay::Role::None || couch_lan_mode()) {
++        sWasOnMain = false;
++        return false;
++    }
++    if (OnTitle()) {
++        for (int port = 0; port < MAXCONTROLLERS; port++) {
++            if (sEdges[port].pressed & (A_BUTTON | START_BUTTON)) {
++                sTitlePort = port;
++            }
++        }
++        sWasOnMain = false;
++        return false;
++    }
++    if (OnMainMenus()) {
++        MainMenuInput(pads);
++        return true;
++    }
++    sWasOnMain = false;
++    sRowFocus = ROW_NONE;
++    sKb.open = false;
++    sManage.open = false;
++    sVideo.open = false;
++    if (gCouchParty || gLanMenu) {
++        return false; // Couch Party / LAN GAME give each player their own controller
++    }
++    bool inGame = gGamestate >= RACING || gMenuSelection == CHARACTER_SELECT_MENU ||
++                  gMenuSelection == PLAYER_SELECT_MENU_FROM_QUIT || gMenuSelection == COURSE_SELECT_MENU ||
++                  gMenuSelection == COURSE_SELECT_MENU_FROM_QUIT;
++    int port = roster_port(0);
++    if (!inGame || port < 0 || port >= MAXCONTROLLERS) {
++        return false;
++    }
++    // One player: their controller is player 1's, everyone else is muted.
++    OSContPad mine = pads[port];
++    std::memset(pads, 0, sizeof(OSContPad) * MAXCONTROLLERS);
++    pads[0] = mine;
++    return true;
++}
++
++// ------------------------------------------------------------------ drawing
++
++using namespace GameDraw;
++
++namespace {
++
++// A small gamepad in the player's colour (textures/menu_gamepad.png, tinted,
++// or drawn from boxes when that file isn't there).
++void DrawPad(int x, int y, int w, int h, const u8* c, int alpha) {
++    if (custom_texture_present(CUSTOM_TEX_GAMEPAD)) {
++        gDisplayListHead = custom_texture_draw(gDisplayListHead, CUSTOM_TEX_GAMEPAD, x, y, w, h, c[0], c[1], c[2], alpha);
++        return;
++    }
++    int r = c[0], g = c[1], b = c[2];
++    int dr = r / 2, dg = g / 2, db = b / 2;
++    // Outline, body, grips.
++    Box(x + 2, y, x + w - 2, y + h * 2 / 3, 0, 0, 0, alpha);
++    Box(x, y + 2, x + w / 3 + 1, y + h, 0, 0, 0, alpha);
++    Box(x + w - w / 3 - 1, y + 2, x + w, y + h, 0, 0, 0, alpha);
++    Box(x + 3, y + 1, x + w - 3, y + h * 2 / 3 - 1, r, g, b, alpha);
++    Box(x + 1, y + 3, x + w / 3, y + h - 1, dr, dg, db, alpha);
++    Box(x + w - w / 3, y + 3, x + w - 1, y + h - 1, dr, dg, db, alpha);
++    // D-pad and buttons.
++    int cx = x + w / 4 + 1, cy = y + h / 3 + 1;
++    Box(cx - 2, cy - 1, cx + 3, cy + 1, 20, 20, 20, alpha);
++    Box(cx - 1, cy - 2, cx + 2, cy + 2, 20, 20, 20, alpha);
++    int bx = x + w - w / 4 - 1;
++    Box(bx, cy - 2, bx + 2, cy, 250, 250, 250, alpha);
++    Box(bx - 3, cy, bx - 1, cy + 2, 250, 250, 250, alpha);
++}
++
++// A small solid triangle, pointing left (dir -1) or right (dir 1).
++void Arrow(int x, int y, int dir, int r, int g, int b, int a) {
++    for (int i = 0; i < 4; i++) {
++        int xx = dir > 0 ? x + i : x + 3 - i;
++        Box(xx, y - 3 + i, xx + 1, y + 4 - i, r, g, b, a);
++    }
++}
++
++} // namespace
++
++extern "C" void roster_render_main_menu(void) {
++    if (gGamestate >= RACING || gMenuSelection != MAIN_MENU) {
++        return;
++    }
++    const int kCellW = 38;
++    const int kPadW = 24, kPadH = 16;
++    int menu = MenuSlot();
++    int nextFree = -1;
++    for (int k = 0; k < kSlots; k++) {
++        if (sSlots[k].port < 0) {
++            nextFree = k;
++            break;
++        }
++    }
++    bool blink = (gGlobalTimer / 20) % 2 == 0;
++    for (int k = 0; k < kSlots; k++) {
++        // One row along the bottom, player 1 on the right.
++        int cellX = 318 - (k + 1) * kCellW;
++        int padY = 202;
++        int cx = cellX + kCellW / 2;
++        const Slot& s = sSlots[k];
++        if (s.port < 0) {
++            if (k == nextFree) {
++                // The next free place: a faint pad and "PUSH A".
++                static const u8 kGrey[3] = { 90, 90, 100 };
++                DrawPad(cx - kPadW / 2, padY, kPadW, kPadH, kGrey, 110);
++                if (blink) {
++                    TextCenteredExact(cx, padY + 24, "PUSH A", TEXT_YELLOW, 0.3f);
++                }
++            }
++            continue;
++        }
++        int grow = s.joinTimer; // pops in
++        DrawPad(cx - kPadW / 2 - grow / 3, padY - grow / 4, kPadW + grow * 2 / 3, kPadH + grow / 2, kSlotColors[k], 255);
++        if (k == menu) {
++            // Whoever drives the menus: a small yellow marker over their pad.
++            for (int i = 0; i < 4; i++) {
++                Box(cx - 3 + i, padY - 6 + i, cx + 4 - i, padY - 5 + i, 255, 216, 0, 255);
++            }
++        }
++        std::string name = Printable(ProfileName(s.profile));
++        int color = (s.choosing && !blink) ? TEXT_YELLOW : TEXT_GREEN;
++        TextCenteredExact(cx, padY + 24, name, color, 0.315f);
++        if (s.choosing && ProfileCount() > 1) {
++            // Still picking: arrows until START settles it.
++            const u8* c = kSlotColors[k];
++            Arrow(cellX + 1, padY + 21, -1, c[0], c[1], c[2], 255);
++            Arrow(cellX + kCellW - 5, padY + 21, 1, c[0], c[1], c[2], 255);
++        }
++    }
++}
++
++extern "C" void roster_render_options(void) {
++    if (!OnOptions()) {
++        return;
++    }
++    if (sKb.doneTimer > 0 && !sKb.open) {
++        TextCentered(160, 40, sKb.doneText, TEXT_GREEN, 0.6f);
++    }
++    if (sManage.open) {
++        gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
++        Panel(36, 46, 284, 206, 230);
++        TextCentered(160, 70, "MANAGE PROFILES", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.9f);
++        int n = ProfileCount();
++        for (int i = 0; i < kManageRows && sManage.top + i < n; i++) {
++            int index = sManage.top + i;
++            int y = 94 + i * 13;
++            bool cur = index == sManage.cursor;
++            if (cur) {
++                Box(60, y - 10, 260, y + 2, 255, 225, 74, (gGlobalTimer % 20) < 10 ? 120 : 80);
++            }
++            Text(70, y, ProfileName(index), cur ? TEXT_YELLOW : TEXT_GREEN, 0.6f);
++            if (index == 0) {
++                TextRight(250, y, "DEFAULT", TEXT_BLUE, 0.45f);
++            }
++        }
++        if (sManage.top > 0) {
++            Box(158, 79, 162, 81, 255, 216, 0, 255);
++        }
++        if (sManage.top + kManageRows < n) {
++            Box(158, 179, 162, 181, 255, 216, 0, 255);
++        }
++        if (sManage.confirm) {
++            TextCentered(160, 190, "DELETE " + ProfileName(sManage.cursor) + "?", TEXT_RED, 0.55f);
++            TextCentered(160, 201, "A YES   B NO", TEXT_YELLOW, 0.42f);
++        } else {
++            TextCentered(160, 192, "UP DOWN CHOOSE   A DELETE   B BACK", TEXT_YELLOW, 0.42f);
++        }
++        return;
++    }
++    if (sVideo.open) {
++        static const char* const kNames[kVideoRows] = { "RESOLUTION", "GRAPHICS", "ANTI-ALIASING", "FULL SCREEN" };
++        gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
++        Panel(26, 46, 294, 206, 230);
++        TextCentered(160, 70, "VIDEO SETTINGS", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.9f);
++        for (int i = 0; i < kVideoRows; i++) {
++            int y = 100 + i * 20;
++            bool cur = i == sVideo.cursor;
++            if (cur) {
++                Box(34, y - 12, 286, y + 3, 255, 225, 74, (gGlobalTimer % 20) < 10 ? 120 : 80);
++            }
++            Text(40, y, kNames[i], cur ? TEXT_YELLOW : TEXT_GREEN, 0.6f);
++            std::string value = VideoValue(i);
++            TextCenteredExact(225, y, value, cur ? TEXT_YELLOW : TEXT_BLUE, 0.6f);
++            if (cur) {
++                Arrow(176, y - 4, -1, 255, 216, 0, 255);
++                Arrow(271, y - 4, 1, 255, 216, 0, 255);
++            }
++        }
++        TextCentered(160, 192, "UP DOWN CHOOSE   LEFT RIGHT CHANGE   B BACK", TEXT_YELLOW, 0.42f);
++        return;
++    }
++    if (!sKb.open) {
++        return;
++    }
++    // The keyboard, in the style of the game's own panels.
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
++    Panel(36, 46, 284, 206, 230);
++    TextCentered(160, 70, "CREATE PROFILE", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.9f);
++    TextCentered(160, 88, "ENTER YOUR NAME", TEXT_BLUE, 0.55f);
++
++    const int slotW = 18, n = (int) Leaderboard::kMaxNameLength;
++    const int x0 = 160 - n * slotW / 2, baseY = 122;
++    size_t len = std::strlen(sKb.name);
++    for (int i = 0; i < n; i++) {
++        int x = x0 + i * slotW;
++        bool cur = i == sKb.cursor;
++        if (cur) {
++            int t = gGlobalTimer % 20;
++            Box(x, baseY - 17, x + slotW - 2, baseY + 2, 255, 225, 74, t < 10 ? 170 : 110);
++        }
++        Box(x, baseY + 3, x + slotW - 2, baseY + 5, cur ? 255 : 127, cur ? 225 : 216, cur ? 74 : 255, 255);
++        if ((size_t) i < len && sKb.name[i] != ' ') {
++            TextCentered(x + (slotW - 2) / 2 - 3, baseY - 1, std::string(1, sKb.name[i]),
++                         cur ? TEXT_YELLOW : TEXT_GREEN, 0.85f);
++        }
++    }
++    // Profiles that already exist.
++    std::string list;
++    for (int i = 0; i < ProfileCount() && i < 6; i++) {
++        list += (i ? "  " : "") + Printable(ProfileName(i));
++    }
++    if (ProfileCount() > 6) {
++        list += "  ...";
++    }
++    Text(50, 150, "PROFILES", TEXT_YELLOW, 0.45f);
++    TextCentered(160, 164, list, TEXT_GREEN, 0.42f);
++    TextCentered(160, 186, "UP DOWN LETTER   LEFT RIGHT MOVE   B DELETE", TEXT_YELLOW, 0.42f);
++    TextCentered(160, 198, "A NEXT   START SAVE   START+B CANCEL", TEXT_YELLOW, 0.42f);
++}
+diff --git a/src/port/profiles/profiles.h b/src/port/profiles/profiles.h
+new file mode 100644
+index 000000000..5312e6fc1
+--- /dev/null
++++ b/src/port/profiles/profiles.h
+@@ -0,0 +1,57 @@
++#ifndef SPAGHETTI_PROFILES_H
++#define SPAGHETTI_PROFILES_H
++
++// Player profiles and joining on the main menu.
++//
++// Profiles are names kept in profiles.json next to the game. "PLAYER" always
++// exists. On the main menu each controller presses a button to join (up to 8):
++// a small pad in the player's colour appears in the bottom right, with the
++// profile's name under it. The first player in drives the menus; Left/Right
++// (C-Left/C-Right for the player driving the menus) picks a profile, with
++// arrows showing until START settles it, and B leaves. Options has CREATE
++// PROFILE (the gamepad name keyboard) and MANAGE PROFILES (delete profiles).
++
++#include <libultraship.h>
++#include <stdbool.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#define ROSTER_MAX_PLAYERS 8
++
++// Joined players, in player order (slot order, gaps closed).
++s32 roster_count(void);
++// Controller port of joined player `index` (0 = drives the menus), or -1.
++s32 roster_port(s32 index);
++// Profile name of joined player `index` ("PLAYER" if out of range).
++const char* roster_name(s32 index);
++// Profile name of whoever joined with controller `port` ("PLAYER" if nobody).
++const char* roster_name_for_port(s32 port);
++// Colour of whoever joined with controller `port`; false if nobody did.
++bool roster_color_for_port(s32 port, u8* r, u8* g, u8* b);
++// The colour of player slot 0-7 (blue, red, orange, green, purple, pink,
++// turquoise, brown).
++void roster_slot_color(s32 slot, u8* r, u8* g, u8* b);
++
++// read_controllers(), raw ports: joining, leaving and profiles on the main
++// menu, the CREATE PROFILE screen, and (outside Couch Party / LAN) player 1's
++// controller as port 1 with the others muted. Returns true when it handled
++// the pads (the caller leaves them alone).
++bool roster_filter_pads(OSContPad* pads);
++
++// Drawing: the joined pads on the main menu; the CREATE PROFILE row and
++// keyboard on the options screen.
++void roster_render_main_menu(void);
++void roster_render_options(void);
++// The options screen's own rows are not highlighted while CREATE PROFILE is.
++bool roster_options_row_focused(void);
++// 0 = a stock row, 1 = CREATE PROFILE, 2 = MANAGE PROFILES, 3 = VIDEO SETTINGS.
++s32 roster_options_focus_row(void);
++bool roster_keyboard_open(void);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/src/port/textures/CustomTextures.cpp b/src/port/textures/CustomTextures.cpp
+index 7e9bdc463..cc0e9c12d 100644
+--- a/src/port/textures/CustomTextures.cpp
++++ b/src/port/textures/CustomTextures.cpp
+@@ -29,7 +29,9 @@ CustomTexture sTextures[CUSTOM_TEX_COUNT] = {
+     { "couch_party_button.png" },    { "lan_game_button.png" },       { "character_highlight.png" },
+     { "character_highlight_p1.png" }, { "character_highlight_p2.png" }, { "character_highlight_p3.png" },
+     { "character_highlight_p4.png" }, { "character_highlight_p5.png" }, { "character_highlight_p6.png" },
+-    { "character_highlight_p7.png" }, { "character_highlight_p8.png" },
++    { "character_highlight_p7.png" }, { "character_highlight_p8.png" }, { "menu_grand_prix.png" },
++    { "menu_time_trial.png" },        { "menu_versus.png" },            { "menu_local_lan.png" },
++    { "menu_gamepad.png" },
+ };
+ 
+ // The pixels live inside the exe's own memory, not on the heap: on Windows the
+diff --git a/src/port/textures/custom_textures.h b/src/port/textures/custom_textures.h
+index 704015f97..029676289 100644
+--- a/src/port/textures/custom_textures.h
++++ b/src/port/textures/custom_textures.h
+@@ -20,6 +20,11 @@ typedef enum {
+     CUSTOM_TEX_CHARACTER_HIGHLIGHT,  // textures/character_highlight.png (tinted per player)
+     CUSTOM_TEX_CHARACTER_HIGHLIGHT_P1, // textures/character_highlight_p1.png .. _p8.png (not tinted)
+     CUSTOM_TEX_CHARACTER_HIGHLIGHT_P8 = CUSTOM_TEX_CHARACTER_HIGHLIGHT_P1 + 7,
++    CUSTOM_TEX_MENU_GRAND_PRIX,      // textures/menu_grand_prix.png (main menu, 1st column)
++    CUSTOM_TEX_MENU_TIME_TRIAL,      // textures/menu_time_trial.png (2nd column)
++    CUSTOM_TEX_MENU_VERSUS,          // textures/menu_versus.png (3rd column)
++    CUSTOM_TEX_MENU_LOCAL_LAN,       // textures/menu_local_lan.png (4th column)
++    CUSTOM_TEX_GAMEPAD,              // textures/menu_gamepad.png (joined players, tinted)
+     CUSTOM_TEX_COUNT
+ } CustomTextureId;
+ 
+diff --git a/src/port/ui/GameDraw.h b/src/port/ui/GameDraw.h
+index 39e9f2e7a..d1f4ff542 100644
+--- a/src/port/ui/GameDraw.h
++++ b/src/port/ui/GameDraw.h
+@@ -51,6 +51,31 @@ inline void TextCentered(int x, int y, const std::string& s, int color, float sc
+     print_text1_center_mode_1(x, y, buf, 0, scale, scale);
+ }
+ 
++// Centred on x, measured exactly (the game's own centring rounds every
++// letter down, which pulls small text to the right).
++inline void TextCenteredExact(float x, int y, const std::string& s, int color, float scale) {
++    std::string p = Printable(s);
++    if (p.empty()) {
++        return;
++    }
++    char buf[128];
++    std::snprintf(buf, sizeof(buf), "%s", p.c_str());
++    int width = 0;
++    for (char* c = buf; *c != 0;) {
++        s32 g = char_to_glyph_index(c);
++        if (g >= 0) {
++            width += gGlyphDisplayWidth[g];
++        } else if (g == -1) {
++            width += 7;
++        } else {
++            break;
++        }
++        c += (g >= 0x30) ? 2 : 1;
++    }
++    set_text_color(color);
++    print_text_mode_1((s32) (x - width * scale / 2.0f + 0.5f), y, buf, 0, scale, scale);
++}
++
+ // Ending at x.
+ inline void TextRight(int x, int y, const std::string& s, int color, float scale) {
+     std::string p = Printable(s);
+diff --git a/src/port/ui/LeaderboardWindow.cpp b/src/port/ui/LeaderboardWindow.cpp
+index d81ac9850..f969a8d70 100644
+--- a/src/port/ui/LeaderboardWindow.cpp
++++ b/src/port/ui/LeaderboardWindow.cpp
+@@ -166,7 +166,7 @@ void LeaderboardWindow::DrawElement() {
+     }
+     ImGui::Separator();
+     bool enabled = !CVarGetInteger("gLeaderboard.Disabled", 0);
+-    if (ImGui::Checkbox("Ask for my name after a top-10 Time Trial", &enabled)) {
++    if (ImGui::Checkbox("Save Time Trial times under the player's profile name", &enabled)) {
+         CVarSetInteger("gLeaderboard.Disabled", enabled ? 0 : 1);
+         CVarSave();
+     }
+diff --git a/src/port/ui/PortMenu.cpp b/src/port/ui/PortMenu.cpp
+index 43183bf66..4b193e75c 100644
+--- a/src/port/ui/PortMenu.cpp
++++ b/src/port/ui/PortMenu.cpp
+@@ -444,8 +444,8 @@ void PortMenu::AddRulesets() {
+         .CVar("gUniqueCharacterSelections")
+         .Options(CheckboxOptions()
+           .Tooltip(
+-            "Prevents players from selecting the same character")
+-          .DefaultValue(true)
++            "Prevents players from selecting the same character (off: everyone may pick anyone)")
++          .DefaultValue(false)
+         );
+     AddWidget(path, "No Itemboxes", WIDGET_CVAR_CHECKBOX)
+         .CVar("gDisableItemboxes")
+diff --git a/src/racing/race_logic.c b/src/racing/race_logic.c
+index 050b7cb6b..1338aea38 100644
+--- a/src/racing/race_logic.c
++++ b/src/racing/race_logic.c
+@@ -516,7 +516,12 @@ void func_8028EF28(void) {
+                     if (gModeSelection == GRAND_PRIX && gPlayerCountSelection1 == 2 && D_802BA048 == 0) {
+                         D_802BA048 = 1;
+                     }
+-                    if ((gPlayers[i].type & PLAYER_INVISIBLE_OR_BOMB) == 0) {
++                    if (couch_ghost_race()) {
++                        // TIME TRIAL, 2-8 players: over once everyone is home.
++                        if (couch_timetrial_finished(i, (u32) (gTimePlayerLastTouchedFinishLine[i] * 100.0f))) {
++                            gRaceState = RACE_CALCULATE_RANKS;
++                        }
++                    } else if ((gPlayers[i].type & PLAYER_INVISIBLE_OR_BOMB) == 0) {
+                         gRaceState = RACE_CALCULATE_RANKS;
+                     }
+                     if (gModeSelection == TIME_TRIALS) {
+@@ -977,6 +982,11 @@ void func_8028FCBC(void) {
+                 update_race_position_data();
+                 func_8028EF28();
+             }
++            // TIME TRIAL, 2-8 players: a minute after the first finish, the
++            // ones still racing are out of time.
++            if (couch_ghost_race() && (gRaceState == RACE_IN_PROGRESS) && couch_timetrial_timed_out()) {
++                gRaceState = RACE_CALCULATE_RANKS;
++            }
+             func_8028F4E8();
+             func_8028F970();
+             break;
+@@ -1052,6 +1062,16 @@ void func_8028FCBC(void) {
+                         }
+                         break;
+                     case TIME_TRIALS:
++                        if (couch_ghost_race()) {
++                            // TIME TRIAL, 2-8 players: everyone's times on the
++                            // VS results menu (retry, course, drivers, quit).
++                            couch_on_race_over();
++                            D_800DC5B0 = 1;
++                            D_800DC5B8 = 0;
++                            func_80092604();
++                            gRaceState = RACE_EXIT;
++                            break;
++                        }
+                         func_8028E678();
+                         break;
+                     case VERSUS:
+@@ -1240,6 +1260,10 @@ void func_802909F0(void) {
+     s32 i;
+     s32 k;
+ 
++    if (couch_ghost_race()) {
++        return; // TIME TRIAL, 2-8 players: nobody can bump anybody
++    }
++
+     for (i = 0; i < 7; i++) {
+         ply = &gPlayers[i];
+ 
+diff --git a/src/render_objects.c b/src/render_objects.c
+index 63c9cdcf7..3b8946f8c 100644
+--- a/src/render_objects.c
++++ b/src/render_objects.c
+@@ -2445,9 +2445,13 @@ void func_8004E6C4(s32 playerId) {
+ }
+ 
+ void draw_simplified_lap_count(s32 playerId) {
+-    draw_hud_2d_texture_32x8((s32) playerHUD[playerId].lapX, playerHUD[playerId].lapY + 3,
+-                             (u8*) common_texture_hud_lap);
+-    draw_hud_2d_texture_32x16(playerHUD[playerId].lapX + 0x1C, (s32) playerHUD[playerId].lapY,
++    s32 x = playerHUD[playerId].lapX;
++    if (gModeSelection == TIME_TRIALS) {
++        // Time Trial: tucked into the top left corner (it still slides in).
++        x += 0x16 - 0x53;
++    }
++    draw_hud_2d_texture_32x8(x, playerHUD[playerId].lapY + 3, (u8*) common_texture_hud_lap);
++    draw_hud_2d_texture_32x16(x + 0x1C, (s32) playerHUD[playerId].lapY,
+                               (u8*) gHudLapTextures[playerHUD[playerId].alsoLapCount]);
+ }
+ 
+@@ -2759,6 +2763,12 @@ void func_8004F3E4(s32 arg0) {
+             }
+             break;
+         case TIME_TRIALS:
++            if (couch_ghost_race()) { // TIME TRIAL, 2-8 players: everyone on the map
++                for (idx = couch_player_count() - 1; idx >= 0; idx--) {
++                    draw_minimap_character(arg0, idx, (gPlayerOne + idx)->characterId);
++                }
++                break;
++            }
+             for (idx = 0; idx < 8; idx++) {
+                 if (((gPlayerOne + idx)->type & PLAYER_INVISIBLE_OR_BOMB) == PLAYER_INVISIBLE_OR_BOMB) {
+                     draw_minimap_character(arg0, idx, 8);
+diff --git a/src/render_player.c b/src/render_player.c
+index 8b3d41645..fde585701 100644
+--- a/src/render_player.c
++++ b/src/render_player.c
+@@ -797,6 +797,13 @@ void func_8002276C(void) {
+                     func_80022A98(gPlayerEight, 7);
+                     break;
+                 case TIME_TRIALS: /* switch 1 */
++                    if (couch_ghost_race()) { // TIME TRIAL, 2-8 players
++                        s32 k;
++                        for (k = 0; k < couch_player_count(); k++) {
++                            func_80022A98(&gPlayers[k], k);
++                        }
++                        break;
++                    }
+                     func_80022A98(gPlayerOne, 0);
+                     if ((gPlayerTwo->type & PLAYER_INVISIBLE_OR_BOMB) == PLAYER_INVISIBLE_OR_BOMB) {
+                         func_80022A98(gPlayerTwo, 1);
+@@ -1631,6 +1638,7 @@ void render_player(Player* player, s8 playerId, s8 screenId) {
+     UNUSED s32 pad[2];
+     s32 temp_t1;
+     s32 var_v1;
++    bool hideGhost;
+     OSMesg* sp34;
+ 
+     update_wheel_palette(player, playerId, screenId, D_801651D0[screenId][playerId]);
+@@ -1641,7 +1649,10 @@ void render_player(Player* player, s8 playerId, s8 screenId) {
+     }
+     func_80023BF0(player, playerId, screenId, var_v1);
+     temp_t1 = SIDE_OF_KART << (screenId * 4);
+-    if ((temp_t1 == (player->unk_002 & temp_t1)) && (player->collision.surfaceDistance[2] <= 50.0f) &&
++    // TIME TRIAL, 2-8 players: everyone starts on the same spot, so the
++    // others' ghosts only show once they have left the start line.
++    hideGhost = couch_ghost_race() && (playerId != netrace_view_player()) && !couch_ghost_left_start(playerId);
++    if (!hideGhost && (temp_t1 == (player->unk_002 & temp_t1)) && (player->collision.surfaceDistance[2] <= 50.0f) &&
+         (player->surfaceType != ICE)) {
+         if ((player->effects & BOO_EFFECT) == BOO_EFFECT) {
+             if (playerId == screenId) {
+@@ -1651,17 +1662,22 @@ void render_player(Player* player, s8 playerId, s8 screenId) {
+             render_player_shadow(player, playerId, screenId);
+         }
+     }
+-    if ((player->type & PLAYER_INVISIBLE_OR_BOMB) != PLAYER_INVISIBLE_OR_BOMB) {
++    if (hideGhost) {
++        // Still on the start line: not drawn yet.
++    } else if (couch_ghost_race() && (playerId != netrace_view_player())) {
++        // TIME TRIAL, 2-8 players: in each player's view the others are ghosts.
++        render_ghost(player, playerId, screenId, var_v1);
++    } else if ((player->type & PLAYER_INVISIBLE_OR_BOMB) != PLAYER_INVISIBLE_OR_BOMB) {
+         render_kart(player, playerId, screenId, var_v1);
+     } else {
+         render_ghost(player, playerId, screenId, var_v1);
+     }
+     osRecvMesg(&gDmaMesgQueue, (OSMesg*) &sp34, OS_MESG_BLOCK);
+-    if ((temp_t1 == (player->unk_002 & temp_t1)) && (player->surfaceType == ICE) && ((player->kartProps & LAKITU_RETRIEVAL) != LAKITU_RETRIEVAL) &&
++    if (!hideGhost && (temp_t1 == (player->unk_002 & temp_t1)) && (player->surfaceType == ICE) && ((player->kartProps & LAKITU_RETRIEVAL) != LAKITU_RETRIEVAL) &&
+         (player->collision.surfaceDistance[2] <= 30.0f)) {
+         render_player_ice_reflection(player, playerId, screenId, var_v1);
+     }
+-    if (player->boostPower >= 2.0f) {
++    if (!hideGhost && (player->boostPower >= 2.0f)) {
+         func_80025DE8(player, playerId, screenId, var_v1);
+     }
+ }
+diff --git a/src/replays.c b/src/replays.c
+index 66b664744..2cf4516ce 100644
+--- a/src/replays.c
++++ b/src/replays.c
+@@ -1,3 +1,4 @@
++#include "port/couch/couch.h"
+ #include <libultraship.h>
+ #include <macros.h>
+ #include <mk64.h>
+@@ -483,6 +484,9 @@ void func_80005AE8(Player* ply) {
+ }
+ 
+ void func_80005B18(void) {
++    if (couch_ghost_race()) {
++        return; // TIME TRIAL with 2-8 players: no ghost recording or playback
++    }
+     if (gModeSelection == TIME_TRIALS) {
+         if ((gLapCountByPlayerId[0] == 3) && (D_80162DDC == 0) && (gPostTimeTrialReplayCannotSave != 1)) {
+             if (bPlayerGhostDisabled == 1) {
+diff --git a/src/spawn_players.c b/src/spawn_players.c
+index 40ec5c4a6..e7b2d3270 100644
+--- a/src/spawn_players.c
++++ b/src/spawn_players.c
+@@ -7,6 +7,7 @@
+ #include <stdio.h>
+ 
+ #include "spawn_players.h"
++#include "update_objects.h"
+ #include "code_800029B0.h"
+ #include "engine/editor/Editor.h"
+ #include "kart_attributes.h"
+@@ -876,6 +877,55 @@ void spawn_players_couch_versus(f32* arg0, f32* arg1, f32 arg2) {
+     func_80039AE4();
+ }
+ 
++// TIME TRIAL with 2-8 players: every player on the start spot, no stock
++// ghosts (their karts are the players'), the other karts left out.
++static f32 sGhostStartX[NUM_PLAYERS];
++static f32 sGhostStartZ[NUM_PLAYERS];
++static bool sGhostLeftStart[NUM_PLAYERS];
++
++bool couch_ghost_left_start(s32 id) {
++    f32 dx;
++    f32 dz;
++
++    if ((id < 0) || (id >= NUM_PLAYERS)) {
++        return true;
++    }
++    if (!sGhostLeftStart[id]) {
++        dx = gPlayers[id].pos[0] - sGhostStartX[id];
++        dz = gPlayers[id].pos[2] - sGhostStartZ[id];
++        // About two kart lengths past the line.
++        if ((dx * dx) + (dz * dz) > (60.0f * 60.0f)) {
++            sGhostLeftStart[id] = true;
++        }
++    }
++    return sGhostLeftStart[id];
++}
++
++void spawn_players_couch_time_trial(f32 x, f32 z, f32 arg2) {
++    s32 k;
++    s32 humans = couch_player_count();
++
++
++    bPlayerGhostDisabled = 1;
++    bCourseGhostDisabled = 1;
++    D_80162DD8 = 1;
++    gGhostRaceMushrooms = 0;
++    for (k = 0; k < NUM_PLAYERS; k++) {
++        if (k < humans) {
++            spawn_player(&gPlayers[k], k, x, z, arg2, 32768.0f, gNetCharacters[k] & 7,
++                         (PLAYER_EXISTS | PLAYER_START_SEQUENCE | PLAYER_HUMAN));
++            gGhostRaceMushrooms |= 1 << k; // the Time Trial's three mushrooms, for everyone
++        } else {
++            spawn_player(&gPlayers[k], k, x, z, arg2, 32768.0f, k & 7, PLAYER_START_SEQUENCE | PLAYER_CPU);
++        }
++        sGhostStartX[k] = gPlayers[k].pos[0];
++        sGhostStartZ[k] = gPlayers[k].pos[2];
++        sGhostLeftStart[k] = false;
++    }
++    D_80164A28 = 0;
++    func_80039AE4();
++}
++
+ // Couch Party Battle: players 1-4 take the stock 4-player starting spots;
+ // players 5-8 start beside them, 40 units to the side, facing the same way.
+ void spawn_players_couch_battle(void) {
+@@ -997,6 +1047,12 @@ void spawn_and_set_player_spawns(void) {
+                         break;
+ 
+                     case TIME_TRIALS:
++                        if (couch_ghost_race()) {
++                            // TIME TRIAL, 2-8 players: everyone starts on the
++                            // one spot, each racing alone (the others are ghosts).
++                            spawn_players_couch_time_trial(sp5E, sp5C + 0x1E, sp5A);
++                            break;
++                        }
+                         D_80165210[0] = (D_80165210[2] = (D_80165210[4] = (D_80165210[6] = sp5E)));
+                         D_80165210[1] = (D_80165210[3] = (D_80165210[5] = (D_80165210[7] = sp5E)));
+                         D_80165230[0] = sp5C + 0x1E;
+diff --git a/src/spawn_players.h b/src/spawn_players.h
+index cbc1966f2..b4990bba4 100644
+--- a/src/spawn_players.h
++++ b/src/spawn_players.h
+@@ -21,6 +21,10 @@ void func_8003B870(f32*, f32*, f32);
+ void spawn_players_4p_battle(f32*, f32*, f32);
+ void spawn_players_couch_versus(f32*, f32*, f32);
+ void spawn_players_couch_battle(void);
++void spawn_players_couch_time_trial(f32 x, f32 z, f32 arg2);
++// TIME TRIAL, 2-8 players: true once player `id` has driven away from the
++// shared starting spot (until then the others don't see their ghost).
++bool couch_ghost_left_start(s32 id);
+ void func_8003BE30(void);
+ void func_8003C0F0(void);
+ void func_8003CD78(void);
+diff --git a/src/update_objects.c b/src/update_objects.c
+index fcba99ee5..e7286f96b 100644
+--- a/src/update_objects.c
++++ b/src/update_objects.c
+@@ -2473,6 +2473,9 @@ s32 func_8007B040(s32 objectIndex, s32 playerId) {
+     return var_t3;
+ }
+ 
++// TIME TRIAL with 2-8 players: players (bits) still to get their mushrooms.
++s32 gGhostRaceMushrooms = 0;
++
+ void func_8007B254(s32 objectIndex, s32 arg1) {
+     s8 test; // why?
+ 
+@@ -2487,14 +2490,17 @@ void func_8007B254(s32 objectIndex, s32 arg1) {
+     gObjectList[objectIndex].unk_0D6 = 1;
+     gObjectList[objectIndex].animationTimer = 0;
+     func_800722A4(objectIndex, 4);
+-    if (D_80165888 != 0) {
++    if ((D_80165888 != 0) || ((arg1 >= 0) && (arg1 < 8) && (gGhostRaceMushrooms & (1 << arg1)))) {
+         func_800726CC(objectIndex, 8);
+         gObjectList[objectIndex].unk_0D6 = 2;
+         gObjectList[objectIndex].type = 0x000E;
+         test = gObjectList[objectIndex].type;
+         gObjectList[objectIndex].textureListIndex = test;
+         gObjectList[objectIndex].unk_0A2 = test;
+-        playerHUD[PLAYER_ONE].slideItemBoxY = 0;
++        playerHUD[((arg1 >= 0) && (arg1 < 8)) ? arg1 : PLAYER_ONE].slideItemBoxY = 0;
++        if ((arg1 >= 0) && (arg1 < 8)) {
++            gGhostRaceMushrooms &= ~(1 << arg1);
++        }
+         D_80165888 = 0;
+     } else {
+         func_800C8F80(arg1, 0x0100FE1CU);
+@@ -2515,7 +2521,7 @@ void func_8007B34C(s32 playerId) {
+     if (new_var->buttonPressed & 0x2000) {
+         sp40 = 1;
+     }
+-    if (D_80165888 != 0) {
++    if ((D_80165888 != 0) || (gGhostRaceMushrooms & (1 << playerId))) {
+         init_object(temp_s0, 0);
+     }
+     object = &gObjectList[temp_s0];
+diff --git a/src/update_objects.h b/src/update_objects.h
+index b2eee3f4c..54d44b58e 100644
+--- a/src/update_objects.h
++++ b/src/update_objects.h
+@@ -195,6 +195,7 @@ s16 func_8007AFB0(s32, s32);
+ s32 func_8007B040(s32, s32);
+ void func_8007B254(s32, s32);
+ void func_8007B34C(s32);
++extern s32 gGhostRaceMushrooms;
+ void func_8007BB9C(s32);
+ void func_8007BBBC(s32);
+ void func_8007BD04(s32);
+-- 
+2.43.0
+
