@@ -35,11 +35,16 @@
   1 player no extra board is shown: the game's own BEST RECORDS panel is
   used, and the time is still saved under the profile. The boards use the
   game's records style: black background, yellow headings, green times.
-- TIME TRIAL ghosts (1 player): every run is kept as the profile's ghost for
-  that course when it beats their own best (pausing, Lakitu and so on no longer
-  stop it saving). On the course select, Left/Right under the course picture
-  picks whose ghost to race: any profile's best, or NONE. Ghosts are kept in
-  the ghosts folder next to Spaghettify.exe.
+- TIME TRIAL ghosts (1 player): SAVE GHOST on the results menu no longer
+  asks for one of the two Controller Pak files. It asks "SAVE YOUR GHOST FOR
+  <course>?" with QUIT / SAVE. SAVE keeps the run as the profile's ghost for
+  that course, one per course for every course, unless the profile's saved
+  ghost there is faster (then that one is kept and the game says so). On the
+  course select, Left/Right under the course picture picks whose ghost to
+  race: any profile's best, or NONE. Ghosts are kept in the ghosts folder next
+  to Spaghettify.exe.
+- The course select's BEST RECORDS and BEST LAP show the profile name of who
+  set them (records from before profiles still show the driver).
 - VERSUS and LOCAL LAN as before.
 - BATTLE on a split screen: one shared minimap, placed in an empty corner of
   the screen if there is one, otherwise where the views meet (one per display

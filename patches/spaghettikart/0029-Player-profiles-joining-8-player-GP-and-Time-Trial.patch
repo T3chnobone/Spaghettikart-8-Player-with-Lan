@@ -1,4 +1,4 @@
-From 442734b1f81a809aa4c736fde7b567d892a79b9d Mon Sep 17 00:00:00 2001
+From bdda13757ab3a4ffdb42c93a98e95176652bb99d Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -20,7 +20,7 @@ the right face button goes back in menus.
  src/code_80057C60.c                      |   60 +-
  src/code_80057C60.h                      |    2 +
  src/data/textures.c                      |   10 +-
- src/menu_items.c                         |  475 ++++++--
+ src/menu_items.c                         |  767 +++++++++----
  src/menu_items.h                         |    4 +
  src/menus.c                              |   82 +-
  src/player_controller.c                  |   12 +
@@ -37,9 +37,9 @@ the right face button goes back in menus.
  src/port/localplay/localplay_render.c    |  304 +++++
  src/port/netplay/Netplay.cpp             |    1 -
  src/port/netplay/netrace.c               |    5 +-
- src/port/profiles/ProfileGhosts.cpp      |  268 +++++
+ src/port/profiles/ProfileGhosts.cpp      |  290 +++++
  src/port/profiles/Profiles.cpp           | 1323 ++++++++++++++++++++++
- src/port/profiles/profile_ghosts.h       |   37 +
+ src/port/profiles/profile_ghosts.h       |   43 +
  src/port/profiles/profiles.h             |   61 +
  src/port/textures/CustomTextures.cpp     |    4 +-
  src/port/textures/custom_textures.h      |    5 +
@@ -59,7 +59,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 48 files changed, 3668 insertions(+), 328 deletions(-)
+ 48 files changed, 3824 insertions(+), 492 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -399,7 +399,7 @@ index 6e518ba03..ee812e63e 100644
  };
  
 diff --git a/src/menu_items.c b/src/menu_items.c
-index fa4cbabdf..a880857db 100644
+index fa4cbabdf..009769992 100644
 --- a/src/menu_items.c
 +++ b/src/menu_items.c
 @@ -1,8 +1,11 @@
@@ -660,7 +660,113 @@ index fa4cbabdf..a880857db 100644
              break;
          case SUB_MENU_ERASE_QUIT:
          case SUB_MENU_ERASE_ERASE:
-@@ -8382,7 +8464,52 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
+@@ -8089,6 +8171,77 @@ void time_trials_finish_text_render(MenuItem* arg0) {
+     render_lap_times(TIME_TRIAL_1LAP_RECORD, 0xAA - arg0->column, arg0->row + 0xE1);
+ }
+ 
++// SAVE GHOST after a single-player Time Trial: one ghost per course for the
++// profile (no 2-file Controller Pak list), saved after a yes/no question.
++static s32 sGhostConfirm = 0; // the QUIT/SAVE question is the ghost one
++static s32 sGhostResult = 0;  // profile_ghost_save_pending()'s answer
++
++static void ghost_print_fitted(s32 x, s32 y, const char* text, f32 scale, f32 maxWidth) {
++    char buf[48];
++    s32 i;
++    s32 width;
++    for (i = 0; text[i] != 0 && i < (s32) sizeof(buf) - 2; i++) {
++        buf[i] = (text[i] >= 'a' && text[i] <= 'z') ? text[i] - 32 : text[i];
++    }
++    buf[i++] = '?';
++    buf[i] = 0;
++    width = get_string_width(buf);
++    if (width > 0 && width * scale > maxWidth) {
++        scale = maxWidth / width;
++    }
++    print_text_mode_1(x, y, buf, 0, scale, scale);
++}
++
++static void render_ghost_confirm(s32 x, s32 y, f32 scale, f32 maxWidth) {
++    set_text_color(TEXT_YELLOW);
++    print_text_mode_1(x, y, "SAVE YOUR GHOST FOR", 0, scale, scale);
++    ghost_print_fitted(x, y + 0xD, CM_GetProps()->Name, scale, maxWidth);
++}
++
++static void render_ghost_result(s32 x, s32 y, f32 scale) {
++    static char* lines[4][2] = {
++        { "UNABLE TO SAVE ", "THE GHOST" },
++        { "GHOST SAVED", "" },
++        { "YOUR FASTER GHOST ", "IS ALREADY SAVED" },
++        { "THIS GHOST IS ", "ALREADY SAVED" },
++    };
++    s32 r = (sGhostResult >= 0 && sGhostResult <= 3) ? sGhostResult : 0;
++    s32 i;
++    set_text_color(r == 1 ? TEXT_GREEN : TEXT_YELLOW);
++    for (i = 0; i < 2; i++) {
++        if (lines[r][i][0] != 0) {
++            print_text_mode_1(x, y + 0xD * i, lines[r][i], 0, scale, scale);
++        }
++    }
++}
++
++// A on SAVE GHOST: ask, or say it cannot be saved.
++static void ghost_save_pressed(MenuItem* arg0, s32 askState, s32 unableState) {
++    if (profile_ghost_has_pending()) {
++        sGhostConfirm = 1;
++        arg0->state = askState;
++        play_sound2(SOUND_MENU_SELECT);
++    } else {
++        sGhostResult = 0;
++        arg0->state = unableState;
++        play_sound2(SOUND_MENU_FILE_NOT_FOUND);
++    }
++    if (arg0->paramf < 4.2) {
++        arg0->paramf += 4.0;
++    }
++}
++
++// SAVE on the question.
++static void ghost_save_confirmed(MenuItem* arg0, s32 resultState) {
++    sGhostConfirm = 0;
++    sGhostResult = profile_ghost_save_pending();
++    arg0->state = resultState;
++    play_sound2(sGhostResult == 1 ? SOUND_MENU_SELECT : SOUND_MENU_FILE_NOT_FOUND);
++    if (arg0->paramf < 4.2) {
++        arg0->paramf += 4.0;
++    }
++}
++
+ void func_800A3E60(MenuItem* arg0) {
+     UNUSED s32 stackPadding0;
+     Unk_D_800E70A0 sp84;
+@@ -8194,9 +8347,14 @@ void func_800A3E60(MenuItem* arg0) {
+         case 20:
+         case 21:
+             if (var_s1 && var_s1) {}
+-            set_text_color(TEXT_YELLOW);
+-            for (var_s1 = 0; var_s1 < 3; var_s1++) {
+-                print_text_mode_1(0x000000A3, arg0->row + (0xD * var_s1) + 0x8C, D_800E7A60[var_s1], 0, 0.67f, 0.67f);
++            if (sGhostConfirm) {
++                render_ghost_confirm(0xA3, arg0->row + 0x8C, 0.67f, 148.0f);
++            } else {
++                set_text_color(TEXT_YELLOW);
++                for (var_s1 = 0; var_s1 < 3; var_s1++) {
++                    print_text_mode_1(0x000000A3, arg0->row + (0xD * var_s1) + 0x8C, D_800E7A60[var_s1], 0, 0.67f,
++                                      0.67f);
++                }
+             }
+             for (var_s1 = 0; var_s1 < 2; var_s1++) {
+                 text_rainbow_effect(arg0->state - 0x14, var_s1, 1);
+@@ -8215,6 +8373,9 @@ void func_800A3E60(MenuItem* arg0) {
+                 print_text_mode_1(0x000000AA, (0xD * var_s1) + 0x93, D_800E7A80[var_s1], 0, 0.75f, 0.75f);
+             }
+             break;
++        case 27:
++            render_ghost_result(0xAA, 0x93, 0.75f);
++            break;
+     }
+     switch (arg0->state) {
+         case 5:
+@@ -8382,7 +8543,52 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
      print_text1_center_mode_1(arg0->column - 3, arg0->row, gTextMenuAnnounceGhost, 0, 0.85f, 0.85f);
  }
  
@@ -713,7 +819,7 @@ index fa4cbabdf..a880857db 100644
      if (gIsGamePaused != 0) {
          switch (gModeSelection) {
              case TIME_TRIALS:
-@@ -8398,6 +8525,7 @@ void render_pause_menu(MenuItem* arg0) {
+@@ -8398,6 +8604,7 @@ void render_pause_menu(MenuItem* arg0) {
                  render_pause_battle(arg0);
                  break;
          }
@@ -721,7 +827,35 @@ index fa4cbabdf..a880857db 100644
      }
  }
  
-@@ -8891,9 +9019,17 @@ void func_800A6154(MenuItem* arg0) {
+@@ -8789,9 +8996,14 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
+                 break;
+             case 35:
+             case 36:
+-                set_text_color(TEXT_YELLOW);
+-                for (var_s1 = 0; var_s1 < 3; var_s1++) {
+-                    print_text_mode_1(0x00000055, arg0->row + (0xD * var_s1) + 0x6E, D_800E7A60[var_s1], 0, 0.8f, 0.8f);
++                if (sGhostConfirm) {
++                    render_ghost_confirm(0x55, arg0->row + 0x6E, 0.8f, 150.0f);
++                } else {
++                    set_text_color(TEXT_YELLOW);
++                    for (var_s1 = 0; var_s1 < 3; var_s1++) {
++                        print_text_mode_1(0x00000055, arg0->row + (0xD * var_s1) + 0x6E, D_800E7A60[var_s1], 0, 0.8f,
++                                          0.8f);
++                    }
+                 }
+                 for (var_s1 = 0; var_s1 < 2; var_s1++) {
+                     text_rainbow_effect(arg0->state - 0x23, var_s1, TEXT_GREEN);
+@@ -8810,6 +9022,9 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
+                     print_text_mode_1(0x0000005D, (0xD * var_s1) + 0x6E, D_800E7A80[var_s1], 0, 0.8f, 0.8f);
+                 }
+                 break;
++            case 42:
++                render_ghost_result(0x5D, 0x6E, 0.8f);
++                break;
+         }
+         switch (arg0->state) {
+             case 11:
+@@ -8891,9 +9106,17 @@ void func_800A6154(MenuItem* arg0) {
  // Players on the VS / Battle results: the couch party's players while its
  // results are up (races run as 1P), otherwise the stock player count.
  static s32 results_player_count(void) {
@@ -739,7 +873,7 @@ index fa4cbabdf..a880857db 100644
  // Couch Party with 5-8 players: the four portraits don't fit, so the results
  // list everyone's place, player number, driver and wins in the game's font.
  static void couch_results_standings(MenuItem* arg0) {
-@@ -8917,6 +9053,18 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8917,6 +9140,18 @@ static void couch_results_standings(MenuItem* arg0) {
              set_text_color(TEXT_BLUE);
          }
          print_text_mode_1(0x30, row, (char*) sPlaceNames[place], 0, 0.7f, 0.7f);
@@ -758,7 +892,7 @@ index fa4cbabdf..a880857db 100644
          sprintf(text, "%dP", player + 1);
          print_text_mode_1(0x5C, row, text, 0, 0.7f, 0.7f);
          print_text_mode_1(0x80, row, D_800E76A8[character & 7], 0, 0.7f, 0.7f);
-@@ -8925,6 +9073,16 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8925,6 +9160,16 @@ static void couch_results_standings(MenuItem* arg0) {
      }
  }
  
@@ -775,7 +909,7 @@ index fa4cbabdf..a880857db 100644
  void func_800A638C(MenuItem* arg0) {
      UNUSED s32 temp_a0;
      s32 var_a1;
-@@ -8936,11 +9094,11 @@ void func_800A638C(MenuItem* arg0) {
+@@ -8936,11 +9181,11 @@ void func_800A638C(MenuItem* arg0) {
          gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 0x0000013F, 0x000000EF, 0, 0, 0, arg0->param1);
          set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_2);
          gDPSetPrimColor(gDisplayListHead++, 0, 0, 0x00, 0x00, 0x00, (arg0->param1 * 0xFF) / 100);
@@ -789,7 +923,24 @@ index fa4cbabdf..a880857db 100644
      }
      switch (arg0->state) {
          default:
-@@ -10033,6 +10191,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
+@@ -9899,7 +10144,15 @@ void func_800A874C(MenuItem* arg0) {
+     get_time_record_centiseconds(temp_s1, buffer);
+     text_draw(arg0->column + 0x29, arg0->row + 0x21, buffer, 0, 0.6f, 0.65f);
+     var_s2 = (u32) temp_s1 < 0x927C0U ? var_s2 >> 0x14 : 8;
+-    print_text1_left(arg0->column + 0x60, arg0->row + 0x21, D_800E76A8[var_s2], 0, 0.6f, 0.65f);
++    {
++        // Who set it (their profile name), from the local leaderboards, in
++        // place of the driver.
++        const char* who = (var_s2 < 8) ? leaderboard_record_name((u32) temp_s1, (s32) var_s2,
++                                                                 arg0->type != MENU_ITEM_TYPE_065, false)
++                                       : NULL;
++        print_text1_left(arg0->column + 0x60, arg0->row + 0x21, who ? (char*) who : D_800E76A8[var_s2], 0,
++                         who ? 0.5f : 0.6f, 0.65f);
++    }
+ }
+ 
+ void func_800A890C(s32 arg0, MenuItem* arg1) {
+@@ -10033,6 +10286,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
              }
              break;
      }
@@ -799,7 +950,7 @@ index fa4cbabdf..a880857db 100644
  }
  
  void func_800A90D4(UNUSED s32 arg0, MenuItem* arg1) {
-@@ -10871,6 +11032,91 @@ void func_800AAB90(MenuItem* arg0) {
+@@ -10871,6 +11127,91 @@ void func_800AAB90(MenuItem* arg0) {
      }
  }
  
@@ -891,7 +1042,7 @@ index fa4cbabdf..a880857db 100644
  // Where a picked character's portrait goes once everyone has picked. Stock:
  // the 1-4 player spots. Couch Party: where that player's view will be on the
  // split screen, so everyone can see where they'll be racing.
-@@ -10941,28 +11187,91 @@ void func_800AAC18(MenuItem* arg0) {
+@@ -10941,28 +11282,91 @@ void func_800AAC18(MenuItem* arg0) {
  
  // Couch Party cursors, for all 8 players: a thick frame in the player's colour
  // around the highlighted portrait and a numbered tag in its corner.
@@ -996,7 +1147,7 @@ index fa4cbabdf..a880857db 100644
          s32 t = gGlobalTimer % 16;
          alpha = 0x9F + ((t >= 8) ? ((16 - t) * 12) : (t * 12));
          if (alpha > 255) {
-@@ -10978,29 +11287,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
+@@ -10978,29 +11382,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
          gDisplayListHead = custom_texture_draw(gDisplayListHead, CUSTOM_TEX_CHARACTER_HIGHLIGHT, x0, y0, x1 - x0,
                                                 y1 - y0, c[0], c[1], c[2], alpha);
      } else {
@@ -1047,7 +1198,124 @@ index fa4cbabdf..a880857db 100644
  }
  
  void update_couch_cursor(MenuItem* arg0) {
-@@ -12474,6 +12783,44 @@ void func_800ADF48(MenuItem* arg0) {
+@@ -12201,84 +12605,7 @@ void func_800AD2E8(MenuItem* arg0) {
+                 }
+                 if (gControllerOne->buttonPressed & (A_BUTTON | START_BUTTON)) {
+                     if (arg0->state == 10) {
+-                        var_v1 = 0;
+-                        if (arg0->paramf < 4.2) {
+-                            arg0->paramf += 4.0;
+-                        }
+-                        if (gControllerPak1State != 0) {
+-                            var_v1 = 0;
+-                            switch (osPfsFindFile(&gControllerPak1FileHandle, gCompanyCode, gGameCode, (u8*) gGameName,
+-                                                  (u8*) gExtCode, &gControllerPak1FileNote)) { /* switch 4; irregular */
+-                                case 5:                                                        /* switch 4 */
+-                                    break;
+-                                case 0: /* switch 4 */
+-                                    func_800B6708();
+-                                    arg0->state = func_800B6348((GetCupIndex() * 4) + GetCupCursorPosition()) + 0x11;
+-                                    var_v1 = 1;
+-                                    play_sound2(SOUND_MENU_SELECT);
+-                                    break;
+-                                case 2: /* switch 4 */
+-                                    gControllerPak1State = 0;
+-                                    break;
+-                                default: /* switch 4 */
+-                                    gControllerPak1State = 0;
+-                                    break;
+-                            }
+-                        }
+-                        if (var_v1 == 0) {
+-                            if (gControllerPak1State == 0) {
+-                                switch (func_800B5F30()) {
+-                                    case -1:
+-                                        arg0->state = 0x0000000B;
+-                                        var_v1 = 1;
+-                                        break;
+-                                    case -3:
+-                                    case -2:
+-                                        arg0->state = 0x0000000C;
+-                                        var_v1 = 1;
+-                                        break;
+-                                    case 1:
+-                                    case 11:
+-                                        arg0->state = 0x0000000B;
+-                                        var_v1 = 1;
+-                                        break;
+-                                    case 10:
+-                                        arg0->state = 0x0000000C;
+-                                        var_v1 = 1;
+-                                        break;
+-                                    default:
+-                                        var_v1 = 1;
+-                                        arg0->state = 0x0000000C;
+-                                        break;
+-                                    case 0:
+-                                        break;
+-                                }
+-                                if (var_v1 != 0) {
+-                                    play_sound2(SOUND_MENU_FILE_NOT_FOUND);
+-                                    return;
+-                                }
+-                                if (osPfsFindFile(&gControllerPak1FileHandle, gCompanyCode, gGameCode, (u8*) gGameName,
+-                                                  (u8*) gExtCode, &gControllerPak1FileNote) == 0) {
+-                                    func_800B6708();
+-                                    arg0->state = func_800B6348((GetCupIndex() * 4) + GetCupCursorPosition()) + 0x11;
+-                                    play_sound2(SOUND_MENU_SELECT);
+-                                    return;
+-                                }
+-                            }
+-                            if (gControllerPak1MaxWriteableFiles >= gControllerPak1NumFilesUsed) {
+-                                arg0->state = 0x0000000E;
+-                                play_sound2(SOUND_MENU_FILE_NOT_FOUND);
+-                                return;
+-                            }
+-                            if (gControllerPak1NumPagesFree >= 0x79) {
+-                                arg0->state = 0x00000013;
+-                                arg0->param1 = 0;
+-                                play_sound2(SOUND_MENU_SELECT);
+-                                return;
+-                            }
+-                            arg0->state = 0x0000000E;
+-                            play_sound2(SOUND_MENU_FILE_NOT_FOUND);
+-                        }
++                        ghost_save_pressed(arg0, 21, 27);
+                     } else {
+                         arg0->param1 = arg0->state;
+                         gTimeTrialsResultCursorSelection = arg0->state;
+@@ -12299,6 +12626,7 @@ void func_800AD2E8(MenuItem* arg0) {
+         case 15:
+         case 16:
+         case 26:
++        case 27:
+             if (gControllerOne->buttonPressed & 0xD000) {
+                 arg0->state = 0x0000000A;
+                 play_sound2(SOUND_MENU_GO_BACK);
+@@ -12385,10 +12713,21 @@ void func_800AD2E8(MenuItem* arg0) {
+                 }
+             }
+             if (gControllerOne->buttonPressed & 0x4000) {
+-                arg0->state = arg0->param2 + 0x11;
++                arg0->state = sGhostConfirm ? 10 : arg0->param2 + 0x11;
++                sGhostConfirm = 0;
+                 play_sound2(SOUND_MENU_GO_BACK);
+                 return;
+             }
++            if ((gControllerOne->buttonPressed & 0x9000) && sGhostConfirm) {
++                if (arg0->state == 21) {
++                    ghost_save_confirmed(arg0, 27);
++                } else {
++                    sGhostConfirm = 0;
++                    arg0->state = 10;
++                    play_sound2(SOUND_MENU_GO_BACK);
++                }
++                return;
++            }
+             if (gControllerOne->buttonPressed & 0x9000) {
+                 if (arg0->state == 21) {
+                     arg0->state = 25;
+@@ -12474,6 +12813,44 @@ void func_800ADF48(MenuItem* arg0) {
      UNUSED s32 stackPadding;
      struct Controller* controller;
  
@@ -1092,6 +1360,118 @@ index fa4cbabdf..a880857db 100644
      if (gIsGamePaused != 0) {
          switch (arg0->state) {
              case 0:
+@@ -12605,83 +12982,7 @@ void func_800AE218(MenuItem* arg0) {
+                 }
+                 if (gControllerOne->buttonPressed & 0x9000) {
+                     if (arg0->state == 0x00000010) {
+-                        var_v1 = 0;
+-                        if (arg0->paramf < 4.2) {
+-                            arg0->paramf += 4.0;
+-                        }
+-                        if (gControllerPak1State != 0) {
+-                            var_v1 = 0;
+-                            switch (osPfsFindFile(&gControllerPak1FileHandle, gCompanyCode, gGameCode, (u8*) gGameName,
+-                                                  (u8*) gExtCode, &gControllerPak1FileNote)) {
+-                                case PFS_ERR_INVALID:
+-                                    break;
+-                                case PFS_NO_ERROR:
+-                                    func_800B6708();
+-                                    arg0->state = func_800B6348((GetCupIndex() * 4) + GetCupCursorPosition()) + 0x1E;
+-                                    var_v1 = 1;
+-                                    break;
+-                                case PFS_ERR_NEW_PACK:
+-                                    gControllerPak1State = 0;
+-                                    break;
+-                                default:
+-                                    gControllerPak1State = 0;
+-                                    break;
+-                            }
+-                        }
+-                        if (var_v1 != 0) {
+-                            play_sound2(SOUND_MENU_SELECT);
+-                            return;
+-                        }
+-                        if (gControllerPak1State == 0) {
+-                            switch (func_800B5F30()) {
+-                                case PFS_INVALID_DATA:
+-                                    arg0->state = 0x00000015;
+-                                    var_v1 = 1;
+-                                    break;
+-                                case PFS_FREE_BLOCKS_ERROR:
+-                                case PFS_NUM_FILES_ERROR:
+-                                    arg0->state = 0x00000016;
+-                                    var_v1 = 1;
+-                                    break;
+-                                case PFS_ERR_NOPACK:
+-                                case PFS_ERR_DEVICE:
+-                                    arg0->state = 0x00000015;
+-                                    var_v1 = 1;
+-                                    break;
+-                                case PFS_ERR_ID_FATAL:
+-                                    arg0->state = 0x00000016;
+-                                    var_v1 = 1;
+-                                    break;
+-                                default:
+-                                    var_v1 = 1;
+-                                    arg0->state = 0x00000016;
+-                                    break;
+-                                case 0:
+-                                    break;
+-                            }
+-                            if (var_v1 != 0) {
+-                                play_sound2(SOUND_MENU_FILE_NOT_FOUND);
+-                                return;
+-                            }
+-                            if (osPfsFindFile(&gControllerPak1FileHandle, gCompanyCode, gGameCode, (u8*) gGameName,
+-                                              (u8*) gExtCode, &gControllerPak1FileNote) == 0) {
+-                                func_800B6708();
+-                                arg0->state = func_800B6348((GetCupIndex() * 4) + GetCupCursorPosition()) + 0x1E;
+-                                play_sound2(SOUND_MENU_SELECT);
+-                                return;
+-                            }
+-                        }
+-                        if (gControllerPak1MaxWriteableFiles >= gControllerPak1NumFilesUsed) {
+-                            arg0->state = 0x00000018;
+-                            play_sound2(SOUND_MENU_FILE_NOT_FOUND);
+-                        } else if (gControllerPak1NumPagesFree >= 0x79) {
+-                            arg0->state = 0x00000020;
+-                            arg0->param1 = 0;
+-                            play_sound2(SOUND_MENU_SELECT);
+-                        } else {
+-                            arg0->state = 0x00000018;
+-                            play_sound2(SOUND_MENU_FILE_NOT_FOUND);
+-                        }
++                        ghost_save_pressed(arg0, 36, 42);
+                     } else {
+                         func_8009DFE0(0x0000001E);
+                         play_sound2(SOUND_MENU_OK_CLICKED);
+@@ -12701,6 +13002,7 @@ void func_800AE218(MenuItem* arg0) {
+         case 25:
+         case 26:
+         case 41:
++        case 42:
+             if (gControllerOne->buttonPressed & 0xD000) {
+                 arg0->state = 0x00000010;
+                 play_sound2(SOUND_MENU_GO_BACK);
+@@ -12785,8 +13087,17 @@ void func_800AE218(MenuItem* arg0) {
+                 }
+             }
+             if (gControllerOne->buttonPressed & 0x4000) {
+-                arg0->state = arg0->param2 + 0x1E;
++                arg0->state = sGhostConfirm ? 16 : arg0->param2 + 0x1E;
++                sGhostConfirm = 0;
+                 play_sound2(SOUND_MENU_GO_BACK);
++            } else if ((gControllerOne->buttonPressed & 0x9000) && sGhostConfirm) {
++                if (arg0->state == 36) {
++                    ghost_save_confirmed(arg0, 42);
++                } else {
++                    sGhostConfirm = 0;
++                    arg0->state = 16;
++                    play_sound2(SOUND_MENU_GO_BACK);
++                }
+             } else if (gControllerOne->buttonPressed & 0x9000) {
+                 if (arg0->state == 36) {
+                     arg0->state = 40;
 diff --git a/src/menu_items.h b/src/menu_items.h
 index 4e8697527..85c54aaba 100644
 --- a/src/menu_items.h
@@ -3007,12 +3387,13 @@ index dab4c1da7..b4082da3d 100644
  bool netrace_is_remote_human(s32 playerId) {
 diff --git a/src/port/profiles/ProfileGhosts.cpp b/src/port/profiles/ProfileGhosts.cpp
 new file mode 100644
-index 000000000..08cf2dd0f
+index 000000000..2180c163d
 --- /dev/null
 +++ b/src/port/profiles/ProfileGhosts.cpp
-@@ -0,0 +1,268 @@
+@@ -0,0 +1,290 @@
 +// Time Trial ghosts kept per profile: each profile's fastest run on each
-+// course, saved by itself after every single-player Time Trial, and a choice
++// course, saved when SAVE GHOST is confirmed after a single-player Time
++// Trial, and a choice
 +// on the course select of whose ghost to race. See profile_ghosts.h.
 +
 +#include "profile_ghosts.h"
@@ -3071,6 +3452,7 @@ index 000000000..08cf2dd0f
 +std::vector<uint32_t> sCaptured;
 +uint32_t sCapturedCharacter = 0;
 +std::string sCapturedTrack;
++uint32_t sPendingTime = 0; // the finished run's time, waiting for SAVE GHOST
 +
 +// Course select: ghosts for the highlighted course, and which one is picked
 +// (-1 = no ghost).
@@ -3146,6 +3528,7 @@ index 000000000..08cf2dd0f
 +
 +extern "C" void profile_ghost_capture(const u32* inputs, s32 count, s32 character) {
 +    sCaptured.clear();
++    sPendingTime = 0;
 +    if (inputs == nullptr || count <= 0 || !SinglePlayerTrial()) {
 +        return;
 +    }
@@ -3156,17 +3539,34 @@ index 000000000..08cf2dd0f
 +}
 +
 +extern "C" void profile_ghost_commit(u32 timeCs) {
++    // Kept until the player confirms SAVE GHOST on the results menu, or the
++    // next race starts.
 +    if (sCaptured.empty() || timeCs == 0 || sCapturedTrack.empty()) {
 +        sCaptured.clear();
++        sPendingTime = 0;
 +        return;
 +    }
++    sPendingTime = timeCs;
++}
++
++extern "C" s32 profile_ghost_has_pending(void) {
++    return (!sCaptured.empty() && sPendingTime != 0 && !sCapturedTrack.empty()) ? 1 : 0;
++}
++
++extern "C" s32 profile_ghost_save_pending(void) {
++    if (!profile_ghost_has_pending()) {
++        return 0;
++    }
++    uint32_t timeCs = sPendingTime;
 +    std::string profile = Leaderboard::CleanName(roster_name(0));
 +    fs::path dir = TrackDir(sCapturedTrack);
 +    fs::path path = dir / (Safe(profile) + ".ghost");
 +    Header old;
-+    if (ReadHeader(path, old) && old.timeCs != 0 && old.timeCs <= timeCs) {
-+        sCaptured.clear(); // this profile already has a faster ghost here
-+        return;
++    if (ReadHeader(path, old) && old.timeCs != 0 && old.timeCs < timeCs) {
++        return 2; // this profile already has a faster ghost here: keep it
++    }
++    if (ReadHeader(path, old) && old.timeCs == timeCs) {
++        return 3; // this run is already saved
 +    }
 +    std::error_code ec;
 +    fs::create_directories(dir, ec);
@@ -3183,17 +3583,19 @@ index 000000000..08cf2dd0f
 +        out.write(reinterpret_cast<const char*>(sCaptured.data()), sCaptured.size() * sizeof(uint32_t));
 +        if (!out) {
 +            SPDLOG_WARN("[Ghosts] Could not write {}", tmp.string());
-+            sCaptured.clear();
-+            return;
++            return 0;
 +        }
 +    }
 +    fs::rename(tmp, path, ec);
 +    if (ec) {
 +        fs::remove(path, ec);
 +        fs::rename(tmp, path, ec);
++        if (ec) {
++            return 0;
++        }
 +    }
-+    sCaptured.clear();
 +    sListTrack.clear(); // the course select reads the folder again
++    return 1;
 +}
 +
 +extern "C" void profile_ghost_arm(void) {
@@ -4610,16 +5012,16 @@ index 000000000..4912fee14
 +}
 diff --git a/src/port/profiles/profile_ghosts.h b/src/port/profiles/profile_ghosts.h
 new file mode 100644
-index 000000000..e9443d95e
+index 000000000..300bdf779
 --- /dev/null
 +++ b/src/port/profiles/profile_ghosts.h
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,43 @@
 +#ifndef SPAGHETTI_PROFILE_GHOSTS_H
 +#define SPAGHETTI_PROFILE_GHOSTS_H
 +
-+// Time Trial ghosts per profile. After every single-player Time Trial the run
-+// is kept as the profile's ghost for that course when it beats the profile's
-+// old best (ghosts/<course>/<profile>.ghost next to the game). On the course
++// Time Trial ghosts per profile, one per course. After a single-player Time
++// Trial, SAVE GHOST asks to confirm and keeps the run as the profile's ghost
++// for that course unless the profile's old one is faster (ghosts/<course>/<profile>.ghost next to the game). On the course
 +// select, Left/Right under the course picture picks whose ghost to race
 +// (your own by default, or NONE).
 +
@@ -4633,9 +5035,15 @@ index 000000000..e9443d95e
 +// The run just driven, taken when the last lap starts (inputs as recorded by
 +// replays.c), and the character driven.
 +void profile_ghost_capture(const u32* inputs, s32 count, s32 character);
-+// The final time is in (centiseconds): save the captured run if it is the
-+// profile's best on this course.
++// The final time is in (centiseconds): keep the captured run until SAVE
++// GHOST is confirmed (or the next race starts).
 +void profile_ghost_commit(u32 timeCs);
++// 1 = the run just finished can be saved.
++s32 profile_ghost_has_pending(void);
++// SAVE GHOST confirmed: 1 = saved as the profile's ghost for this course,
++// 2 = the profile's ghost here is faster and was kept, 3 = already saved,
++// 0 = could not be saved.
++s32 profile_ghost_save_pending(void);
 +// The course select started a race: race the chosen ghost.
 +void profile_ghost_arm(void);
 +// At race start, once after the course select: 1 = `buffer` holds the chosen
