@@ -61,16 +61,23 @@ To add them by hand instead:
 
 | | |
 |---|---|
-| ![Main menu with COUCH PARTY](screenshots/02-main-menu.png) | ![Main menu with LAN GAME](screenshots/03-main-menu-lan.png) |
-| Main menu: COUCH PARTY replaces 3P/4P | LAN GAME in the 4th column |
+| ![Title screen](screenshots/v2-01-title.png) | ![Profile select](screenshots/v2-02-profile-select.png) |
+| Title screen | Pick your profile when the game starts |
+| ![Game select](screenshots/v2-03-main-menu.png) | ![Player select](screenshots/v2-04-character-select.png) |
+| Game select with LOCAL LAN | Player select, tagged with your profile |
+| ![Time Trial race](screenshots/v2-05-time-trial-race.png) | ![Track records on the DATA page](screenshots/v2-07-data-page.png) |
+| Time Trial on Luigi Raceway | DATA page: flip through tracks, top 4 by profile |
+| ![Options](screenshots/v2-08-options.png) | ![Video settings](screenshots/v2-09-video-settings.png) |
+| Options: profiles and video settings | Video settings: resolution, HD/4K graphics, full screen, VSync, renderer |
+
+### Couch Party and LAN
+
+| | |
+|---|---|
 | ![8 players at character select](screenshots/04-couch-party-select.png) | ![All 8 players ready](screenshots/04b-couch-party-8p-ready.png) |
 | Couch Party character select, 8 players joined | Everyone picked |
 | ![8 player split-screen race](screenshots/05-couch-party-race.png) | ![LAN setup screen](screenshots/06-lan-setup.png) |
 | 8-player split-screen race | LAN GAME setup (host) |
-| ![Time Trial](screenshots/07-time-trial.png) | ![Time Trial TOP 10](screenshots/08-leaderboard.png) |
-| Time Trial | TOP 10 board on the DATA screen |
-| ![Leaderboards menu](screenshots/08b-leaderboards-menu.png) | ![Local Multiplayer settings](screenshots/09-settings-local-mp.png) |
-| Enhancements > Leaderboards | Settings > Local Multiplayer |
 
 ## How to play
 
