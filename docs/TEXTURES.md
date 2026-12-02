@@ -50,3 +50,15 @@ The other menu textures that come from the ROM (the 1P/2P pictures, the stock
 1P-4P cursors and so on) can already be replaced with SpaghettiKart's mod
 folders: a folder or .zip/.o2r in `mods` holding `<resource path>.png`, for
 example `textures/texture_tkmk00/texture_menu_3p_game.png`.
+
+## Main menu pictures and the player pad
+
+The default pictures are in this repository's `textures` folder.
+
+| File | What it is | Size in the game | Tinted? |
+|---|---|---|---|
+| `menu_grand_prix.png` | GRAND PRIX column picture | 64 x 54 | no |
+| `menu_time_trial.png` | TIME TRIAL column picture | 64 x 54 | no |
+| `menu_versus.png` | VERSUS column picture | 64 x 54 | no |
+| `menu_local_lan.png` | LOCAL LAN column picture | 64 x 54 | no |
+| `menu_gamepad.png` | The small pad for each joined player | 24 x 16 | yes, in each player's colour |

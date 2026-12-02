@@ -13,7 +13,8 @@ Unicode true
 !define APPNAME "SpaghettiKart LAN8"
 !define APPID   "SpaghettiKart-LAN8"
 !define REPO    "T3chnobone/Spaghettikart-8-Player-with-Lan"
-!define SETUPVER "1.0.0"
+!define SETUPVER "2.0.0"
+!define PACKBASE "https://github.com/GhostlyDark/MK64-Reloaded/releases/download/v2026.04.03"
 !define UNKEY   "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPID}"
 
 Name "${APPNAME}"
@@ -32,7 +33,7 @@ VIAddVersionKey "LegalCopyright" "Unofficial fan build. Contains no Nintendo gam
 !define MUI_ICON "${NSISDIR}\Contrib\Graphics\Icons\modern-install.ico"
 !define MUI_UNICON "${NSISDIR}\Contrib\Graphics\Icons\modern-uninstall.ico"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TEXT "This installs or updates ${APPNAME}: SpaghettiKart with COUCH PARTY (up to 8 players on one PC), LAN netplay for up to 8 PCs, and Time Trial leaderboards with player names.$\r$\n$\r$\nThe setup downloads the newest build from GitHub (about 10 MB), so you need an internet connection. Running it again later updates the game and keeps your settings, leaderboards and mods.$\r$\n$\r$\nIt contains no Nintendo game data. You need your own Mario Kart 64 ROM (US version, .z64)."
+!define MUI_WELCOMEPAGE_TEXT "This installs or updates ${APPNAME} V2: SpaghettiKart with COUCH PARTY (up to 8 players on one PC), LAN netplay for up to 8 PCs, and Time Trial leaderboards with player names.$\r$\n$\r$\nThe setup downloads the newest build from GitHub (about 10 MB), and the HD and 4K texture packs if you leave them ticked (about 1.6 GB), so you need an internet connection. Running it again later updates the game and keeps your settings, leaderboards and mods.$\r$\n$\r$\nIt contains no Nintendo game data. You need your own Mario Kart 64 ROM (US version, .z64)."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Spaghettify.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Start ${APPNAME} now"
 !define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\READ ME FIRST.txt"
@@ -91,6 +92,32 @@ Section "Game (newest build from GitHub)" SecGame
   WriteRegDWORD HKCU "${UNKEY}" "NoRepair" 1
 SectionEnd
 
+Section "HD textures 1080p (MK64 Reloaded, 424 MB)" SecHD
+  SetDetailsView show
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File "get-pack.ps1"
+  DetailPrint "Getting the HD texture pack (424 MB) ..."
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\get-pack.ps1" -InstallDir "$INSTDIR" -Kind hd -Url "${PACKBASE}/mk64-reloaded-v2026.04.03-sk-hd.o2r"'
+  Pop $0
+  ${If} $0 != "0"
+    MessageBox MB_ICONEXCLAMATION "Couldn't download the HD texture pack (code $0). The game still works; run the setup again later to retry." /SD IDOK
+  ${EndIf}
+SectionEnd
+
+Section "4K textures (MK64 Reloaded, 1.15 GB)" Sec4K
+  SetDetailsView show
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File "get-pack.ps1"
+  DetailPrint "Getting the 4K texture pack (1.15 GB) ..."
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\get-pack.ps1" -InstallDir "$INSTDIR" -Kind 4k -Url "${PACKBASE}/mk64-reloaded-v2026.04.03-sk-4k.o2r"'
+  Pop $0
+  ${If} $0 != "0"
+    MessageBox MB_ICONEXCLAMATION "Couldn't download the 4K texture pack (code $0). The game still works; run the setup again later to retry." /SD IDOK
+  ${EndIf}
+SectionEnd
+
 Section "Start menu shortcuts" SecStart
   CreateDirectory "$SMPROGRAMS\${APPNAME}"
   CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\Spaghettify.exe" "" "$INSTDIR\Spaghettify.exe"
@@ -106,6 +133,8 @@ SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecGame} "Downloads the newest game build from GitHub. No Nintendo data."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecHD} "GhostlyDark's MK64 Reloaded HD (1080p) texture pack, into the mods folder. Pick it in Options > VIDEO SETTINGS > GRAPHICS: HD."
+  !insertmacro MUI_DESCRIPTION_TEXT ${Sec4K} "GhostlyDark's MK64 Reloaded 4K texture pack, into the mods folder. Pick it in Options > VIDEO SETTINGS > GRAPHICS: 4K."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecStart} "Start menu folder with the game, Check for updates, the readme and the uninstaller."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesk} "A shortcut on your desktop."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END

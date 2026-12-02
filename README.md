@@ -1,23 +1,40 @@
 # SpaghettiKart: 8 Player with LAN
 
-An unofficial build of [SpaghettiKart](https://github.com/HarbourMasters/SpaghettiKart) (the Mario Kart 64 PC port by HarbourMasters) that adds:
+An unofficial build of [SpaghettiKart](https://github.com/HarbourMasters/SpaghettiKart) (the Mario Kart 64 PC port by HarbourMasters).
+
+## What's new in V2
+
+- **Player profiles**: pick or create a profile when you start. Up to 8 players join on the main menu with their own controller, colour and profile name.
+- **8-player Grand Prix and Time Trial** on one PC, alongside VS and Battle.
+- **Time Trial records with names**: every best time and best lap is saved under the profile that set it, and the records screens show the profile name instead of the driver. Your fastest run on each track is kept as your ghost automatically; **SAVE GHOST** saves any run, on every track (no more 2-file limit). Pick whose ghost to race on the course select.
+- **New DATA page**: a carousel of all 16 tracks with a big track picture, the record and best lap, flashing arrows and the top times.
+- **Split-screen HUD like the original game** for 2 and 3-4 players, a pointer and name tag over every other player's kart, and every player can zoom their own camera.
+- **Pause for everyone**: the main player gets the full pause menu, anyone else can retire on their own.
+- **VIDEO SETTINGS in the game's Options**: resolution, GRAPHICS (REGULAR, HD or 4K texture pack), anti-aliasing, full screen, span monitors, VSync and renderer.
+- **The setup downloads GhostlyDark's MK64 Reloaded HD and 4K texture packs** (optional).
+- **Button pictures** on every on-screen hint, in Mario's colours.
+- Widescreen backgrounds on the menus, and lots of fixes.
+
+## Also in this build
 
 - **COUCH PARTY**: VS races and Battles for **up to 8 players on one PC**, each with their own split-screen view (and optional extra monitors).
 - **LAN GAME**: VS and Battle for **up to 8 players across several PCs** on your local network, with up to 4 players per PC.
-- **Time Trial leaderboards**: a top 10 per track, saved on your PC, with **each player's name** entered after a top-10 run.
-- **Replaceable menu pictures** for the COUCH PARTY and LAN GAME buttons and the character-select frame.
+- **Time Trial leaderboards**: a top 10 per track, saved on your PC.
+- **Replaceable menu pictures** for the menu buttons and the character-select frame.
+
+The full guide to the profiles, menus and settings is in [docs/PROFILES.md](docs/PROFILES.md).
 
 > This project contains **no Nintendo game data**. You need your own Mario Kart 64 ROM (US version, `.z64`).
 
 ## Download
 
-**[⬇ Download SpaghettiKart-LAN8-Setup.exe](https://github.com/T3chnobone/Spaghettikart-8-Player-with-Lan/raw/latest-build/SpaghettiKart-LAN8-Setup.exe)** · **HD textures:** [MK64 Reloaded (sk files)](https://github.com/GhostlyDark/MK64-Reloaded/releases/tag/v2026.04.03), see [HD textures](#hd-textures-optional) below.
+**[⬇ Download SpaghettiKart-LAN8-Setup.exe (V2)](https://github.com/T3chnobone/Spaghettikart-8-Player-with-Lan/raw/latest-build/SpaghettiKart-LAN8-Setup.exe)** · **HD textures:** [MK64 Reloaded (sk files)](https://github.com/GhostlyDark/MK64-Reloaded/releases/tag/v2026.04.03), see [HD textures](#hd-textures-optional) below.
 
 The setup is small: when it runs it **downloads the newest build from this repo**, so the same setup always installs the latest version. To update later, run it again or use **Start menu > SpaghettiKart LAN8 > Check for updates**. You need an internet connection while it installs.
 
 - Installs for your Windows account only (no admin prompt), by default to `%LOCALAPPDATA%\SpaghettiKart-LAN8`.
 - Adds Start menu and desktop shortcuts and an uninstaller (Settings > Apps).
-- Updating keeps your settings, leaderboards, mods and any menu pictures you replaced.
+- Updating keeps your settings, leaderboards, mods and texture packs, and any menu pictures you replaced: those are only installed when they aren't there yet.
 
 Windows may warn that the app is from an unknown publisher because the build isn't signed: choose **More info > Run anyway**.
 
@@ -29,14 +46,16 @@ Windows may warn that the app is from an unknown publisher because the build isn
 
 ### HD textures (optional)
 
-The game looks much sharper with the **MK64 Reloaded** HD texture pack by GhostlyDark.
+The game looks much sharper with the **MK64 Reloaded** texture packs by GhostlyDark. The setup downloads both the HD (1080p, 424 MB) and 4K (1.15 GB) packs into the `mods` folder unless you untick them. Choose between them in **Options > VIDEO SETTINGS > GRAPHICS**: REGULAR (no pack), HD or 4K. The game restarts to apply the change.
+
+To add them by hand instead:
 
 1. Open the [MK64 Reloaded v2026.04.03 release](https://github.com/GhostlyDark/MK64-Reloaded/releases/tag/v2026.04.03).
 2. Download **only a file with `sk` in its name** (those are the SpaghettiKart versions; the others are for other emulators):
-   - [`mk64-reloaded-v2026.04.03-sk-hd.o2r`](https://github.com/GhostlyDark/MK64-Reloaded/releases/download/v2026.04.03/mk64-reloaded-v2026.04.03-sk-hd.o2r) (HD, 424 MB), or
+   - [`mk64-reloaded-v2026.04.03-sk-hd.o2r`](https://github.com/GhostlyDark/MK64-Reloaded/releases/download/v2026.04.03/mk64-reloaded-v2026.04.03-sk-hd.o2r) (HD, 424 MB), and/or
    - [`mk64-reloaded-v2026.04.03-sk-4k.o2r`](https://github.com/GhostlyDark/MK64-Reloaded/releases/download/v2026.04.03/mk64-reloaded-v2026.04.03-sk-4k.o2r) (4K, 1.15 GB).
 3. Put the `.o2r` file in the **`mods`** folder inside the game folder (by default `%LOCALAPPDATA%\SpaghettiKart-LAN8\mods`). Create the `mods` folder if it isn't there. Don't unzip or rename the file.
-4. Restart the game.
+4. Restart the game and pick it under GRAPHICS.
 
 ## Screenshots
 
