@@ -1,4 +1,4 @@
-From 400de9ff10e2fd84e4edd3e4a77e3672d4d4130e Mon Sep 17 00:00:00 2001
+From 72ceb428b6a8fc1a508e332b5d754822a1803bc1 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -13,7 +13,7 @@ the right face button goes back in menus.
 ---
  libultraship                             |    2 +-
  src/actors/kiwano_fruit/update.inc.c     |    2 +-
- src/audio/external.c                     |   26 +
+ src/audio/external.c                     |    1 +
  src/camera.c                             |   10 +-
  src/code_80005FD0.c                      |   19 +-
  src/code_80005FD0.h                      |    1 +
@@ -24,7 +24,7 @@ the right face button goes back in menus.
  src/engine/mods/ModManager.h             |   10 +-
  src/menu_items.c                         |  778 ++++++++----
  src/menu_items.h                         |    4 +
- src/menus.c                              |   92 +-
+ src/menus.c                              |   97 +-
  src/player_controller.c                  |   12 +
  src/port/couch/CouchParty.cpp            |  174 ++-
  src/port/couch/LanSetup.cpp              |    5 +-
@@ -61,7 +61,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 50 files changed, 4059 insertions(+), 498 deletions(-)
+ 50 files changed, 4038 insertions(+), 499 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -88,7 +88,7 @@ index c4433a306..9cdb9f67b 100644
                  }
              }
 diff --git a/src/audio/external.c b/src/audio/external.c
-index 5e6133b24..dae9872d0 100644
+index 5e6133b24..136aee526 100644
 --- a/src/audio/external.c
 +++ b/src/audio/external.c
 @@ -1,3 +1,4 @@
@@ -96,42 +96,6 @@ index 5e6133b24..dae9872d0 100644
  #include <libultraship.h>
  #include <common_structs.h>
  #include <macros.h>
-@@ -1274,10 +1275,35 @@ void func_800C40F0(u8 arg0) {
-     }
- }
- 
-+// Character select: every sound asked for goes to charselect-sounds.txt (a
-+// short log, to track down a sound that repeats there).
-+extern s32 gGamestate;
-+extern s32 gMenuSelection;
-+extern s32 gGlobalTimer;
-+static void log_charselect_sound(u32 soundBits) {
-+    static FILE* sLog = NULL;
-+    static s32 sLines = 0;
-+    if ((gGamestate >= 4 /* RACING */) || ((gMenuSelection != 12) && (gMenuSelection != 2)) || (sLines >= 3000)) {
-+        return; // only on the character screen (CHARACTER_SELECT_MENU / from quit)
-+    }
-+    if (sLog == NULL) {
-+        sLog = fopen("charselect-sounds.txt", "w");
-+        if (sLog == NULL) {
-+            sLines = 3000;
-+            return;
-+        }
-+    }
-+    fprintf(sLog, "frame %u sound %08X\n", (unsigned) gGlobalTimer, (unsigned) soundBits);
-+    fflush(sLog);
-+    sLines++;
-+}
-+
- void play_sound(u32 soundBits, Vec3f* position, u8 cameraId, f32* arg3, f32* arg4, s8* arg5) {
-     u8 bank;
-     struct Sound* temp_v0;
- 
-+    log_charselect_sound(soundBits);
-+
-     bank = soundBits >> 0x1C;
-     if (sSoundBankDisabled[bank] == false) {
-         temp_v0 = &sSoundRequests[sSoundRequestCount];
 diff --git a/src/camera.c b/src/camera.c
 index 2654cad81..a3fec21cb 100644
 --- a/src/camera.c
@@ -1616,7 +1580,7 @@ index 4e8697527..85c54aaba 100644
  extern const s8 D_800EFD64[];
  extern char* gCupText[];
 diff --git a/src/menus.c b/src/menus.c
-index 9daba8a69..bdce08059 100644
+index 9daba8a69..14be9e7c1 100644
 --- a/src/menus.c
 +++ b/src/menus.c
 @@ -1,3 +1,4 @@
@@ -1780,7 +1744,19 @@ index 9daba8a69..bdce08059 100644
                          func_8009E208();
                          play_sound2(0x49008002);
                      }
-@@ -1747,7 +1765,7 @@ void player_select_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -1724,7 +1742,10 @@ void player_select_menu_act(struct Controller* controller, u16 controllerIdx) {
+                         savedSelection = savedSelection + 4;
+                     }
+                     // L800B3A30
+-                    if (is_character_spot_free(savedSelection)) {
++                    // Only when Up/Down moved the cursor: every spot is free
++                    // now, so this used to replay the cursor sound every frame.
++                    if ((savedSelection != gCharacterGridSelections[controllerIdx]) &&
++                        is_character_spot_free(savedSelection)) {
+                         gCharacterGridSelections[controllerIdx] = savedSelection;
+                         play_sound2(0x49008000);
+                     }
+@@ -1747,7 +1768,7 @@ void player_select_menu_act(struct Controller* controller, u16 controllerIdx) {
                      play_sound2(SOUND_MENU_GO_BACK);
                      break;
                  }
@@ -1789,7 +1765,7 @@ index 9daba8a69..bdce08059 100644
                      func_8009E1C0();
                      play_sound2(0x49008016);
                      func_8000F124();
-@@ -1835,6 +1853,14 @@ void course_select_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -1835,6 +1856,14 @@ void course_select_menu_act(struct Controller* controller, u16 controllerIdx) {
  
                  gCurrentCourseId = gCupCourseOrder[gCupSelection][gCourseIndexInCup];
                  TrackBrowser_SetTrackFromCup();
@@ -1804,7 +1780,7 @@ index 9daba8a69..bdce08059 100644
                  if ((btnAndStick & B_BUTTON) != 0) {
                      if (gSubMenuSelection == SUB_MENU_MAP_SELECT_COURSE) {
                          gSubMenuSelection = SUB_MENU_MAP_SELECT_CUP;
-@@ -1875,7 +1901,15 @@ void course_select_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -1875,7 +1904,15 @@ void course_select_menu_act(struct Controller* controller, u16 controllerIdx) {
                      play_sound2(SOUND_MENU_GO_BACK);
                      return;
                  }
