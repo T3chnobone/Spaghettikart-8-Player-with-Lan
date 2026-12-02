@@ -52,9 +52,11 @@
 - BATTLE has no HUD layouts to cycle (C-Right does nothing): speed and race
   positions mean nothing there.
 - Every player can zoom their own camera out (C-Up / right stick up).
-- DATA opens a records page per track, starting with Luigi Raceway: the
-  track's picture and best lap on the left, its top 10 on the right.
-  Left/Right (D-pad, stick, L/R) go through all 16 tracks, B goes back.
+- DATA opens a records page per track, starting with Luigi Raceway, as a
+  carousel: the track on a big card (name, picture, record and best lap), the
+  tracks either side dimmed at the edges, flashing arrows, a dot per track and
+  the top 4 underneath. Left/Right (D-pad, stick, L/R) go through all 16
+  tracks, B goes back.
 - The DATA page, the track records and the LAN setup screen fill the whole
   window in widescreen.
 - Split-screen HUD, like the original game:

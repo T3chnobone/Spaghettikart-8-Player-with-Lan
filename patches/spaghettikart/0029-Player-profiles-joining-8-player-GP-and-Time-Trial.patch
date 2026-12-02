@@ -1,4 +1,4 @@
-From 3216862fc1029223d837c9bb6c72fbbb1f5468e6 Mon Sep 17 00:00:00 2001
+From cb902321f491ae73c006907b5cc150fbe748df6b Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -22,8 +22,8 @@ the right face button goes back in menus.
  src/data/textures.c                      |   10 +-
  src/engine/mods/ModManager.cpp           |   55 +
  src/engine/mods/ModManager.h             |   10 +-
- src/menu_items.c                         |  777 ++++++++----
- src/menu_items.h                         |    4 +
+ src/menu_items.c                         |  809 ++++++++----
+ src/menu_items.h                         |    5 +
  src/menus.c                              |   97 +-
  src/player_controller.c                  |   12 +
  src/port/couch/CouchParty.cpp            |  174 ++-
@@ -31,7 +31,7 @@ the right face button goes back in menus.
  src/port/couch/couch.h                   |   25 +
  src/port/leaderboard/Leaderboard.cpp     |   45 +-
  src/port/leaderboard/Leaderboard.h       |   16 +-
- src/port/leaderboard/LeaderboardGame.cpp |  561 +++++---
+ src/port/leaderboard/LeaderboardGame.cpp |  609 ++++++---
  src/port/leaderboard/leaderboard_game.h  |    3 +
  src/port/localplay/ViewLayout.cpp        |    6 +
  src/port/localplay/localplay.cpp         |   96 ++
@@ -63,7 +63,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 52 files changed, 4347 insertions(+), 505 deletions(-)
+ 52 files changed, 4428 insertions(+), 505 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -473,7 +473,7 @@ index af0baa2e9..9d601da64 100644
 +bool TexturePackInstalled(int kind);
 +int TexturePackLoaded(); // the choice the game started with (a change needs a restart)
 diff --git a/src/menu_items.c b/src/menu_items.c
-index fa4cbabdf..429844c06 100644
+index fa4cbabdf..af9a69aaa 100644
 --- a/src/menu_items.c
 +++ b/src/menu_items.c
 @@ -1,8 +1,12 @@
@@ -678,7 +678,7 @@ index fa4cbabdf..429844c06 100644
      print_text1_center_mode_1(x + 32, y + 22, line1, 0, 0.62f, 0.75f);
      print_text1_center_mode_1(x + 32, y + 40, line2, 0, 0.62f, 0.75f);
  }
-@@ -7399,6 +7454,19 @@ void func_800A15EC(MenuItem* arg0) {
+@@ -7399,6 +7454,51 @@ void func_800A15EC(MenuItem* arg0) {
      }
  }
  
@@ -695,10 +695,42 @@ index fa4cbabdf..429844c06 100644
 +    gDisplayListHead = func_8009C204(gDisplayListHead, D_800E7DC4[trackId], x, y + 0x27, 3);
 +}
 +
++// The DATA page's track picture at any size: width w in screen units (the
++// picture is 128x78, normally drawn at half size).
++void render_data_track_picture_scaled(s32 dataIndex, s32 x, s32 y, s32 w) {
++    s16 trackId;
++    MenuTexture* tex;
++    f32 scale;
++    if ((dataIndex < 0) || (dataIndex > 15) || (w <= 0)) {
++        return;
++    }
++    trackId = gCupCourseOrder[dataIndex / 4][dataIndex % 4];
++    scale = (f32) w / 128.0f;
++    for (tex = D_800E7D74[trackId]; tex->textureData != NULL; tex++) {
++        s8 format = 0;
++        switch (tex->type) {
++            case 0:
++                gSPDisplayList(gDisplayListHead++, D_02007708);
++                break;
++            case 3:
++                gSPDisplayList(gDisplayListHead++, D_02007768);
++                format = 3;
++                break;
++            default:
++                gSPDisplayList(gDisplayListHead++, D_02007728);
++                break;
++        }
++        gDisplayListHead = func_800963F0(gDisplayListHead, format, 0x400, 0x400, scale, scale, 0, 0, tex->width,
++                                         tex->height, x + (s32) (tex->dX * scale * 2.0f + 0.5f),
++                                         y + (s32) (tex->dY * scale * 2.0f + 0.5f), (u8*) func_8009B8C4(tex->textureData),
++                                         tex->width, tex->height);
++    }
++}
++
  void func_800A1780(MenuItem* arg0) {
      RGBA16* temp_a1;
      RGBA16* temp_v1;
-@@ -7579,16 +7647,36 @@ void func_800A1FB0(MenuItem* arg0) {
+@@ -7579,16 +7679,36 @@ void func_800A1FB0(MenuItem* arg0) {
          case SUB_MENU_OPTION_SOUND_MODE:
          case SUB_MENU_OPTION_COPY_CONTROLLER_PAK:
          case SUB_MENU_OPTION_ERASE_ALL_DATA:
@@ -743,7 +775,7 @@ index fa4cbabdf..429844c06 100644
              break;
          case SUB_MENU_ERASE_QUIT:
          case SUB_MENU_ERASE_ERASE:
-@@ -8089,6 +8177,77 @@ void time_trials_finish_text_render(MenuItem* arg0) {
+@@ -8089,6 +8209,77 @@ void time_trials_finish_text_render(MenuItem* arg0) {
      render_lap_times(TIME_TRIAL_1LAP_RECORD, 0xAA - arg0->column, arg0->row + 0xE1);
  }
  
@@ -821,7 +853,7 @@ index fa4cbabdf..429844c06 100644
  void func_800A3E60(MenuItem* arg0) {
      UNUSED s32 stackPadding0;
      Unk_D_800E70A0 sp84;
-@@ -8194,9 +8353,14 @@ void func_800A3E60(MenuItem* arg0) {
+@@ -8194,9 +8385,14 @@ void func_800A3E60(MenuItem* arg0) {
          case 20:
          case 21:
              if (var_s1 && var_s1) {}
@@ -839,7 +871,7 @@ index fa4cbabdf..429844c06 100644
              }
              for (var_s1 = 0; var_s1 < 2; var_s1++) {
                  text_rainbow_effect(arg0->state - 0x14, var_s1, 1);
-@@ -8215,6 +8379,9 @@ void func_800A3E60(MenuItem* arg0) {
+@@ -8215,6 +8411,9 @@ void func_800A3E60(MenuItem* arg0) {
                  print_text_mode_1(0x000000AA, (0xD * var_s1) + 0x93, D_800E7A80[var_s1], 0, 0.75f, 0.75f);
              }
              break;
@@ -849,7 +881,7 @@ index fa4cbabdf..429844c06 100644
      }
      switch (arg0->state) {
          case 5:
-@@ -8382,7 +8549,50 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
+@@ -8382,7 +8581,50 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
      print_text1_center_mode_1(arg0->column - 3, arg0->row, gTextMenuAnnounceGhost, 0, 0.85f, 0.85f);
  }
  
@@ -900,7 +932,7 @@ index fa4cbabdf..429844c06 100644
      if (gIsGamePaused != 0) {
          switch (gModeSelection) {
              case TIME_TRIALS:
-@@ -8398,6 +8608,7 @@ void render_pause_menu(MenuItem* arg0) {
+@@ -8398,6 +8640,7 @@ void render_pause_menu(MenuItem* arg0) {
                  render_pause_battle(arg0);
                  break;
          }
@@ -908,7 +940,7 @@ index fa4cbabdf..429844c06 100644
      }
  }
  
-@@ -8789,9 +9000,14 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
+@@ -8789,9 +9032,14 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
                  break;
              case 35:
              case 36:
@@ -926,7 +958,7 @@ index fa4cbabdf..429844c06 100644
                  }
                  for (var_s1 = 0; var_s1 < 2; var_s1++) {
                      text_rainbow_effect(arg0->state - 0x23, var_s1, TEXT_GREEN);
-@@ -8810,6 +9026,9 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
+@@ -8810,6 +9058,9 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
                      print_text_mode_1(0x0000005D, (0xD * var_s1) + 0x6E, D_800E7A80[var_s1], 0, 0.8f, 0.8f);
                  }
                  break;
@@ -936,7 +968,7 @@ index fa4cbabdf..429844c06 100644
          }
          switch (arg0->state) {
              case 11:
-@@ -8891,9 +9110,17 @@ void func_800A6154(MenuItem* arg0) {
+@@ -8891,9 +9142,17 @@ void func_800A6154(MenuItem* arg0) {
  // Players on the VS / Battle results: the couch party's players while its
  // results are up (races run as 1P), otherwise the stock player count.
  static s32 results_player_count(void) {
@@ -954,7 +986,7 @@ index fa4cbabdf..429844c06 100644
  // Couch Party with 5-8 players: the four portraits don't fit, so the results
  // list everyone's place, player number, driver and wins in the game's font.
  static void couch_results_standings(MenuItem* arg0) {
-@@ -8917,6 +9144,18 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8917,6 +9176,18 @@ static void couch_results_standings(MenuItem* arg0) {
              set_text_color(TEXT_BLUE);
          }
          print_text_mode_1(0x30, row, (char*) sPlaceNames[place], 0, 0.7f, 0.7f);
@@ -973,7 +1005,7 @@ index fa4cbabdf..429844c06 100644
          sprintf(text, "%dP", player + 1);
          print_text_mode_1(0x5C, row, text, 0, 0.7f, 0.7f);
          print_text_mode_1(0x80, row, D_800E76A8[character & 7], 0, 0.7f, 0.7f);
-@@ -8925,6 +9164,16 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8925,6 +9196,16 @@ static void couch_results_standings(MenuItem* arg0) {
      }
  }
  
@@ -990,7 +1022,7 @@ index fa4cbabdf..429844c06 100644
  void func_800A638C(MenuItem* arg0) {
      UNUSED s32 temp_a0;
      s32 var_a1;
-@@ -8936,11 +9185,11 @@ void func_800A638C(MenuItem* arg0) {
+@@ -8936,11 +9217,11 @@ void func_800A638C(MenuItem* arg0) {
          gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 0x0000013F, 0x000000EF, 0, 0, 0, arg0->param1);
          set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_2);
          gDPSetPrimColor(gDisplayListHead++, 0, 0, 0x00, 0x00, 0x00, (arg0->param1 * 0xFF) / 100);
@@ -1004,7 +1036,7 @@ index fa4cbabdf..429844c06 100644
      }
      switch (arg0->state) {
          default:
-@@ -9899,7 +10148,15 @@ void func_800A874C(MenuItem* arg0) {
+@@ -9899,7 +10180,15 @@ void func_800A874C(MenuItem* arg0) {
      get_time_record_centiseconds(temp_s1, buffer);
      text_draw(arg0->column + 0x29, arg0->row + 0x21, buffer, 0, 0.6f, 0.65f);
      var_s2 = (u32) temp_s1 < 0x927C0U ? var_s2 >> 0x14 : 8;
@@ -1021,7 +1053,7 @@ index fa4cbabdf..429844c06 100644
  }
  
  void func_800A890C(s32 arg0, MenuItem* arg1) {
-@@ -10033,6 +10290,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
+@@ -10033,6 +10322,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
              }
              break;
      }
@@ -1031,7 +1063,7 @@ index fa4cbabdf..429844c06 100644
  }
  
  void func_800A90D4(UNUSED s32 arg0, MenuItem* arg1) {
-@@ -10871,6 +11131,91 @@ void func_800AAB90(MenuItem* arg0) {
+@@ -10871,6 +11163,91 @@ void func_800AAB90(MenuItem* arg0) {
      }
  }
  
@@ -1123,7 +1155,7 @@ index fa4cbabdf..429844c06 100644
  // Where a picked character's portrait goes once everyone has picked. Stock:
  // the 1-4 player spots. Couch Party: where that player's view will be on the
  // split screen, so everyone can see where they'll be racing.
-@@ -10941,28 +11286,91 @@ void func_800AAC18(MenuItem* arg0) {
+@@ -10941,28 +11318,91 @@ void func_800AAC18(MenuItem* arg0) {
  
  // Couch Party cursors, for all 8 players: a thick frame in the player's colour
  // around the highlighted portrait and a numbered tag in its corner.
@@ -1228,7 +1260,7 @@ index fa4cbabdf..429844c06 100644
          s32 t = gGlobalTimer % 16;
          alpha = 0x9F + ((t >= 8) ? ((16 - t) * 12) : (t * 12));
          if (alpha > 255) {
-@@ -10978,29 +11386,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
+@@ -10978,29 +11418,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
          gDisplayListHead = custom_texture_draw(gDisplayListHead, CUSTOM_TEX_CHARACTER_HIGHLIGHT, x0, y0, x1 - x0,
                                                 y1 - y0, c[0], c[1], c[2], alpha);
      } else {
@@ -1279,7 +1311,7 @@ index fa4cbabdf..429844c06 100644
  }
  
  void update_couch_cursor(MenuItem* arg0) {
-@@ -12201,84 +12609,7 @@ void func_800AD2E8(MenuItem* arg0) {
+@@ -12201,84 +12641,7 @@ void func_800AD2E8(MenuItem* arg0) {
                  }
                  if (gControllerOne->buttonPressed & (A_BUTTON | START_BUTTON)) {
                      if (arg0->state == 10) {
@@ -1365,7 +1397,7 @@ index fa4cbabdf..429844c06 100644
                      } else {
                          arg0->param1 = arg0->state;
                          gTimeTrialsResultCursorSelection = arg0->state;
-@@ -12299,6 +12630,7 @@ void func_800AD2E8(MenuItem* arg0) {
+@@ -12299,6 +12662,7 @@ void func_800AD2E8(MenuItem* arg0) {
          case 15:
          case 16:
          case 26:
@@ -1373,7 +1405,7 @@ index fa4cbabdf..429844c06 100644
              if (gControllerOne->buttonPressed & 0xD000) {
                  arg0->state = 0x0000000A;
                  play_sound2(SOUND_MENU_GO_BACK);
-@@ -12385,10 +12717,21 @@ void func_800AD2E8(MenuItem* arg0) {
+@@ -12385,10 +12749,21 @@ void func_800AD2E8(MenuItem* arg0) {
                  }
              }
              if (gControllerOne->buttonPressed & 0x4000) {
@@ -1396,7 +1428,7 @@ index fa4cbabdf..429844c06 100644
              if (gControllerOne->buttonPressed & 0x9000) {
                  if (arg0->state == 21) {
                      arg0->state = 25;
-@@ -12474,6 +12817,44 @@ void func_800ADF48(MenuItem* arg0) {
+@@ -12474,6 +12849,44 @@ void func_800ADF48(MenuItem* arg0) {
      UNUSED s32 stackPadding;
      struct Controller* controller;
  
@@ -1441,7 +1473,7 @@ index fa4cbabdf..429844c06 100644
      if (gIsGamePaused != 0) {
          switch (arg0->state) {
              case 0:
-@@ -12605,83 +12986,7 @@ void func_800AE218(MenuItem* arg0) {
+@@ -12605,83 +13018,7 @@ void func_800AE218(MenuItem* arg0) {
                  }
                  if (gControllerOne->buttonPressed & 0x9000) {
                      if (arg0->state == 0x00000010) {
@@ -1526,7 +1558,7 @@ index fa4cbabdf..429844c06 100644
                      } else {
                          func_8009DFE0(0x0000001E);
                          play_sound2(SOUND_MENU_OK_CLICKED);
-@@ -12701,6 +13006,7 @@ void func_800AE218(MenuItem* arg0) {
+@@ -12701,6 +13038,7 @@ void func_800AE218(MenuItem* arg0) {
          case 25:
          case 26:
          case 41:
@@ -1534,7 +1566,7 @@ index fa4cbabdf..429844c06 100644
              if (gControllerOne->buttonPressed & 0xD000) {
                  arg0->state = 0x00000010;
                  play_sound2(SOUND_MENU_GO_BACK);
-@@ -12785,8 +13091,17 @@ void func_800AE218(MenuItem* arg0) {
+@@ -12785,8 +13123,17 @@ void func_800AE218(MenuItem* arg0) {
                  }
              }
              if (gControllerOne->buttonPressed & 0x4000) {
@@ -1554,7 +1586,7 @@ index fa4cbabdf..429844c06 100644
                  if (arg0->state == 36) {
                      arg0->state = 40;
 diff --git a/src/menu_items.h b/src/menu_items.h
-index 4e8697527..85c54aaba 100644
+index 4e8697527..a8f98df2d 100644
 --- a/src/menu_items.h
 +++ b/src/menu_items.h
 @@ -3,6 +3,7 @@
@@ -1573,11 +1605,12 @@ index 4e8697527..85c54aaba 100644
  void render_couch_cursor(MenuItem*, s32 playerId);
  void update_couch_cursor(MenuItem*);
  void func_800A10CC(MenuItem*);
-@@ -745,6 +747,8 @@ extern RGBA16 D_800E74A8[];
+@@ -745,6 +747,9 @@ extern RGBA16 D_800E74A8[];
  extern RGBA16 D_800E74D0[];
  extern RGBA16 gBackgroundColor[];
  extern const s16 gGlyphDisplayWidth[];
 +extern u32 gTextPrimOverride;
++void render_data_track_picture_scaled(s32 dataIndex, s32 x, s32 y, s32 w);
 +void render_data_track_picture(s32 dataIndex, s32 x, s32 y);
  extern char* gCupNames[];
  extern const s8 D_800EFD64[];
@@ -2337,7 +2370,7 @@ index 537545ad7..5ac4e0b88 100644
      const Board* Get(const std::string& track) const;
      std::vector<std::string> Tracks() const; // tracks with at least one entry
 diff --git a/src/port/leaderboard/LeaderboardGame.cpp b/src/port/leaderboard/LeaderboardGame.cpp
-index fea87e888..e5c147091 100644
+index fea87e888..2000f7e42 100644
 --- a/src/port/leaderboard/LeaderboardGame.cpp
 +++ b/src/port/leaderboard/LeaderboardGame.cpp
 @@ -13,6 +13,8 @@
@@ -2733,7 +2766,7 @@ index fea87e888..e5c147091 100644
          play_sound2(SOUND_MENU_OK_CLICKED);
      }
  }
-@@ -373,79 +510,192 @@ extern "C" const char* leaderboard_record_name(u32 timeCs, s32 character, bool l
+@@ -373,79 +510,240 @@ extern "C" const char* leaderboard_record_name(u32 timeCs, s32 character, bool l
              return sName;
          }
      }
@@ -2869,8 +2902,15 @@ index fea87e888..e5c147091 100644
 +            Text(42, y, std::to_string(i + 1), TEXT_GREEN, 0.75f);
 +            Text(62, y, Printable(e.name), TEXT_GREEN, 0.75f);
 +            TextRight(280, y, FormatTime(e.timeCs), TEXT_GREEN, 0.75f);
-+        }
-+    }
+         }
+-        Text(48, y, std::to_string(i + 1), i == 0 ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
+-        Text(66, y, rows[i].name, me ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
+-        Text(168, y, kShortNames[rows[i].character & 7], TEXT_BLUE, 0.5f);
+-        TextRight(272, y, FormatTime(rows[i].timeCs), me ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
+     }
+-    TextCentered(160, 204, "UP DOWN LETTER  LEFT RIGHT MOVE  A NEXT  B DELETE", TEXT_YELLOW, 0.42f);
+-    TextCentered(160, 216, std::string("Z USE ") + kShortNames[p.entry.character & 7] + "  START SAVE  START+B SKIP",
+-                 TEXT_YELLOW, 0.42f);
 +    if (shown == 0) {
 +        TextCentered(160, 120, "NO TIMES SAVED", TEXT_GREEN, 0.75f);
 +    }
@@ -2927,50 +2967,91 @@ index fea87e888..e5c147091 100644
 +    }
 +}
 +
++// A yellow chevron pointing left (dir -1) or right (dir 1), tip at (x, y).
++static void Chevron(int x, int y, int dir, int half, int thick, int r, int g, int b) {
++    for (int i = -half; i <= half; i++) {
++        int dx = (half - std::abs(i)) * dir; // the tip sticks out furthest
++        int x0 = x - dx - (dir > 0 ? thick : 0);
++        Box(x0, y + i, x0 + thick, y + i + 1, r, g, b, 255);
++    }
++}
++
++// DATA: one track's records at a time, as a carousel. The track in the
++// middle on a big card, the tracks either side peeking in, flashing arrows to
++// switch, a dot per track and the top 4 underneath.
 +static void RenderDataMenu() {
-+    const std::string track = kDataTracks[std::clamp(sDataTrack, 0, 15)];
++    const int cur = std::clamp(sDataTrack, 0, 15);
++    const std::string track = kDataTracks[cur];
 +    const Board* board = GetStore().Get(track);
 +    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 320, 240, 0, 0, 0, 255);
-+    TextCentered(160, 22, "BEST RECORDS", TEXT_YELLOW, 0.7f);
-+    TextCentered(160, 40, TrackDisplayName(track), TEXT_GREEN, 0.6f);
-+    Text(10, 40, "<", TEXT_YELLOW, 0.6f);
-+    TextRight(310, 40, ">", TEXT_YELLOW, 0.6f);
 +
-+    // The track, on the left.
-+    render_data_track_picture(sDataTrack, 22, 62);
-+    TextCentered(54, 126, std::to_string(sDataTrack + 1) + "/16", TEXT_YELLOW, 0.45f);
++    // The neighbours, dimmed, at the edges.
++    const int nw = 112, nh = nw * 78 / 128, ny = 46;
++    render_data_track_picture_scaled((cur + 15) % 16, -56, ny, nw);
++    render_data_track_picture_scaled((cur + 1) % 16, 264, ny, nw);
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, ny, 74, ny + nh, 0, 0, 0, 175);
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 246, ny, 320, ny + nh, 0, 0, 0, 175);
++    gDisplayListHead = draw_box_wide(gDisplayListHead, -200, ny, 0, ny + nh, 0, 0, 0, 255);
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 320, ny, 520, ny + nh, 0, 0, 0, 255);
++
++    // The card.
++    const int cx0 = 75, cw = 170, ch = cw * 78 / 128, top = 22;
++    Box(cx0 - 3, top - 3, cx0 + cw + 3, top + 14 + ch + 14 + 3, 255, 216, 0, 255);
++    Box(cx0, top, cx0 + cw, top + 14, 0, 0, 0, 255);
++    TextCentered(160, top + 11, TrackDisplayName(track), TEXT_YELLOW, 0.6f);
++    render_data_track_picture_scaled(cur, cx0, top + 14, cw);
++    const int barY = top + 14 + ch;
++    Box(cx0, barY, cx0 + cw, barY + 14, 0, 0, 0, 255);
++    std::string line;
++    if (board != nullptr && !board->entries.empty()) {
++        line = "RECORD " + FormatTime(board->entries[0].timeCs) + " " + board->entries[0].name;
++    }
 +    if (board != nullptr && board->bestLap.timeCs > 0) {
-+        TextCentered(54, 150, "BEST LAP", TEXT_YELLOW, 0.5f);
-+        TextCentered(54, 165, FormatTime(board->bestLap.timeCs), TEXT_GREEN, 0.5f);
-+        TextCentered(54, 180, Printable(board->bestLap.name), TEXT_GREEN, 0.5f);
++        line += (line.empty() ? "" : "   ") + std::string("LAP ") + FormatTime(board->bestLap.timeCs);
++    }
++    TextCentered(160, barY + 11, line.empty() ? "NO TIMES YET" : line, TEXT_GREEN, 0.4f);
++
++    // Flashing arrows either side of the card.
++    bool bright = (gGlobalTimer / 10) % 2 == 0;
++    int nudge = bright ? 2 : 0;
++    int ay = top + 14 + ch / 2;
++    int r = 255, g = bright ? 216 : 120, b = bright ? 0 : 0;
++    if (!bright) {
++        r = 130;
++    }
++    Chevron(cx0 - 14 - nudge, ay, -1, 14, 4, r, g, b);
++    Chevron(cx0 - 24 - nudge, ay, -1, 14, 4, r, g, b);
++    Chevron(cx0 + cw + 14 + nudge, ay, 1, 14, 4, r, g, b);
++    Chevron(cx0 + cw + 24 + nudge, ay, 1, 14, 4, r, g, b);
++
++    // A dot per track.
++    const int dotY = barY + 21;
++    for (int i = 0; i < 16; i++) {
++        int x = 160 - 68 + i * 9;
++        bool on = i == cur;
++        Box(x - 2, dotY - 2, x + 2, dotY + 2, on ? 255 : 70, on ? 216 : 70, on ? 0 : 70, 255);
 +    }
 +
-+    // Its records alongside.
-+    Text(104, 66, "NO", TEXT_YELLOW, 0.45f);
-+    Text(126, 66, "NAME", TEXT_YELLOW, 0.45f);
-+    Text(206, 66, "DRIVER", TEXT_YELLOW, 0.45f);
-+    TextRight(306, 66, "TIME", TEXT_YELLOW, 0.45f);
++    // The top 4.
++    const int ty = dotY + 14;
++    Text(42, ty, "NO", TEXT_YELLOW, 0.42f);
++    Text(66, ty, "NAME", TEXT_YELLOW, 0.42f);
++    Text(170, ty, "DRIVER", TEXT_YELLOW, 0.42f);
++    TextRight(280, ty, "TIME", TEXT_YELLOW, 0.42f);
 +    if (board == nullptr || board->entries.empty()) {
-+        TextCentered(205, 110, "NO TIMES YET", TEXT_GREEN, 0.6f);
-+        TextCentered(205, 128, "FINISH A TIME TRIAL HERE", TEXT_YELLOW, 0.42f);
++        TextCentered(160, ty + 18, "FINISH A TIME TRIAL HERE TO SET ONE", TEXT_GREEN, 0.42f);
 +    } else {
-+        int y = 82;
-+        for (size_t i = 0; i < board->entries.size() && i < kMaxEntries; i++, y += 13) {
++        int y = ty + 11;
++        for (size_t i = 0; i < board->entries.size() && i < 4; i++, y += 10) {
 +            const Entry& e = board->entries[i];
-+            Text(106, y, std::to_string(i + 1), TEXT_GREEN, 0.5f);
-+            Text(126, y, e.name, TEXT_GREEN, 0.5f);
-+            Text(206, y, kShortNames[e.character & 7], TEXT_GREEN, 0.5f);
-+            TextRight(306, y, FormatTime(e.timeCs), TEXT_GREEN, 0.5f);
-         }
--        Text(48, y, std::to_string(i + 1), i == 0 ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
--        Text(66, y, rows[i].name, me ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
--        Text(168, y, kShortNames[rows[i].character & 7], TEXT_BLUE, 0.5f);
--        TextRight(272, y, FormatTime(rows[i].timeCs), me ? TEXT_YELLOW : TEXT_GREEN, 0.5f);
-     }
--    TextCentered(160, 204, "UP DOWN LETTER  LEFT RIGHT MOVE  A NEXT  B DELETE", TEXT_YELLOW, 0.42f);
--    TextCentered(160, 216, std::string("Z USE ") + kShortNames[p.entry.character & 7] + "  START SAVE  START+B SKIP",
--                 TEXT_YELLOW, 0.42f);
-+    Prompt(160, 229, "{LR} TRACK   {B} BACK", TEXT_YELLOW, 0.45f);
++            int color = i == 0 ? TEXT_YELLOW : TEXT_GREEN;
++            Text(44, y, std::to_string(i + 1), color, 0.45f);
++            Text(66, y, e.name, color, 0.45f);
++            Text(170, y, kShortNames[e.character & 7], color, 0.45f);
++            TextRight(280, y, FormatTime(e.timeCs), color, 0.45f);
++        }
++    }
++    Prompt(160, 235, "{LR} TRACK   {B} BACK", TEXT_YELLOW, 0.42f);
  }
  
  // DATA screen (a track's records): the top 10 page.
@@ -2982,7 +3063,7 @@ index fea87e888..e5c147091 100644
      if (gGamestate >= RACING || gMenuSelection != COURSE_DATA_MENU) {
          return;
      }
-@@ -455,8 +705,9 @@ extern "C" void leaderboard_render_menus(void) {
+@@ -455,8 +753,9 @@ extern "C" void leaderboard_render_menus(void) {
      }
      int index = std::clamp<int>(gTimeTrialDataCourseIndex, 0, 15);
      const std::string track = kDataTracks[index];
@@ -2994,7 +3075,7 @@ index fea87e888..e5c147091 100644
      TextCentered(160, 26, TrackDisplayName(track), TEXT_BLUE_GREEN_RED_CYCLE_1, 0.75f);
      TextCentered(160, 42, "TIME TRIAL  TOP 10", TEXT_YELLOW, 0.55f);
      Panel(26, 50, 294, 214, 200);
-@@ -486,10 +737,14 @@ extern "C" void leaderboard_render_menus(void) {
+@@ -486,10 +785,14 @@ extern "C" void leaderboard_render_menus(void) {
                  }
              }
          }
