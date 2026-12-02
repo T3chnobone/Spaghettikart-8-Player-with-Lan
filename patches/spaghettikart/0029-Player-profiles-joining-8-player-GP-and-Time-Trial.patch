@@ -1,4 +1,4 @@
-From 7dbe202d047b1dc7c17eb7c98154c9391e763aa3 Mon Sep 17 00:00:00 2001
+From 8266a68c590b2d153a4692f7db82c46011959df9 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -22,7 +22,7 @@ the right face button goes back in menus.
  src/data/textures.c                      |   10 +-
  src/engine/mods/ModManager.cpp           |   55 +
  src/engine/mods/ModManager.h             |   10 +-
- src/menu_items.c                         |  839 ++++++++----
+ src/menu_items.c                         |  847 +++++++++----
  src/menu_items.h                         |    5 +
  src/menus.c                              |   97 +-
  src/player_controller.c                  |   12 +
@@ -63,7 +63,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 52 files changed, 4443 insertions(+), 521 deletions(-)
+ 52 files changed, 4446 insertions(+), 526 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -473,7 +473,7 @@ index af0baa2e9..9d601da64 100644
 +bool TexturePackInstalled(int kind);
 +int TexturePackLoaded(); // the choice the game started with (a change needs a restart)
 diff --git a/src/menu_items.c b/src/menu_items.c
-index fa4cbabdf..d713d41d4 100644
+index fa4cbabdf..064fa970d 100644
 --- a/src/menu_items.c
 +++ b/src/menu_items.c
 @@ -1,8 +1,12 @@
@@ -529,6 +529,15 @@ index fa4cbabdf..d713d41d4 100644
                          arg0 = func_80095BD0(arg0, var_s0->textureData, var_s0->dX + arg2, var_s0->dY + arg3,
                                               var_s0->width, var_s0->height, scaleX, scaleY);
                          break;
+@@ -6416,7 +6430,7 @@ static void draw_debug(void) {
+     }
+ }
+ 
+-static void draw_version(void) {
++UNUSED static void draw_version(void) {
+     s32 column = 0x138;
+ 
+     if (CVarGetInteger("gEnableDebugMode", 0) != 0) {
 @@ -6431,6 +6445,8 @@ static void draw_version(void) {
  // https://decomp.me/scratch/MatRp
  // Biggest diff left is in the case 0x12 though 0x19 handling. Not really sure what's going on there
@@ -538,7 +547,7 @@ index fa4cbabdf..d713d41d4 100644
  void render_menus(MenuItem* arg0) {
      s32 var_a1 = 0;
      s32 var_v1 = 0;
-@@ -6562,13 +6578,23 @@ void render_menus(MenuItem* arg0) {
+@@ -6562,17 +6578,25 @@ void render_menus(MenuItem* arg0) {
                                       gBackgroundColor[arg0->type - MAIN_MENU_BACKGROUND].blue,
                                       gBackgroundColor[arg0->type - MAIN_MENU_BACKGROUND].alpha);
                  gSPGrayscale(gDisplayListHead++, true);
@@ -560,11 +569,17 @@ index fa4cbabdf..d713d41d4 100644
              case MENU_ITEM_UI_GAME_SELECT:
                  gDisplayListHead =
                      render_menu_textures(gDisplayListHead, seg2_game_select_texture, arg0->column, arg0->row);
+-                if (CVarGetInteger("gShowSpaghettiVersion", true)) {
+-                    draw_version();
+-                    draw_debug();
+-                }
 +                roster_render_main_menu(); // joined players' pads, bottom right
-                 if (CVarGetInteger("gShowSpaghettiVersion", true)) {
-                     draw_version();
-                     draw_debug();
-@@ -6580,21 +6606,33 @@ void render_menus(MenuItem* arg0) {
++                draw_debug(); // no version number on the main menu
++
+                 break;
+             case MENU_ITEM_UI_1P_GAME:
+             case MENU_ITEM_UI_2P_GAME:
+@@ -6580,21 +6604,33 @@ void render_menus(MenuItem* arg0) {
              case MENU_ITEM_UI_4P_GAME:
                  var_a1 = arg0->type - MENU_ITEM_UI_1P_GAME;
                  func_800A8270(var_a1, arg0);
@@ -610,7 +625,7 @@ index fa4cbabdf..d713d41d4 100644
                  break;
              case MENU_ITEM_UI_OK:
                  func_800A8564(arg0);
-@@ -6696,8 +6734,10 @@ void render_menus(MenuItem* arg0) {
+@@ -6696,8 +6732,10 @@ void render_menus(MenuItem* arg0) {
              case CHARACTER_SELECT_MENU_3P_CURSOR:
              case CHARACTER_SELECT_MENU_4P_CURSOR:
                  temp_a0 = arg0->type - CHARACTER_SELECT_MENU_1P_CURSOR;
@@ -623,7 +638,7 @@ index fa4cbabdf..d713d41d4 100644
                      break;
                  }
                  if (gCharacterGridSelections[temp_a0]) {
-@@ -6738,6 +6778,7 @@ void render_menus(MenuItem* arg0) {
+@@ -6738,6 +6776,7 @@ void render_menus(MenuItem* arg0) {
              case CHARACTER_SELECT_MENU_WARIO:
              case CHARACTER_SELECT_MENU_BOWSER:
                   func_800A12BC(arg0, D_800E7D54[arg0->type - CHARACTER_SELECT_MENU_MARIO]);
@@ -631,7 +646,7 @@ index fa4cbabdf..d713d41d4 100644
                  /* fallthrough */
              case MENU_ITEM_TYPE_0A0:
              case MENU_ITEM_TYPE_0A1:
-@@ -7178,6 +7219,23 @@ void func_800A0EB8(UNUSED MenuItem* arg0, s32 arg1) {
+@@ -7178,6 +7217,23 @@ void func_800A0EB8(UNUSED MenuItem* arg0, s32 arg1) {
      gDisplayListHead = render_menu_textures(gDisplayListHead, D_0200184C, (s32) temp_v0->column, (s32) temp_v0->row);
  }
  
@@ -655,7 +670,7 @@ index fa4cbabdf..d713d41d4 100644
  // Fade alpha of a main menu column, as the stock pictures fade.
  static s32 couch_party_column_alpha(MenuItem* arg0) {
      s32 alpha = 255;
-@@ -7201,8 +7259,7 @@ void draw_couch_party_column_picture(MenuItem* arg0, s32 column) {
+@@ -7201,8 +7257,7 @@ void draw_couch_party_column_picture(MenuItem* arg0, s32 column) {
      MenuTexture* picture = seg2_menu_3p_column; // its first entry is the 64x54 picture
      s32 alpha = couch_party_column_alpha(arg0);
  
@@ -665,7 +680,7 @@ index fa4cbabdf..d713d41d4 100644
                                             arg0->column + picture->dX, arg0->row + picture->dY, picture->width,
                                             picture->height, 255, 255, 255, alpha);
      // The rows below the picture, and the arrow (stock drawing, minus the picture).
-@@ -7240,10 +7297,8 @@ void draw_couch_party_column_title(MenuItem* arg0, char* line1, char* line2) {
+@@ -7240,10 +7295,8 @@ void draw_couch_party_column_title(MenuItem* arg0, char* line1, char* line2) {
      if (alpha < 128) {
          return;
      }
@@ -678,7 +693,7 @@ index fa4cbabdf..d713d41d4 100644
      print_text1_center_mode_1(x + 32, y + 22, line1, 0, 0.62f, 0.75f);
      print_text1_center_mode_1(x + 32, y + 40, line2, 0, 0.62f, 0.75f);
  }
-@@ -7399,6 +7454,51 @@ void func_800A15EC(MenuItem* arg0) {
+@@ -7399,6 +7452,51 @@ void func_800A15EC(MenuItem* arg0) {
      }
  }
  
@@ -730,7 +745,7 @@ index fa4cbabdf..d713d41d4 100644
  void func_800A1780(MenuItem* arg0) {
      RGBA16* temp_a1;
      RGBA16* temp_v1;
-@@ -7579,16 +7679,36 @@ void func_800A1FB0(MenuItem* arg0) {
+@@ -7579,16 +7677,36 @@ void func_800A1FB0(MenuItem* arg0) {
          case SUB_MENU_OPTION_SOUND_MODE:
          case SUB_MENU_OPTION_COPY_CONTROLLER_PAK:
          case SUB_MENU_OPTION_ERASE_ALL_DATA:
@@ -775,7 +790,7 @@ index fa4cbabdf..d713d41d4 100644
              break;
          case SUB_MENU_ERASE_QUIT:
          case SUB_MENU_ERASE_ERASE:
-@@ -8078,15 +8198,85 @@ void time_trials_finish_text_render(MenuItem* arg0) {
+@@ -8078,15 +8196,85 @@ void time_trials_finish_text_render(MenuItem* arg0) {
      for (recordType = 0, rowOffset = 0; recordType < TIME_TRIAL_3LAP_RECORD_5; recordType += 1, rowOffset += 0xF) {
          render_lap_time(recordType, arg0->column + 0x17, arg0->row + rowOffset + 0x37);
      }
@@ -804,13 +819,13 @@ index fa4cbabdf..d713d41d4 100644
 +    s32 width;
 +    for (i = 0; text[i] != 0 && i < (s32) sizeof(buf) - 2; i++) {
 +        buf[i] = (text[i] >= 'a' && text[i] <= 'z') ? text[i] - 32 : text[i];
-+    }
+     }
 +    buf[i++] = '?';
 +    buf[i] = 0;
 +    width = get_string_width(buf);
 +    if (width > 0 && width * scale > maxWidth) {
 +        scale = maxWidth / width;
-     }
++    }
 +    print_text_mode_1(x, y, buf, 0, scale, scale);
 +}
 +
@@ -867,7 +882,7 @@ index fa4cbabdf..d713d41d4 100644
  }
  
  void func_800A3E60(MenuItem* arg0) {
-@@ -8126,7 +8316,7 @@ void func_800A3E60(MenuItem* arg0) {
+@@ -8126,7 +8314,7 @@ void func_800A3E60(MenuItem* arg0) {
          case 9:
          case 10:
          case 30:
@@ -876,7 +891,7 @@ index fa4cbabdf..d713d41d4 100644
                  var_v1 = 0;
                  text_rainbow_effect(arg0->state - 5, var_s1, 1);
                  switch (var_s1) {
-@@ -8194,9 +8384,14 @@ void func_800A3E60(MenuItem* arg0) {
+@@ -8194,9 +8382,14 @@ void func_800A3E60(MenuItem* arg0) {
          case 20:
          case 21:
              if (var_s1 && var_s1) {}
@@ -894,7 +909,7 @@ index fa4cbabdf..d713d41d4 100644
              }
              for (var_s1 = 0; var_s1 < 2; var_s1++) {
                  text_rainbow_effect(arg0->state - 0x14, var_s1, 1);
-@@ -8215,6 +8410,9 @@ void func_800A3E60(MenuItem* arg0) {
+@@ -8215,6 +8408,9 @@ void func_800A3E60(MenuItem* arg0) {
                  print_text_mode_1(0x000000AA, (0xD * var_s1) + 0x93, D_800E7A80[var_s1], 0, 0.75f, 0.75f);
              }
              break;
@@ -904,7 +919,7 @@ index fa4cbabdf..d713d41d4 100644
      }
      switch (arg0->state) {
          case 5:
-@@ -8382,7 +8580,50 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
+@@ -8382,7 +8578,50 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
      print_text1_center_mode_1(arg0->column - 3, arg0->row, gTextMenuAnnounceGhost, 0, 0.85f, 0.85f);
  }
  
@@ -955,7 +970,7 @@ index fa4cbabdf..d713d41d4 100644
      if (gIsGamePaused != 0) {
          switch (gModeSelection) {
              case TIME_TRIALS:
-@@ -8398,6 +8639,7 @@ void render_pause_menu(MenuItem* arg0) {
+@@ -8398,6 +8637,7 @@ void render_pause_menu(MenuItem* arg0) {
                  render_pause_battle(arg0);
                  break;
          }
@@ -963,7 +978,7 @@ index fa4cbabdf..d713d41d4 100644
      }
  }
  
-@@ -8741,7 +8983,7 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
+@@ -8741,7 +8981,7 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
                  print_text_mode_2(0x000000A7, 0x00000089, "\"", 0, 0.8f, 0.8f);
                  get_time_record_centiseconds(temp_a0, sp84);
                  text_draw(0x000000B3, 0x00000089, sp84, 0, 0.8f, 0.8f);
@@ -972,7 +987,7 @@ index fa4cbabdf..d713d41d4 100644
                      text_rainbow_effect(arg0->state - 0xB, var_s1, TEXT_GREEN);
                      print_text_mode_2(D_800E8538[zero].column, D_800E8538[zero].row + (0xD * var_s1),
                                        gTextPauseButton[var_s1 + 1], 0, 0.75f, 0.75f);
-@@ -8789,9 +9031,14 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
+@@ -8789,9 +9029,14 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
                  break;
              case 35:
              case 36:
@@ -990,7 +1005,7 @@ index fa4cbabdf..d713d41d4 100644
                  }
                  for (var_s1 = 0; var_s1 < 2; var_s1++) {
                      text_rainbow_effect(arg0->state - 0x23, var_s1, TEXT_GREEN);
-@@ -8810,6 +9057,9 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
+@@ -8810,6 +9055,9 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
                      print_text_mode_1(0x0000005D, (0xD * var_s1) + 0x6E, D_800E7A80[var_s1], 0, 0.8f, 0.8f);
                  }
                  break;
@@ -1000,7 +1015,7 @@ index fa4cbabdf..d713d41d4 100644
          }
          switch (arg0->state) {
              case 11:
-@@ -8891,9 +9141,17 @@ void func_800A6154(MenuItem* arg0) {
+@@ -8891,9 +9139,17 @@ void func_800A6154(MenuItem* arg0) {
  // Players on the VS / Battle results: the couch party's players while its
  // results are up (races run as 1P), otherwise the stock player count.
  static s32 results_player_count(void) {
@@ -1018,7 +1033,7 @@ index fa4cbabdf..d713d41d4 100644
  // Couch Party with 5-8 players: the four portraits don't fit, so the results
  // list everyone's place, player number, driver and wins in the game's font.
  static void couch_results_standings(MenuItem* arg0) {
-@@ -8917,6 +9175,18 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8917,6 +9173,18 @@ static void couch_results_standings(MenuItem* arg0) {
              set_text_color(TEXT_BLUE);
          }
          print_text_mode_1(0x30, row, (char*) sPlaceNames[place], 0, 0.7f, 0.7f);
@@ -1037,7 +1052,7 @@ index fa4cbabdf..d713d41d4 100644
          sprintf(text, "%dP", player + 1);
          print_text_mode_1(0x5C, row, text, 0, 0.7f, 0.7f);
          print_text_mode_1(0x80, row, D_800E76A8[character & 7], 0, 0.7f, 0.7f);
-@@ -8925,6 +9195,16 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8925,6 +9193,16 @@ static void couch_results_standings(MenuItem* arg0) {
      }
  }
  
@@ -1054,7 +1069,7 @@ index fa4cbabdf..d713d41d4 100644
  void func_800A638C(MenuItem* arg0) {
      UNUSED s32 temp_a0;
      s32 var_a1;
-@@ -8936,11 +9216,11 @@ void func_800A638C(MenuItem* arg0) {
+@@ -8936,11 +9214,11 @@ void func_800A638C(MenuItem* arg0) {
          gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 0x0000013F, 0x000000EF, 0, 0, 0, arg0->param1);
          set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_2);
          gDPSetPrimColor(gDisplayListHead++, 0, 0, 0x00, 0x00, 0x00, (arg0->param1 * 0xFF) / 100);
@@ -1068,7 +1083,7 @@ index fa4cbabdf..d713d41d4 100644
      }
      switch (arg0->state) {
          default:
-@@ -9899,7 +10179,15 @@ void func_800A874C(MenuItem* arg0) {
+@@ -9899,7 +10177,15 @@ void func_800A874C(MenuItem* arg0) {
      get_time_record_centiseconds(temp_s1, buffer);
      text_draw(arg0->column + 0x29, arg0->row + 0x21, buffer, 0, 0.6f, 0.65f);
      var_s2 = (u32) temp_s1 < 0x927C0U ? var_s2 >> 0x14 : 8;
@@ -1085,7 +1100,7 @@ index fa4cbabdf..d713d41d4 100644
  }
  
  void func_800A890C(s32 arg0, MenuItem* arg1) {
-@@ -10033,6 +10321,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
+@@ -10033,6 +10319,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
              }
              break;
      }
@@ -1095,7 +1110,7 @@ index fa4cbabdf..d713d41d4 100644
  }
  
  void func_800A90D4(UNUSED s32 arg0, MenuItem* arg1) {
-@@ -10871,6 +11162,91 @@ void func_800AAB90(MenuItem* arg0) {
+@@ -10871,6 +11160,91 @@ void func_800AAB90(MenuItem* arg0) {
      }
  }
  
@@ -1187,7 +1202,7 @@ index fa4cbabdf..d713d41d4 100644
  // Where a picked character's portrait goes once everyone has picked. Stock:
  // the 1-4 player spots. Couch Party: where that player's view will be on the
  // split screen, so everyone can see where they'll be racing.
-@@ -10941,28 +11317,91 @@ void func_800AAC18(MenuItem* arg0) {
+@@ -10941,28 +11315,91 @@ void func_800AAC18(MenuItem* arg0) {
  
  // Couch Party cursors, for all 8 players: a thick frame in the player's colour
  // around the highlighted portrait and a numbered tag in its corner.
@@ -1292,7 +1307,7 @@ index fa4cbabdf..d713d41d4 100644
          s32 t = gGlobalTimer % 16;
          alpha = 0x9F + ((t >= 8) ? ((16 - t) * 12) : (t * 12));
          if (alpha > 255) {
-@@ -10978,29 +11417,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
+@@ -10978,29 +11415,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
          gDisplayListHead = custom_texture_draw(gDisplayListHead, CUSTOM_TEX_CHARACTER_HIGHLIGHT, x0, y0, x1 - x0,
                                                 y1 - y0, c[0], c[1], c[2], alpha);
      } else {
@@ -1343,7 +1358,7 @@ index fa4cbabdf..d713d41d4 100644
  }
  
  void update_couch_cursor(MenuItem* arg0) {
-@@ -12155,6 +12594,9 @@ void func_800AD2E8(MenuItem* arg0) {
+@@ -12155,6 +12592,9 @@ void func_800AD2E8(MenuItem* arg0) {
                  arg0->param2 = 0;
                  arg0->column = 0;
                  arg0->state = gTimeTrialsResultCursorSelection;
@@ -1353,7 +1368,7 @@ index fa4cbabdf..d713d41d4 100644
                  if ((arg0->state == 9) && (gPostTimeTrialReplayCannotSave == 1)) {
                      arg0->state--;
                  }
-@@ -12183,14 +12625,10 @@ void func_800AD2E8(MenuItem* arg0) {
+@@ -12183,14 +12623,10 @@ void func_800AD2E8(MenuItem* arg0) {
                      }
                  }
                  if ((gControllerOne->buttonPressed | gControllerOne->stickPressed) & 0x400) {
@@ -1371,7 +1386,7 @@ index fa4cbabdf..d713d41d4 100644
                              play_sound2(SOUND_MENU_CURSOR_MOVE);
                              if (arg0->paramf < 4.2) {
                                  arg0->paramf += 4.0;
-@@ -12201,84 +12639,7 @@ void func_800AD2E8(MenuItem* arg0) {
+@@ -12201,84 +12637,7 @@ void func_800AD2E8(MenuItem* arg0) {
                  }
                  if (gControllerOne->buttonPressed & (A_BUTTON | START_BUTTON)) {
                      if (arg0->state == 10) {
@@ -1457,7 +1472,7 @@ index fa4cbabdf..d713d41d4 100644
                      } else {
                          arg0->param1 = arg0->state;
                          gTimeTrialsResultCursorSelection = arg0->state;
-@@ -12299,6 +12660,7 @@ void func_800AD2E8(MenuItem* arg0) {
+@@ -12299,6 +12658,7 @@ void func_800AD2E8(MenuItem* arg0) {
          case 15:
          case 16:
          case 26:
@@ -1465,7 +1480,7 @@ index fa4cbabdf..d713d41d4 100644
              if (gControllerOne->buttonPressed & 0xD000) {
                  arg0->state = 0x0000000A;
                  play_sound2(SOUND_MENU_GO_BACK);
-@@ -12385,10 +12747,21 @@ void func_800AD2E8(MenuItem* arg0) {
+@@ -12385,10 +12745,21 @@ void func_800AD2E8(MenuItem* arg0) {
                  }
              }
              if (gControllerOne->buttonPressed & 0x4000) {
@@ -1488,7 +1503,7 @@ index fa4cbabdf..d713d41d4 100644
              if (gControllerOne->buttonPressed & 0x9000) {
                  if (arg0->state == 21) {
                      arg0->state = 25;
-@@ -12474,6 +12847,44 @@ void func_800ADF48(MenuItem* arg0) {
+@@ -12474,6 +12845,44 @@ void func_800ADF48(MenuItem* arg0) {
      UNUSED s32 stackPadding;
      struct Controller* controller;
  
@@ -1533,7 +1548,7 @@ index fa4cbabdf..d713d41d4 100644
      if (gIsGamePaused != 0) {
          switch (arg0->state) {
              case 0:
-@@ -12594,7 +13005,7 @@ void func_800AE218(MenuItem* arg0) {
+@@ -12594,7 +13003,7 @@ void func_800AE218(MenuItem* arg0) {
                      }
                  }
                  if ((gControllerOne->buttonPressed | gControllerOne->stickPressed) & 0x400) {
@@ -1542,7 +1557,7 @@ index fa4cbabdf..d713d41d4 100644
                          arg0->state++;
                          play_sound2(SOUND_MENU_CURSOR_MOVE);
                          if (arg0->paramf < 4.2) {
-@@ -12605,83 +13016,7 @@ void func_800AE218(MenuItem* arg0) {
+@@ -12605,83 +13014,7 @@ void func_800AE218(MenuItem* arg0) {
                  }
                  if (gControllerOne->buttonPressed & 0x9000) {
                      if (arg0->state == 0x00000010) {
@@ -1627,7 +1642,7 @@ index fa4cbabdf..d713d41d4 100644
                      } else {
                          func_8009DFE0(0x0000001E);
                          play_sound2(SOUND_MENU_OK_CLICKED);
-@@ -12701,6 +13036,7 @@ void func_800AE218(MenuItem* arg0) {
+@@ -12701,6 +13034,7 @@ void func_800AE218(MenuItem* arg0) {
          case 25:
          case 26:
          case 41:
@@ -1635,7 +1650,7 @@ index fa4cbabdf..d713d41d4 100644
              if (gControllerOne->buttonPressed & 0xD000) {
                  arg0->state = 0x00000010;
                  play_sound2(SOUND_MENU_GO_BACK);
-@@ -12785,8 +13121,17 @@ void func_800AE218(MenuItem* arg0) {
+@@ -12785,8 +13119,17 @@ void func_800AE218(MenuItem* arg0) {
                  }
              }
              if (gControllerOne->buttonPressed & 0x4000) {
