@@ -83,6 +83,8 @@
   their screen shows only the track's records, and they are placed last.
 
 ## Options
+- The Options screen shows RETURN TO GAME SELECT, ERASE ALL DATA, PROFILES and
+  VIDEO SETTINGS. SOUND MODE and COPY CONTROLLER PAK are gone.
 - PROFILES: the profiles at the top (Up/Down, A uses one for player 1), then
   - CREATE PROFILE: a name keyboard. Up/Down letter, Left/Right move, A next,
     B delete, START save, START+B cancel. The new profile goes to player 1.
@@ -90,8 +92,12 @@
     PLAYER is the default profile and can't be removed.
 - VIDEO SETTINGS: Left/Right changes a setting, B back. Saved at once.
   - RESOLUTION: the picture's internal resolution (50% to 400% of the window).
-  - GRAPHICS: REGULAR or HD. HD turns on alternate (HD) assets, so it needs an
-    HD texture pack in the mods folder.
+  - GRAPHICS: REGULAR, HD or 4K. REGULAR loads no texture pack, HD loads
+    GhostlyDark's MK64 Reloaded 1080p pack (`...-sk-hd.o2r`) and 4K loads the
+    4K one (`...-sk-4k.o2r`) from the mods folder. Other mods always load. The
+    pack is picked when the game starts, so after a change A restarts the game.
+    "MISSING" means that pack isn't in the mods folder. The setup downloads
+    both packs (optional, ticked by default).
   - ANTI-ALIASING: off, 2x, 4x, 8x.
   - FULL SCREEN: on or off.
 

@@ -1,4 +1,4 @@
-From bdda13757ab3a4ffdb42c93a98e95176652bb99d Mon Sep 17 00:00:00 2001
+From 7cd89f51f2748270b83894f5fb0ce7769d3f0ed4 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -20,9 +20,11 @@ the right face button goes back in menus.
  src/code_80057C60.c                      |   60 +-
  src/code_80057C60.h                      |    2 +
  src/data/textures.c                      |   10 +-
- src/menu_items.c                         |  767 +++++++++----
+ src/engine/mods/ModManager.cpp           |   55 +
+ src/engine/mods/ModManager.h             |   10 +-
+ src/menu_items.c                         |  778 ++++++++----
  src/menu_items.h                         |    4 +
- src/menus.c                              |   82 +-
+ src/menus.c                              |   92 +-
  src/player_controller.c                  |   12 +
  src/port/couch/CouchParty.cpp            |  174 ++-
  src/port/couch/LanSetup.cpp              |    5 +-
@@ -38,7 +40,7 @@ the right face button goes back in menus.
  src/port/netplay/Netplay.cpp             |    1 -
  src/port/netplay/netrace.c               |    5 +-
  src/port/profiles/ProfileGhosts.cpp      |  290 +++++
- src/port/profiles/Profiles.cpp           | 1323 ++++++++++++++++++++++
+ src/port/profiles/Profiles.cpp           | 1390 ++++++++++++++++++++++
  src/port/profiles/profile_ghosts.h       |   43 +
  src/port/profiles/profiles.h             |   61 +
  src/port/textures/CustomTextures.cpp     |    4 +-
@@ -59,7 +61,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 48 files changed, 3824 insertions(+), 492 deletions(-)
+ 50 files changed, 3971 insertions(+), 498 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -398,8 +400,112 @@ index 6e518ba03..ee812e63e 100644
      { 0, NULL, 0, 0, 0, 0, 0 },
  };
  
+diff --git a/src/engine/mods/ModManager.cpp b/src/engine/mods/ModManager.cpp
+index 55326b3b9..d341cf539 100644
+--- a/src/engine/mods/ModManager.cpp
++++ b/src/engine/mods/ModManager.cpp
+@@ -5,7 +5,10 @@
+ #include "port/Engine.h"
+ #include "semver.hpp"
+ #include "utils/StringHelper.h"
++#include <algorithm>
++#include <cctype>
+ #include <cstdlib>
++#include <libultraship/libultraship.h>
+ #include <memory>
+ #include <optional>
+ #include <string>
+@@ -76,6 +79,49 @@ void GenerateAssetsMods() {
+     }
+ }
+ 
++static int sLoadedPack = TEXTURE_PACK_NONE;
++
++int TexturePackLoaded() {
++    return sLoadedPack;
++}
++
++int TexturePackKind(const std::string& fileName) {
++    std::string n = fileName;
++    for (auto& c : n) {
++        c = (char) std::tolower((unsigned char) c);
++    }
++    bool reloaded = n.find("reloaded") != std::string::npos;
++    if (n.find("sk-4k") != std::string::npos || (reloaded && n.find("4k") != std::string::npos)) {
++        return TEXTURE_PACK_4K;
++    }
++    if (n.find("sk-hd") != std::string::npos || reloaded) {
++        return TEXTURE_PACK_HD;
++    }
++    return TEXTURE_PACK_NONE;
++}
++
++int TexturePackSetting() {
++    return std::clamp(CVarGetInteger("gLan8.TexturePack", TEXTURE_PACK_HD), (int) TEXTURE_PACK_NONE,
++                      (int) TEXTURE_PACK_4K);
++}
++
++bool TexturePackInstalled(int kind) {
++    if (kind == TEXTURE_PACK_NONE) {
++        return true;
++    }
++    std::error_code ec;
++    const std::string mods_path = Ship::Context::GetPathRelativeToAppDirectory("mods");
++    if (!std::filesystem::is_directory(mods_path, ec)) {
++        return false;
++    }
++    for (const auto& p : std::filesystem::directory_iterator(mods_path, ec)) {
++        if (TexturePackKind(p.path().filename().string()) == kind) {
++            return true;
++        }
++    }
++    return false;
++}
++
+ std::vector<std::string> ListMods() {
+     const std::string main_path = Ship::Context::GetPathRelativeToAppDirectory(game_asset_file);
+     const std::string assets_path = Ship::Context::LocateFileAcrossAppDirs(engine_asset_file);
+@@ -100,10 +146,19 @@ std::vector<std::string> ListMods() {
+         SPDLOG_INFO("Created mods folder at: {}", mods_path);
+     }
+ 
++    // GRAPHICS (Options > VIDEO SETTINGS): only the chosen HD texture pack
++    // is loaded, none for REGULAR.
++    const int pack = TexturePackSetting();
++    sLoadedPack = pack;
+     if (std::filesystem::exists(mods_path) && std::filesystem::is_directory(mods_path)) {
+         for (const auto& p : std::filesystem::directory_iterator(mods_path)) {
+             auto ext = p.path().extension().string();
+             if (StringHelper::IEquals(ext, ".zip") || StringHelper::IEquals(ext, ".o2r") || std::filesystem::is_directory(p.path())) {
++                int kind = TexturePackKind(p.path().filename().string());
++                if (kind != TEXTURE_PACK_NONE && kind != pack) {
++                    SPDLOG_INFO("Texture pack {} not loaded (GRAPHICS setting)", p.path().filename().string());
++                    continue;
++                }
+                 archiveFiles.push_back(p.path().generic_string());
+             }
+         }
+diff --git a/src/engine/mods/ModManager.h b/src/engine/mods/ModManager.h
+index af0baa2e9..9d601da64 100644
+--- a/src/engine/mods/ModManager.h
++++ b/src/engine/mods/ModManager.h
+@@ -1,4 +1,12 @@
+ #pragma once
+ 
+ void InitModsSystem();
+-void UnloadMods();
+\ No newline at end of file
++void UnloadMods();
++#include <string>
++
++// GRAPHICS setting: which GhostlyDark MK64 Reloaded pack in mods\ is loaded.
++enum { TEXTURE_PACK_NONE = 0, TEXTURE_PACK_HD = 1, TEXTURE_PACK_4K = 2 };
++int TexturePackKind(const std::string& fileName);
++int TexturePackSetting(); // the saved choice (gLan8.TexturePack), HD by default
++bool TexturePackInstalled(int kind);
++int TexturePackLoaded(); // the choice the game started with (a change needs a restart)
 diff --git a/src/menu_items.c b/src/menu_items.c
-index fa4cbabdf..009769992 100644
+index fa4cbabdf..ed5b69686 100644
 --- a/src/menu_items.c
 +++ b/src/menu_items.c
 @@ -1,8 +1,11 @@
@@ -623,44 +729,52 @@ index fa4cbabdf..009769992 100644
  void func_800A1780(MenuItem* arg0) {
      RGBA16* temp_a1;
      RGBA16* temp_v1;
-@@ -7579,16 +7646,31 @@ void func_800A1FB0(MenuItem* arg0) {
+@@ -7579,16 +7646,36 @@ void func_800A1FB0(MenuItem* arg0) {
          case SUB_MENU_OPTION_SOUND_MODE:
          case SUB_MENU_OPTION_COPY_CONTROLLER_PAK:
          case SUB_MENU_OPTION_ERASE_ALL_DATA:
-+            // Rows a little closer than the original so PROFILES and VIDEO
-+            // SETTINGS fit under them.
-+#define OPTION_ROW_Y(i) (0x48 + (0x18 * (i)))
-             for (i = 0; i < ARRAY_COUNT(gTextOptionMenu); i++) {
+-            for (i = 0; i < ARRAY_COUNT(gTextOptionMenu); i++) {
 -                set_text_color_rainbow_if_selected(gSubMenuSelection - SUB_MENU_OPTION_MIN, i, 3);
 -                print_text_mode_1(0x00000032, 0x55 + (0x23 * i), gTextOptionMenu[i], 0, 0.9f, 1.0f);
 -                if (i == (gSubMenuSelection - SUB_MENU_OPTION_MIN)) {
-+                set_text_color_rainbow_if_selected(
-+                    roster_options_row_focused() ? -1 : (gSubMenuSelection - SUB_MENU_OPTION_MIN), i, 3);
-+                print_text_mode_1(0x00000032, OPTION_ROW_Y(i), gTextOptionMenu[i], 0, 0.9f, 1.0f);
-+                if ((i == (gSubMenuSelection - SUB_MENU_OPTION_MIN)) && !roster_options_row_focused()) {
-                     spE0.column = 0x0032;
+-                    spE0.column = 0x0032;
 -                    spE0.row = 0x55 + (0x23 * i);
-+                    spE0.row = OPTION_ROW_Y(i);
++            // Rows a little closer than the original so PROFILES and VIDEO
++            // SETTINGS fit under them.
++#define OPTION_ROW_Y(i) (0x48 + (0x18 * (i)))
++            // SOUND MODE and COPY CONTROLLER PAK are left out: RETURN TO
++            // GAME SELECT, ERASE ALL DATA, PROFILES, VIDEO SETTINGS.
++            {
++                static const s32 shown[2] = { 0, 3 };
++                s32 sel = gSubMenuSelection - SUB_MENU_OPTION_MIN;
++                s32 n;
++                for (n = 0; n < 2; n++) {
++                    i = shown[n];
++                    set_text_color_rainbow_if_selected(roster_options_row_focused() ? -1 : (sel == i ? 0 : 1), 0, 3);
++                    print_text_mode_1(0x00000032, OPTION_ROW_Y(n), gTextOptionMenu[i], 0, 0.9f, 1.0f);
++                    if ((i == sel) && !roster_options_row_focused()) {
++                        spE0.column = 0x0032;
++                        spE0.row = OPTION_ROW_Y(n);
++                    }
                  }
              }
-             set_text_color(TEXT_GREEN);
+-            set_text_color(TEXT_GREEN);
 -            print_text1_center_mode_1(0x000000E6, 0x00000078, gSoundModeNames[gSoundMode], 0, 1.0f, 1.0f);
-+            print_text1_center_mode_1(0x000000E6, OPTION_ROW_Y(1), gSoundModeNames[gSoundMode], 0, 1.0f, 1.0f);
 +            // PROFILES (its page is drawn over the menus) and VIDEO SETTINGS.
 +            set_text_color_rainbow_if_selected(roster_options_focus_row() == 1 ? 0 : 1, 0, 3);
-+            print_text_mode_1(0x00000032, OPTION_ROW_Y(4), "PROFILES", 0, 0.9f, 1.0f);
++            print_text_mode_1(0x00000032, OPTION_ROW_Y(2), "PROFILES", 0, 0.9f, 1.0f);
 +            set_text_color_rainbow_if_selected(roster_options_focus_row() == 2 ? 0 : 1, 0, 3);
-+            print_text_mode_1(0x00000032, OPTION_ROW_Y(5), "VIDEO SETTINGS", 0, 0.9f, 1.0f);
++            print_text_mode_1(0x00000032, OPTION_ROW_Y(3), "VIDEO SETTINGS", 0, 0.9f, 1.0f);
 +            if (roster_options_focus_row() != 0) {
 +                spE0.column = 0x0032;
-+                spE0.row = OPTION_ROW_Y(3 + roster_options_focus_row());
++                spE0.row = OPTION_ROW_Y(1 + roster_options_focus_row());
 +            }
 +#undef OPTION_ROW_Y
 +            roster_render_options();
              break;
          case SUB_MENU_ERASE_QUIT:
          case SUB_MENU_ERASE_ERASE:
-@@ -8089,6 +8171,77 @@ void time_trials_finish_text_render(MenuItem* arg0) {
+@@ -8089,6 +8176,77 @@ void time_trials_finish_text_render(MenuItem* arg0) {
      render_lap_times(TIME_TRIAL_1LAP_RECORD, 0xAA - arg0->column, arg0->row + 0xE1);
  }
  
@@ -738,7 +852,7 @@ index fa4cbabdf..009769992 100644
  void func_800A3E60(MenuItem* arg0) {
      UNUSED s32 stackPadding0;
      Unk_D_800E70A0 sp84;
-@@ -8194,9 +8347,14 @@ void func_800A3E60(MenuItem* arg0) {
+@@ -8194,9 +8352,14 @@ void func_800A3E60(MenuItem* arg0) {
          case 20:
          case 21:
              if (var_s1 && var_s1) {}
@@ -756,7 +870,7 @@ index fa4cbabdf..009769992 100644
              }
              for (var_s1 = 0; var_s1 < 2; var_s1++) {
                  text_rainbow_effect(arg0->state - 0x14, var_s1, 1);
-@@ -8215,6 +8373,9 @@ void func_800A3E60(MenuItem* arg0) {
+@@ -8215,6 +8378,9 @@ void func_800A3E60(MenuItem* arg0) {
                  print_text_mode_1(0x000000AA, (0xD * var_s1) + 0x93, D_800E7A80[var_s1], 0, 0.75f, 0.75f);
              }
              break;
@@ -766,7 +880,7 @@ index fa4cbabdf..009769992 100644
      }
      switch (arg0->state) {
          case 5:
-@@ -8382,7 +8543,52 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
+@@ -8382,7 +8548,52 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
      print_text1_center_mode_1(arg0->column - 3, arg0->row, gTextMenuAnnounceGhost, 0, 0.85f, 0.85f);
  }
  
@@ -819,7 +933,7 @@ index fa4cbabdf..009769992 100644
      if (gIsGamePaused != 0) {
          switch (gModeSelection) {
              case TIME_TRIALS:
-@@ -8398,6 +8604,7 @@ void render_pause_menu(MenuItem* arg0) {
+@@ -8398,6 +8609,7 @@ void render_pause_menu(MenuItem* arg0) {
                  render_pause_battle(arg0);
                  break;
          }
@@ -827,7 +941,7 @@ index fa4cbabdf..009769992 100644
      }
  }
  
-@@ -8789,9 +8996,14 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
+@@ -8789,9 +9001,14 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
                  break;
              case 35:
              case 36:
@@ -845,7 +959,7 @@ index fa4cbabdf..009769992 100644
                  }
                  for (var_s1 = 0; var_s1 < 2; var_s1++) {
                      text_rainbow_effect(arg0->state - 0x23, var_s1, TEXT_GREEN);
-@@ -8810,6 +9022,9 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
+@@ -8810,6 +9027,9 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
                      print_text_mode_1(0x0000005D, (0xD * var_s1) + 0x6E, D_800E7A80[var_s1], 0, 0.8f, 0.8f);
                  }
                  break;
@@ -855,7 +969,7 @@ index fa4cbabdf..009769992 100644
          }
          switch (arg0->state) {
              case 11:
-@@ -8891,9 +9106,17 @@ void func_800A6154(MenuItem* arg0) {
+@@ -8891,9 +9111,17 @@ void func_800A6154(MenuItem* arg0) {
  // Players on the VS / Battle results: the couch party's players while its
  // results are up (races run as 1P), otherwise the stock player count.
  static s32 results_player_count(void) {
@@ -873,7 +987,7 @@ index fa4cbabdf..009769992 100644
  // Couch Party with 5-8 players: the four portraits don't fit, so the results
  // list everyone's place, player number, driver and wins in the game's font.
  static void couch_results_standings(MenuItem* arg0) {
-@@ -8917,6 +9140,18 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8917,6 +9145,18 @@ static void couch_results_standings(MenuItem* arg0) {
              set_text_color(TEXT_BLUE);
          }
          print_text_mode_1(0x30, row, (char*) sPlaceNames[place], 0, 0.7f, 0.7f);
@@ -892,7 +1006,7 @@ index fa4cbabdf..009769992 100644
          sprintf(text, "%dP", player + 1);
          print_text_mode_1(0x5C, row, text, 0, 0.7f, 0.7f);
          print_text_mode_1(0x80, row, D_800E76A8[character & 7], 0, 0.7f, 0.7f);
-@@ -8925,6 +9160,16 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8925,6 +9165,16 @@ static void couch_results_standings(MenuItem* arg0) {
      }
  }
  
@@ -909,7 +1023,7 @@ index fa4cbabdf..009769992 100644
  void func_800A638C(MenuItem* arg0) {
      UNUSED s32 temp_a0;
      s32 var_a1;
-@@ -8936,11 +9181,11 @@ void func_800A638C(MenuItem* arg0) {
+@@ -8936,11 +9186,11 @@ void func_800A638C(MenuItem* arg0) {
          gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 0x0000013F, 0x000000EF, 0, 0, 0, arg0->param1);
          set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_2);
          gDPSetPrimColor(gDisplayListHead++, 0, 0, 0x00, 0x00, 0x00, (arg0->param1 * 0xFF) / 100);
@@ -923,7 +1037,7 @@ index fa4cbabdf..009769992 100644
      }
      switch (arg0->state) {
          default:
-@@ -9899,7 +10144,15 @@ void func_800A874C(MenuItem* arg0) {
+@@ -9899,7 +10149,15 @@ void func_800A874C(MenuItem* arg0) {
      get_time_record_centiseconds(temp_s1, buffer);
      text_draw(arg0->column + 0x29, arg0->row + 0x21, buffer, 0, 0.6f, 0.65f);
      var_s2 = (u32) temp_s1 < 0x927C0U ? var_s2 >> 0x14 : 8;
@@ -940,7 +1054,7 @@ index fa4cbabdf..009769992 100644
  }
  
  void func_800A890C(s32 arg0, MenuItem* arg1) {
-@@ -10033,6 +10286,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
+@@ -10033,6 +10291,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
              }
              break;
      }
@@ -950,7 +1064,7 @@ index fa4cbabdf..009769992 100644
  }
  
  void func_800A90D4(UNUSED s32 arg0, MenuItem* arg1) {
-@@ -10871,6 +11127,91 @@ void func_800AAB90(MenuItem* arg0) {
+@@ -10871,6 +11132,91 @@ void func_800AAB90(MenuItem* arg0) {
      }
  }
  
@@ -1042,7 +1156,7 @@ index fa4cbabdf..009769992 100644
  // Where a picked character's portrait goes once everyone has picked. Stock:
  // the 1-4 player spots. Couch Party: where that player's view will be on the
  // split screen, so everyone can see where they'll be racing.
-@@ -10941,28 +11282,91 @@ void func_800AAC18(MenuItem* arg0) {
+@@ -10941,28 +11287,91 @@ void func_800AAC18(MenuItem* arg0) {
  
  // Couch Party cursors, for all 8 players: a thick frame in the player's colour
  // around the highlighted portrait and a numbered tag in its corner.
@@ -1147,7 +1261,7 @@ index fa4cbabdf..009769992 100644
          s32 t = gGlobalTimer % 16;
          alpha = 0x9F + ((t >= 8) ? ((16 - t) * 12) : (t * 12));
          if (alpha > 255) {
-@@ -10978,29 +11382,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
+@@ -10978,29 +11387,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
          gDisplayListHead = custom_texture_draw(gDisplayListHead, CUSTOM_TEX_CHARACTER_HIGHLIGHT, x0, y0, x1 - x0,
                                                 y1 - y0, c[0], c[1], c[2], alpha);
      } else {
@@ -1198,7 +1312,7 @@ index fa4cbabdf..009769992 100644
  }
  
  void update_couch_cursor(MenuItem* arg0) {
-@@ -12201,84 +12605,7 @@ void func_800AD2E8(MenuItem* arg0) {
+@@ -12201,84 +12610,7 @@ void func_800AD2E8(MenuItem* arg0) {
                  }
                  if (gControllerOne->buttonPressed & (A_BUTTON | START_BUTTON)) {
                      if (arg0->state == 10) {
@@ -1284,7 +1398,7 @@ index fa4cbabdf..009769992 100644
                      } else {
                          arg0->param1 = arg0->state;
                          gTimeTrialsResultCursorSelection = arg0->state;
-@@ -12299,6 +12626,7 @@ void func_800AD2E8(MenuItem* arg0) {
+@@ -12299,6 +12631,7 @@ void func_800AD2E8(MenuItem* arg0) {
          case 15:
          case 16:
          case 26:
@@ -1292,7 +1406,7 @@ index fa4cbabdf..009769992 100644
              if (gControllerOne->buttonPressed & 0xD000) {
                  arg0->state = 0x0000000A;
                  play_sound2(SOUND_MENU_GO_BACK);
-@@ -12385,10 +12713,21 @@ void func_800AD2E8(MenuItem* arg0) {
+@@ -12385,10 +12718,21 @@ void func_800AD2E8(MenuItem* arg0) {
                  }
              }
              if (gControllerOne->buttonPressed & 0x4000) {
@@ -1315,7 +1429,7 @@ index fa4cbabdf..009769992 100644
              if (gControllerOne->buttonPressed & 0x9000) {
                  if (arg0->state == 21) {
                      arg0->state = 25;
-@@ -12474,6 +12813,44 @@ void func_800ADF48(MenuItem* arg0) {
+@@ -12474,6 +12818,44 @@ void func_800ADF48(MenuItem* arg0) {
      UNUSED s32 stackPadding;
      struct Controller* controller;
  
@@ -1360,7 +1474,7 @@ index fa4cbabdf..009769992 100644
      if (gIsGamePaused != 0) {
          switch (arg0->state) {
              case 0:
-@@ -12605,83 +12982,7 @@ void func_800AE218(MenuItem* arg0) {
+@@ -12605,83 +12987,7 @@ void func_800AE218(MenuItem* arg0) {
                  }
                  if (gControllerOne->buttonPressed & 0x9000) {
                      if (arg0->state == 0x00000010) {
@@ -1445,7 +1559,7 @@ index fa4cbabdf..009769992 100644
                      } else {
                          func_8009DFE0(0x0000001E);
                          play_sound2(SOUND_MENU_OK_CLICKED);
-@@ -12701,6 +13002,7 @@ void func_800AE218(MenuItem* arg0) {
+@@ -12701,6 +13007,7 @@ void func_800AE218(MenuItem* arg0) {
          case 25:
          case 26:
          case 41:
@@ -1453,7 +1567,7 @@ index fa4cbabdf..009769992 100644
              if (gControllerOne->buttonPressed & 0xD000) {
                  arg0->state = 0x00000010;
                  play_sound2(SOUND_MENU_GO_BACK);
-@@ -12785,8 +13087,17 @@ void func_800AE218(MenuItem* arg0) {
+@@ -12785,8 +13092,17 @@ void func_800AE218(MenuItem* arg0) {
                  }
              }
              if (gControllerOne->buttonPressed & 0x4000) {
@@ -1502,7 +1616,7 @@ index 4e8697527..85c54aaba 100644
  extern const s8 D_800EFD64[];
  extern char* gCupText[];
 diff --git a/src/menus.c b/src/menus.c
-index 9daba8a69..68eabf56d 100644
+index 9daba8a69..bdce08059 100644
 --- a/src/menus.c
 +++ b/src/menus.c
 @@ -1,3 +1,4 @@
@@ -1568,7 +1682,32 @@ index 9daba8a69..68eabf56d 100644
                      course_select_menu_act(&gControllers[controllerIdx], controllerIdx);
                      break;
              }
-@@ -1329,7 +1336,14 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -271,8 +278,14 @@ void options_menu_act(struct Controller* controller, u16 controllerIdx) {
+             case SUB_MENU_OPTION_COPY_CONTROLLER_PAK:
+             case SUB_MENU_OPTION_ERASE_ALL_DATA: {
+                 tempVar = false;
++                // SOUND MODE and COPY CONTROLLER PAK are hidden: Up/Down go
++                // between RETURN TO GAME SELECT and ERASE ALL DATA.
++                if (gSubMenuSelection == SUB_MENU_OPTION_SOUND_MODE ||
++                    gSubMenuSelection == SUB_MENU_OPTION_COPY_CONTROLLER_PAK) {
++                    gSubMenuSelection = SUB_MENU_OPTION_ERASE_ALL_DATA;
++                }
+                 if ((btnAndStick & D_JPAD) && (gSubMenuSelection < SUB_MENU_OPTION_MAX)) {
+-                    gSubMenuSelection += 1;
++                    gSubMenuSelection = SUB_MENU_OPTION_ERASE_ALL_DATA;
+                     play_sound2(SOUND_MENU_CURSOR_MOVE);
+                     if (sp38->paramf < 4.2) {
+                         sp38->paramf += 4.0;
+@@ -281,7 +294,7 @@ void options_menu_act(struct Controller* controller, u16 controllerIdx) {
+                     tempVar = true;
+                 }
+                 if ((btnAndStick & U_JPAD) && (gSubMenuSelection > SUB_MENU_OPTION_MIN)) {
+-                    gSubMenuSelection -= 1;
++                    gSubMenuSelection = SUB_MENU_OPTION_RETURN_GAME_SELECT;
+                     play_sound2(SOUND_MENU_CURSOR_MOVE);
+                     if (sp38->paramf < 4.2) {
+                         sp38->paramf += 4.0;
+@@ -1329,7 +1342,14 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
                  break;
              }
              case MAIN_MENU_PLAYER_SELECT: {
@@ -1584,7 +1723,7 @@ index 9daba8a69..68eabf56d 100644
                  if ((btnAndStick & R_JPAD) && gPlayerCount < 4) {
                      gPlayerCount += 1;
                      reset_cycle_flash_menu();
-@@ -1489,7 +1503,9 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -1489,7 +1509,9 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
                  } else if (btnAndStick & A_BUTTON) {
                      // L800B31DC
                      reset_cycle_flash_menu();
@@ -1595,7 +1734,7 @@ index 9daba8a69..68eabf56d 100644
                          func_8009E258();
                          play_sound2(SOUND_MENU_DATA);
                      } else { // BEGIN
-@@ -1532,6 +1548,8 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -1532,6 +1554,8 @@ void main_menu_act(struct Controller* controller, u16 controllerIdx) {
                      func_8009E1C0();
                      play_sound2(SOUND_MENU_OK_CLICKED);
                      setup_game_mode_selected();
@@ -1604,7 +1743,7 @@ index 9daba8a69..68eabf56d 100644
                      newMode = gGameModePlayerSelection[gPlayerCount - 1][gGameModeMenuColumn[gPlayerCount - 1]];
                  } else {
                      newMode = gGameModePlayerSelection[gPlayerCount - 1][gGameModeMenuColumn[gPlayerCount - 1]];
-@@ -1560,15 +1578,9 @@ GLOBAL_ASM("asm/non_matchings/menus/main_menu_act.s")
+@@ -1560,15 +1584,9 @@ GLOBAL_ASM("asm/non_matchings/menus/main_menu_act.s")
   * hovered character at grid position `gridId`
   */
  bool is_character_spot_free(s32 gridId) {
@@ -1623,7 +1762,7 @@ index 9daba8a69..68eabf56d 100644
      return true;
  }
  
-@@ -1596,7 +1608,7 @@ void player_select_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -1596,7 +1614,7 @@ void player_select_menu_act(struct Controller* controller, u16 controllerIdx) {
              case PLAYER_SELECT_MENU_MAIN: {
                  savedSelection = gCharacterGridSelections[controllerIdx];
                  if (savedSelection == 0) {
@@ -1632,7 +1771,7 @@ index 9daba8a69..68eabf56d 100644
                          func_8009E208();
                          play_sound2(0x49008002);
                      }
-@@ -1607,7 +1619,7 @@ void player_select_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -1607,7 +1625,7 @@ void player_select_menu_act(struct Controller* controller, u16 controllerIdx) {
                      if (gCharacterGridIsSelected[controllerIdx]) {
                          gCharacterGridIsSelected[controllerIdx] = false;
                          play_sound2(SOUND_MENU_GO_BACK);
@@ -1641,7 +1780,7 @@ index 9daba8a69..68eabf56d 100644
                          func_8009E208();
                          play_sound2(0x49008002);
                      }
-@@ -1747,7 +1759,7 @@ void player_select_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -1747,7 +1765,7 @@ void player_select_menu_act(struct Controller* controller, u16 controllerIdx) {
                      play_sound2(SOUND_MENU_GO_BACK);
                      break;
                  }
@@ -1650,7 +1789,7 @@ index 9daba8a69..68eabf56d 100644
                      func_8009E1C0();
                      play_sound2(0x49008016);
                      func_8000F124();
-@@ -1835,6 +1847,14 @@ void course_select_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -1835,6 +1853,14 @@ void course_select_menu_act(struct Controller* controller, u16 controllerIdx) {
  
                  gCurrentCourseId = gCupCourseOrder[gCupSelection][gCourseIndexInCup];
                  TrackBrowser_SetTrackFromCup();
@@ -1665,7 +1804,7 @@ index 9daba8a69..68eabf56d 100644
                  if ((btnAndStick & B_BUTTON) != 0) {
                      if (gSubMenuSelection == SUB_MENU_MAP_SELECT_COURSE) {
                          gSubMenuSelection = SUB_MENU_MAP_SELECT_CUP;
-@@ -1875,7 +1895,15 @@ void course_select_menu_act(struct Controller* controller, u16 controllerIdx) {
+@@ -1875,7 +1901,15 @@ void course_select_menu_act(struct Controller* controller, u16 controllerIdx) {
                      play_sound2(SOUND_MENU_GO_BACK);
                      return;
                  }
@@ -3683,10 +3822,10 @@ index 000000000..2180c163d
 +}
 diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
 new file mode 100644
-index 000000000..4912fee14
+index 000000000..ce1232c40
 --- /dev/null
 +++ b/src/port/profiles/Profiles.cpp
-@@ -0,0 +1,1323 @@
+@@ -0,0 +1,1390 @@
 +// Player profiles, joining on the main menu, and the CREATE PROFILE screen.
 +// See profiles.h.
 +
@@ -3712,6 +3851,16 @@ index 000000000..4912fee14
 +#include "port/leaderboard/Leaderboard.h"
 +#include "port/netplay/NetplayCore.h"
 +#include "port/ui/GameDraw.h"
++#include "engine/mods/ModManager.h"
++#ifdef _WIN32
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#ifndef WIN32_LEAN_AND_MEAN
++#define WIN32_LEAN_AND_MEAN
++#endif
++#include <windows.h>
++#endif
 +
 +extern "C" {
 +#include "main.h"
@@ -4373,10 +4522,14 @@ index 000000000..4912fee14
 +            }
 +            break;
 +        }
-+        case 1:
-+            CVarSetInteger("gEnhancements.Mods.AlternateAssets",
-+                           CVarGetInteger("gEnhancements.Mods.AlternateAssets", 0) ? 0 : 1);
++        case 1: {
++            // REGULAR (no pack), HD (MK64 Reloaded 1080p), 4K (MK64 Reloaded
++            // 4K). The pack is chosen when the game starts: A restarts it.
++            int pack = ((TexturePackSetting() + step) % 3 + 3) % 3;
++            CVarSetInteger("gLan8.TexturePack", pack);
++            CVarSetInteger("gEnhancements.Mods.AlternateAssets", pack != TEXTURE_PACK_NONE ? 1 : 0);
 +            break;
++        }
 +        case 2: {
 +            int n = (int) std::size(kMsaa);
 +            int value = kMsaa[std::clamp(MsaaIndex() + step, 0, n - 1)];
@@ -4406,8 +4559,14 @@ index 000000000..4912fee14
 +            }
 +            return std::to_string((int) (window->GetWidth() * m)) + " X " + std::to_string((int) (window->GetHeight() * m));
 +        }
-+        case 1:
-+            return CVarGetInteger("gEnhancements.Mods.AlternateAssets", 0) ? "HD" : "REGULAR";
++        case 1: {
++            int pack = TexturePackSetting();
++            std::string name = pack == TEXTURE_PACK_4K ? "4K" : pack == TEXTURE_PACK_HD ? "HD" : "REGULAR";
++            if (!TexturePackInstalled(pack)) {
++                name += " MISSING";
++            }
++            return name;
++        }
 +        case 2: {
 +            int v = kMsaa[MsaaIndex()];
 +            return v <= 1 ? "OFF" : std::to_string(v) + "X";
@@ -4417,8 +4576,41 @@ index 000000000..4912fee14
 +    }
 +}
 +
++bool GraphicsNeedsRestart() {
++    return TexturePackSetting() != TexturePackLoaded();
++}
++
++// Start the game again (same exe and command line) and close this one, so a
++// new GRAPHICS choice is loaded.
++void RestartGame() {
++    CVarSave();
++#ifdef _WIN32
++    wchar_t exe[MAX_PATH];
++    if (GetModuleFileNameW(nullptr, exe, MAX_PATH) == 0) {
++        return;
++    }
++    std::wstring cmd = GetCommandLineW();
++    std::vector<wchar_t> cmdBuf(cmd.begin(), cmd.end());
++    cmdBuf.push_back(0);
++    STARTUPINFOW si = {};
++    si.cb = sizeof(si);
++    PROCESS_INFORMATION pi = {};
++    if (!CreateProcessW(exe, cmdBuf.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
++        SPDLOG_WARN("[Video] Could not restart the game");
++        return;
++    }
++    CloseHandle(pi.hThread);
++    CloseHandle(pi.hProcess);
++#endif
++    auto window = GameWindow();
++    if (window) {
++        window->Close();
++    }
++}
++
 +// VIDEO SETTINGS: Up/Down picks a row, Left/Right (or A) changes it, B goes
-+// back. Changes take effect at once and are saved.
++// back. Changes take effect at once and are saved (GRAPHICS: A restarts the
++// game to load the chosen pack).
 +void VideoInput(const OSContPad& pad, const PadEdge& e) {
 +    if (sVideo.waitRelease) {
 +        if (Idle(pad)) {
@@ -4441,7 +4633,14 @@ index 000000000..4912fee14
 +    if (e.stepX != 0) {
 +        VideoChange(sVideo.cursor, e.stepX);
 +    } else if (e.pressed & (A_BUTTON | START_BUTTON)) {
-+        VideoChange(sVideo.cursor, 1);
++        if (sVideo.cursor == 1 && GraphicsNeedsRestart()) {
++#ifdef _WIN32
++            play_sound2(SOUND_MENU_SELECT);
++            RestartGame();
++#endif
++        } else {
++            VideoChange(sVideo.cursor, 1);
++        }
 +    }
 +}
 +
@@ -4865,6 +5064,13 @@ index 000000000..4912fee14
 +                Arrow(176, y - 4, -1, 255, 216, 0, 255);
 +                Arrow(271, y - 4, 1, 255, 216, 0, 255);
 +            }
++        }
++        if (GraphicsNeedsRestart()) {
++#ifdef _WIN32
++            TextCentered(160, 180, "GRAPHICS - PRESS A TO RESTART THE GAME AND APPLY", TEXT_RED, 0.42f);
++#else
++            TextCentered(160, 180, "GRAPHICS - RESTART THE GAME TO APPLY", TEXT_RED, 0.42f);
++#endif
 +        }
 +        TextCentered(160, 192, "UP DOWN CHOOSE   LEFT RIGHT CHANGE   B BACK", TEXT_YELLOW, 0.42f);
 +        return;

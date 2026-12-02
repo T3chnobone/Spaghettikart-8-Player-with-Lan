@@ -29,14 +29,16 @@ Windows may warn that the app is from an unknown publisher because the build isn
 
 ### HD textures (optional)
 
-The game looks much sharper with the **MK64 Reloaded** HD texture pack by GhostlyDark.
+The game looks much sharper with the **MK64 Reloaded** texture packs by GhostlyDark. The setup downloads both the HD (1080p, 424 MB) and 4K (1.15 GB) packs into the `mods` folder unless you untick them. Choose between them in **Options > VIDEO SETTINGS > GRAPHICS**: REGULAR (no pack), HD or 4K. The game restarts to apply the change.
+
+To add them by hand instead:
 
 1. Open the [MK64 Reloaded v2026.04.03 release](https://github.com/GhostlyDark/MK64-Reloaded/releases/tag/v2026.04.03).
 2. Download **only a file with `sk` in its name** (those are the SpaghettiKart versions; the others are for other emulators):
-   - [`mk64-reloaded-v2026.04.03-sk-hd.o2r`](https://github.com/GhostlyDark/MK64-Reloaded/releases/download/v2026.04.03/mk64-reloaded-v2026.04.03-sk-hd.o2r) (HD, 424 MB), or
+   - [`mk64-reloaded-v2026.04.03-sk-hd.o2r`](https://github.com/GhostlyDark/MK64-Reloaded/releases/download/v2026.04.03/mk64-reloaded-v2026.04.03-sk-hd.o2r) (HD, 424 MB), and/or
    - [`mk64-reloaded-v2026.04.03-sk-4k.o2r`](https://github.com/GhostlyDark/MK64-Reloaded/releases/download/v2026.04.03/mk64-reloaded-v2026.04.03-sk-4k.o2r) (4K, 1.15 GB).
 3. Put the `.o2r` file in the **`mods`** folder inside the game folder (by default `%LOCALAPPDATA%\SpaghettiKart-LAN8\mods`). Create the `mods` folder if it isn't there. Don't unzip or rename the file.
-4. Restart the game.
+4. Restart the game and pick it under GRAPHICS.
 
 ## Screenshots
 
