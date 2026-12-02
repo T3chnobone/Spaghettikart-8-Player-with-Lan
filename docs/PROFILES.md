@@ -31,7 +31,10 @@
   Times are saved under each player's profile. As each player crosses the
   line, the course's best times and best lap show over their own screen and
   update as the others finish; once everyone is done the full board fills the
-  screen. Course records also show who drove the single fastest lap.
+  screen. Course records also show who drove the single fastest lap. With
+  1 player no extra board is shown: the game's own BEST RECORDS panel is
+  used, and the time is still saved under the profile. The boards use the
+  game's records style: black background, yellow headings, green times.
 - TIME TRIAL ghosts (1 player): every run is kept as the profile's ghost for
   that course when it beats their own best (pausing, Lakitu and so on no longer
   stop it saving). On the course select, Left/Right under the course picture
@@ -44,8 +47,11 @@
 - BATTLE has no HUD layouts to cycle (C-Right does nothing): speed and race
   positions mean nothing there.
 - Every player can zoom their own camera out (C-Up / right stick up).
-- The DATA screen's top 10 page, the track records and the LAN setup screen
-  fill the whole window in widescreen.
+- DATA opens a records page per track, starting with Luigi Raceway: the
+  track's picture and best lap on the left, its top 10 on the right.
+  Left/Right (D-pad, stick, L/R) go through all 16 tracks, B goes back.
+- The DATA page, the track records and the LAN setup screen fill the whole
+  window in widescreen.
 - Split-screen HUD, like the original game:
   - 2 players: item box top centre, place bottom left, lap top left with the
     rank icons, minimap bottom right (C-Right turns it on and off). No TIME or
