@@ -1,4 +1,4 @@
-From 052f730c7eab784fab6176d15ce847e92d14c732 Mon Sep 17 00:00:00 2001
+From 400de9ff10e2fd84e4edd3e4a77e3672d4d4130e Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -31,7 +31,7 @@ the right face button goes back in menus.
  src/port/couch/couch.h                   |   25 +
  src/port/leaderboard/Leaderboard.cpp     |   45 +-
  src/port/leaderboard/Leaderboard.h       |   16 +-
- src/port/leaderboard/LeaderboardGame.cpp |  559 ++++++---
+ src/port/leaderboard/LeaderboardGame.cpp |  559 +++++---
  src/port/leaderboard/leaderboard_game.h  |    3 +
  src/port/localplay/ViewLayout.cpp        |    6 +
  src/port/localplay/localplay.cpp         |   96 ++
@@ -40,7 +40,7 @@ the right face button goes back in menus.
  src/port/netplay/Netplay.cpp             |    1 -
  src/port/netplay/netrace.c               |    5 +-
  src/port/profiles/ProfileGhosts.cpp      |  290 +++++
- src/port/profiles/Profiles.cpp           | 1407 ++++++++++++++++++++++
+ src/port/profiles/Profiles.cpp           | 1478 ++++++++++++++++++++++
  src/port/profiles/profile_ghosts.h       |   43 +
  src/port/profiles/profiles.h             |   61 +
  src/port/textures/CustomTextures.cpp     |    4 +-
@@ -61,7 +61,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 50 files changed, 3988 insertions(+), 498 deletions(-)
+ 50 files changed, 4059 insertions(+), 498 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -3822,10 +3822,10 @@ index 000000000..2180c163d
 +}
 diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
 new file mode 100644
-index 000000000..e18a7fd1b
+index 000000000..80f2788cd
 --- /dev/null
 +++ b/src/port/profiles/Profiles.cpp
-@@ -0,0 +1,1407 @@
+@@ -0,0 +1,1478 @@
 +// Player profiles, joining on the main menu, and the CREATE PROFILE screen.
 +// See profiles.h.
 +
@@ -4030,13 +4030,13 @@ index 000000000..e18a7fd1b
 +} sPage;
 +constexpr int kPageRows = 6;
 +// VIDEO SETTINGS: resolution, HD graphics, anti-aliasing, full screen, span
-+// the window across monitors.
++// the window across monitors, VSync, renderer API.
 +struct VideoPanel {
 +    bool open = false;
 +    int cursor = 0;
 +    bool waitRelease = false;
 +} sVideo;
-+constexpr int kVideoRows = 5;
++constexpr int kVideoRows = 7;
 +const float kResolutions[] = { 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f };
 +const int kMsaa[] = { 1, 2, 4, 8 };
 +
@@ -4512,6 +4512,35 @@ index 000000000..e18a7fd1b
 +    return best;
 +}
 +
++#ifndef CVAR_VSYNC_ENABLED
++#define CVAR_VSYNC_ENABLED "gVsyncEnabled"
++#endif
++
++// Renderer API: the one in the config (used from the next start), or the
++// running one when the config names none.
++int ConfigBackend() {
++    auto ctx = Ship::Context::GetRawInstance();
++    auto window = GameWindow();
++    if (!ctx || !window) {
++        return -1;
++    }
++    int id = ctx->GetConfig()->GetInt("Window.Backend.Id", -1);
++    return window->IsAvailableWindowBackend(id) ? id : window->GetWindowBackend();
++}
++
++const char* BackendName(int id) {
++    switch (id) {
++        case 1:
++            return "DIRECTX";
++        case 2:
++            return "OPENGL";
++        case 3:
++            return "METAL";
++        default:
++            return "UNKNOWN";
++    }
++}
++
 +void VideoChange(int row, int step) {
 +    auto window = GameWindow();
 +    switch (row) {
@@ -4546,7 +4575,35 @@ index 000000000..e18a7fd1b
 +                window->ToggleFullscreen();
 +            }
 +            break;
-+        default:
++        case 5:
++            if (!window || !window->CanDisableVerticalSync()) {
++                play_sound2(SOUND_MENU_FILE_NOT_FOUND);
++                return;
++            }
++            CVarSetInteger(CVAR_VSYNC_ENABLED, CVarGetInteger(CVAR_VSYNC_ENABLED, 1) ? 0 : 1);
++            break;
++        case 6: {
++            auto list = window ? window->GetAvailableWindowBackends() : nullptr;
++            if (!list || list->size() < 2) {
++                play_sound2(SOUND_MENU_FILE_NOT_FOUND);
++                return;
++            }
++            int cur = ConfigBackend();
++            int n = (int) list->size();
++            int at = 0;
++            for (int i = 0; i < n; i++) {
++                if ((*list)[i] == cur) {
++                    at = i;
++                }
++            }
++            int next = (*list)[((at + step) % n + n) % n];
++            auto config = Ship::Context::GetRawInstance()->GetConfig();
++            config->SetInt("Window.Backend.Id", next);
++            config->SetString("Window.Backend.Name", next == 1 ? "DirectX" : next == 2 ? "OpenGL" : "Metal");
++            config->Save();
++            break;
++        }
++        case 4:
 +            // The same setting as Local Play > Span the game window across
 +            // the ticked monitors; the window follows it at once.
 +            if (LocalPlay::Monitors().size() < 2) {
@@ -4584,7 +4641,14 @@ index 000000000..e18a7fd1b
 +        }
 +        case 3:
 +            return (window && window->IsFullscreen()) ? "ON" : "OFF";
-+        default:
++        case 5:
++            if (window && !window->CanDisableVerticalSync()) {
++                return "ALWAYS ON";
++            }
++            return CVarGetInteger(CVAR_VSYNC_ENABLED, 1) ? "ON" : "OFF";
++        case 6:
++            return BackendName(ConfigBackend());
++        case 4:
 +            if (LocalPlay::Monitors().size() < 2) {
 +                return "ONE MONITOR";
 +            }
@@ -4594,6 +4658,11 @@ index 000000000..e18a7fd1b
 +
 +bool GraphicsNeedsRestart() {
 +    return TexturePackSetting() != TexturePackLoaded();
++}
++
++bool RendererNeedsRestart() {
++    auto window = GameWindow();
++    return window && ConfigBackend() != window->GetWindowBackend();
 +}
 +
 +// Start the game again (same exe and command line) and close this one, so a
@@ -4649,7 +4718,7 @@ index 000000000..e18a7fd1b
 +    if (e.stepX != 0) {
 +        VideoChange(sVideo.cursor, e.stepX);
 +    } else if (e.pressed & (A_BUTTON | START_BUTTON)) {
-+        if (sVideo.cursor == 1 && GraphicsNeedsRestart()) {
++        if ((sVideo.cursor == 1 || sVideo.cursor == 6) && (GraphicsNeedsRestart() || RendererNeedsRestart())) {
 +#ifdef _WIN32
 +            play_sound2(SOUND_MENU_SELECT);
 +            RestartGame();
@@ -5064,15 +5133,15 @@ index 000000000..e18a7fd1b
 +    }
 +    if (sVideo.open) {
 +        static const char* const kNames[kVideoRows] = { "RESOLUTION", "GRAPHICS", "ANTI-ALIASING", "FULL SCREEN",
-+                                                           "SPAN MONITORS" };
++                                                           "SPAN MONITORS", "VSYNC", "RENDERER" };
 +        gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
 +        Panel(26, 46, 294, 206, 230);
 +        TextCentered(160, 70, "VIDEO SETTINGS", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.9f);
 +        for (int i = 0; i < kVideoRows; i++) {
-+            int y = 94 + i * 17;
++            int y = 89 + i * 14;
 +            bool cur = i == sVideo.cursor;
 +            if (cur) {
-+                Box(34, y - 12, 286, y + 3, 255, 225, 74, (gGlobalTimer % 20) < 10 ? 120 : 80);
++                Box(34, y - 11, 286, y + 2, 255, 225, 74, (gGlobalTimer % 20) < 10 ? 120 : 80);
 +            }
 +            Text(40, y, kNames[i], cur ? TEXT_YELLOW : TEXT_GREEN, 0.6f);
 +            std::string value = VideoValue(i);
@@ -5082,14 +5151,16 @@ index 000000000..e18a7fd1b
 +                Arrow(271, y - 4, 1, 255, 216, 0, 255);
 +            }
 +        }
-+        if (GraphicsNeedsRestart()) {
++        if (GraphicsNeedsRestart() || RendererNeedsRestart()) {
++            const char* what = GraphicsNeedsRestart() ? (RendererNeedsRestart() ? "GRAPHICS AND RENDERER" : "GRAPHICS")
++                                                      : "RENDERER";
 +#ifdef _WIN32
-+            TextCentered(160, 181, "GRAPHICS - PRESS A TO RESTART THE GAME AND APPLY", TEXT_RED, 0.42f);
++            TextCentered(160, 183, std::string(what) + " - A ON IT RESTARTS THE GAME TO APPLY", TEXT_RED, 0.4f);
 +#else
-+            TextCentered(160, 181, "GRAPHICS - RESTART THE GAME TO APPLY", TEXT_RED, 0.42f);
++            TextCentered(160, 183, std::string(what) + " - RESTART THE GAME TO APPLY", TEXT_RED, 0.4f);
 +#endif
 +        }
-+        TextCentered(160, 192, "UP DOWN CHOOSE   LEFT RIGHT CHANGE   B BACK", TEXT_YELLOW, 0.42f);
++        TextCentered(160, 195, "UP DOWN CHOOSE   LEFT RIGHT CHANGE   B BACK", TEXT_YELLOW, 0.42f);
 +        return;
 +    }
 +}

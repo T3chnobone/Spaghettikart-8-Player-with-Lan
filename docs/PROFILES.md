@@ -95,7 +95,8 @@
   - GRAPHICS: REGULAR, HD or 4K. REGULAR loads no texture pack, HD loads
     GhostlyDark's MK64 Reloaded 1080p pack (`...-sk-hd.o2r`) and 4K loads the
     4K one (`...-sk-4k.o2r`) from the mods folder. Other mods always load. The
-    pack is picked when the game starts, so after a change A restarts the game.
+    pack is picked when the game starts, so after a change A on the row restarts
+    the game.
     "MISSING" means that pack isn't in the mods folder. The setup downloads
     both packs (optional, ticked by default).
   - ANTI-ALIASING: off, 2x, 4x, 8x.
@@ -103,5 +104,8 @@
   - SPAN MONITORS: on or off. Stretches the game window across the monitors
     ticked in the Local Play settings (all of them by default). Shows ONE
     MONITOR when only one is connected.
+  - VSYNC: on or off (ALWAYS ON where the renderer can't turn it off).
+  - RENDERER: DIRECTX or OPENGL (whichever this PC offers). Used from the next
+    start: A on the row restarts the game, as for GRAPHICS.
 
 Profiles are kept in profiles.json next to Spaghettify.exe.
