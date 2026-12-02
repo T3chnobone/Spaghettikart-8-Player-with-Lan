@@ -1,4 +1,4 @@
-From 72ceb428b6a8fc1a508e332b5d754822a1803bc1 Mon Sep 17 00:00:00 2001
+From 6a467f4dc86048d045b2e9fda2090d1e9d3639aa Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -22,16 +22,16 @@ the right face button goes back in menus.
  src/data/textures.c                      |   10 +-
  src/engine/mods/ModManager.cpp           |   55 +
  src/engine/mods/ModManager.h             |   10 +-
- src/menu_items.c                         |  778 ++++++++----
+ src/menu_items.c                         |  777 ++++++++----
  src/menu_items.h                         |    4 +
  src/menus.c                              |   97 +-
  src/player_controller.c                  |   12 +
  src/port/couch/CouchParty.cpp            |  174 ++-
- src/port/couch/LanSetup.cpp              |    5 +-
+ src/port/couch/LanSetup.cpp              |   16 +-
  src/port/couch/couch.h                   |   25 +
  src/port/leaderboard/Leaderboard.cpp     |   45 +-
  src/port/leaderboard/Leaderboard.h       |   16 +-
- src/port/leaderboard/LeaderboardGame.cpp |  559 +++++---
+ src/port/leaderboard/LeaderboardGame.cpp |  561 +++++---
  src/port/leaderboard/leaderboard_game.h  |    3 +
  src/port/localplay/ViewLayout.cpp        |    6 +
  src/port/localplay/localplay.cpp         |   96 ++
@@ -45,9 +45,11 @@ the right face button goes back in menus.
  src/port/profiles/profiles.h             |   61 +
  src/port/textures/CustomTextures.cpp     |    4 +-
  src/port/textures/custom_textures.h      |    5 +
- src/port/ui/GameDraw.h                   |   25 +
+ src/port/ui/ButtonIcons.cpp              |  173 +++
+ src/port/ui/GameDraw.h                   |  116 ++
  src/port/ui/LeaderboardWindow.cpp        |    2 +-
  src/port/ui/PortMenu.cpp                 |    7 -
+ src/port/ui/button_icons.h               |   37 +
  src/racing/actors.c                      |    4 +-
  src/racing/race_logic.c                  |  101 +-
  src/racing/race_logic.h                  |    2 +
@@ -61,11 +63,13 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 50 files changed, 4038 insertions(+), 499 deletions(-)
+ 52 files changed, 4345 insertions(+), 505 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
  create mode 100644 src/port/profiles/profiles.h
+ create mode 100644 src/port/ui/ButtonIcons.cpp
+ create mode 100644 src/port/ui/button_icons.h
 
 diff --git a/libultraship b/libultraship
 index 3a50a0a57..c7afa041d 160000
@@ -469,12 +473,13 @@ index af0baa2e9..9d601da64 100644
 +bool TexturePackInstalled(int kind);
 +int TexturePackLoaded(); // the choice the game started with (a change needs a restart)
 diff --git a/src/menu_items.c b/src/menu_items.c
-index fa4cbabdf..ed5b69686 100644
+index fa4cbabdf..429844c06 100644
 --- a/src/menu_items.c
 +++ b/src/menu_items.c
-@@ -1,8 +1,11 @@
+@@ -1,8 +1,12 @@
 +#include <math.h>
 +#include "port/profiles/profile_ghosts.h"
++#include "port/ui/button_icons.h"
  #include "port/couch/couch.h"
  #include "port/localplay/localplay.h"
  #include "port/leaderboard/leaderboard_game.h"
@@ -484,7 +489,7 @@ index fa4cbabdf..ed5b69686 100644
  #include <libultraship.h>
  #include <stdio.h>
  #include "port/netplay/netrace.h"
-@@ -102,6 +105,8 @@ s32 D_8018E840[4]; // This may all be one big array.
+@@ -102,6 +106,8 @@ s32 D_8018E840[4]; // This may all be one big array.
  s32 D_8018E850[2]; // This is probably incorrect. Fix after decomping code.
  s32 D_8018E858[2];
  s8 gTextColor;
@@ -493,7 +498,7 @@ index fa4cbabdf..ed5b69686 100644
  s32 D_8018E864_pad;
  OSPfs gControllerPak1FileHandle;
  OSPfs gControllerPak2FileHandle;
-@@ -121,7 +126,7 @@ s32 sIntroLogoTimer;
+@@ -121,7 +127,7 @@ s32 sIntroLogoTimer;
  
  Unk_D_800E70A0 D_800E70A0[] = {
      { 0x3d, 0x11, 0x00, 0x00 }, { 0x15, 0x3e, 0x00, 0x00 }, { 0x5c, 0x3e, 0x00, 0x00 },
@@ -502,7 +507,7 @@ index fa4cbabdf..ed5b69686 100644
      { 0x15, 0xc8, 0x00, 0x00 }, { 0x55, 0xc8, 0x00, 0x00 }, { 0x00, 0x00, 0x00, 0x00 },
  };
  
-@@ -2620,6 +2625,7 @@ void func_80094A64(UNUSED struct GfxPool* pool) {
+@@ -2620,6 +2626,7 @@ void func_80094A64(UNUSED struct GfxPool* pool) {
              break;
      }
      leaderboard_render_menus(); // DATA screen: the top 10 page
@@ -510,7 +515,7 @@ index fa4cbabdf..ed5b69686 100644
  
      func_8009CA2C();
      gCycleFlashMenu += 1;
-@@ -4775,6 +4781,13 @@ Gfx* print_letter(Gfx* arg0, MenuTexture* glyphTexture, f32 arg2, f32 arg3, s32
+@@ -4775,6 +4782,13 @@ Gfx* print_letter(Gfx* arg0, MenuTexture* glyphTexture, f32 arg2, f32 arg3, s32
                  switch (mode) {
                      case 1:
                          gSPDisplayList(arg0++, D_020077F8);
@@ -524,7 +529,7 @@ index fa4cbabdf..ed5b69686 100644
                          arg0 = func_80095BD0(arg0, var_s0->textureData, var_s0->dX + arg2, var_s0->dY + arg3,
                                               var_s0->width, var_s0->height, scaleX, scaleY);
                          break;
-@@ -6431,6 +6444,8 @@ static void draw_version(void) {
+@@ -6431,6 +6445,8 @@ static void draw_version(void) {
  // https://decomp.me/scratch/MatRp
  // Biggest diff left is in the case 0x12 though 0x19 handling. Not really sure what's going on there
  // There's also a diff in the handling of gTextNoController in case 0x4. Not sure what's going on there either
@@ -533,7 +538,7 @@ index fa4cbabdf..ed5b69686 100644
  void render_menus(MenuItem* arg0) {
      s32 var_a1 = 0;
      s32 var_v1 = 0;
-@@ -6562,13 +6577,23 @@ void render_menus(MenuItem* arg0) {
+@@ -6562,13 +6578,23 @@ void render_menus(MenuItem* arg0) {
                                       gBackgroundColor[arg0->type - MAIN_MENU_BACKGROUND].blue,
                                       gBackgroundColor[arg0->type - MAIN_MENU_BACKGROUND].alpha);
                  gSPGrayscale(gDisplayListHead++, true);
@@ -559,7 +564,7 @@ index fa4cbabdf..ed5b69686 100644
                  if (CVarGetInteger("gShowSpaghettiVersion", true)) {
                      draw_version();
                      draw_debug();
-@@ -6580,21 +6605,33 @@ void render_menus(MenuItem* arg0) {
+@@ -6580,21 +6606,33 @@ void render_menus(MenuItem* arg0) {
              case MENU_ITEM_UI_4P_GAME:
                  var_a1 = arg0->type - MENU_ITEM_UI_1P_GAME;
                  func_800A8270(var_a1, arg0);
@@ -605,7 +610,7 @@ index fa4cbabdf..ed5b69686 100644
                  break;
              case MENU_ITEM_UI_OK:
                  func_800A8564(arg0);
-@@ -6696,8 +6733,10 @@ void render_menus(MenuItem* arg0) {
+@@ -6696,8 +6734,10 @@ void render_menus(MenuItem* arg0) {
              case CHARACTER_SELECT_MENU_3P_CURSOR:
              case CHARACTER_SELECT_MENU_4P_CURSOR:
                  temp_a0 = arg0->type - CHARACTER_SELECT_MENU_1P_CURSOR;
@@ -618,7 +623,7 @@ index fa4cbabdf..ed5b69686 100644
                      break;
                  }
                  if (gCharacterGridSelections[temp_a0]) {
-@@ -6738,6 +6777,7 @@ void render_menus(MenuItem* arg0) {
+@@ -6738,6 +6778,7 @@ void render_menus(MenuItem* arg0) {
              case CHARACTER_SELECT_MENU_WARIO:
              case CHARACTER_SELECT_MENU_BOWSER:
                   func_800A12BC(arg0, D_800E7D54[arg0->type - CHARACTER_SELECT_MENU_MARIO]);
@@ -626,7 +631,7 @@ index fa4cbabdf..ed5b69686 100644
                  /* fallthrough */
              case MENU_ITEM_TYPE_0A0:
              case MENU_ITEM_TYPE_0A1:
-@@ -7178,6 +7218,23 @@ void func_800A0EB8(UNUSED MenuItem* arg0, s32 arg1) {
+@@ -7178,6 +7219,23 @@ void func_800A0EB8(UNUSED MenuItem* arg0, s32 arg1) {
      gDisplayListHead = render_menu_textures(gDisplayListHead, D_0200184C, (s32) temp_v0->column, (s32) temp_v0->row);
  }
  
@@ -650,7 +655,7 @@ index fa4cbabdf..ed5b69686 100644
  // Fade alpha of a main menu column, as the stock pictures fade.
  static s32 couch_party_column_alpha(MenuItem* arg0) {
      s32 alpha = 255;
-@@ -7201,8 +7258,7 @@ void draw_couch_party_column_picture(MenuItem* arg0, s32 column) {
+@@ -7201,8 +7259,7 @@ void draw_couch_party_column_picture(MenuItem* arg0, s32 column) {
      MenuTexture* picture = seg2_menu_3p_column; // its first entry is the 64x54 picture
      s32 alpha = couch_party_column_alpha(arg0);
  
@@ -660,7 +665,7 @@ index fa4cbabdf..ed5b69686 100644
                                             arg0->column + picture->dX, arg0->row + picture->dY, picture->width,
                                             picture->height, 255, 255, 255, alpha);
      // The rows below the picture, and the arrow (stock drawing, minus the picture).
-@@ -7240,10 +7296,8 @@ void draw_couch_party_column_title(MenuItem* arg0, char* line1, char* line2) {
+@@ -7240,10 +7297,8 @@ void draw_couch_party_column_title(MenuItem* arg0, char* line1, char* line2) {
      if (alpha < 128) {
          return;
      }
@@ -673,7 +678,7 @@ index fa4cbabdf..ed5b69686 100644
      print_text1_center_mode_1(x + 32, y + 22, line1, 0, 0.62f, 0.75f);
      print_text1_center_mode_1(x + 32, y + 40, line2, 0, 0.62f, 0.75f);
  }
-@@ -7399,6 +7453,19 @@ void func_800A15EC(MenuItem* arg0) {
+@@ -7399,6 +7454,19 @@ void func_800A15EC(MenuItem* arg0) {
      }
  }
  
@@ -693,7 +698,7 @@ index fa4cbabdf..ed5b69686 100644
  void func_800A1780(MenuItem* arg0) {
      RGBA16* temp_a1;
      RGBA16* temp_v1;
-@@ -7579,16 +7646,36 @@ void func_800A1FB0(MenuItem* arg0) {
+@@ -7579,16 +7647,36 @@ void func_800A1FB0(MenuItem* arg0) {
          case SUB_MENU_OPTION_SOUND_MODE:
          case SUB_MENU_OPTION_COPY_CONTROLLER_PAK:
          case SUB_MENU_OPTION_ERASE_ALL_DATA:
@@ -738,7 +743,7 @@ index fa4cbabdf..ed5b69686 100644
              break;
          case SUB_MENU_ERASE_QUIT:
          case SUB_MENU_ERASE_ERASE:
-@@ -8089,6 +8176,77 @@ void time_trials_finish_text_render(MenuItem* arg0) {
+@@ -8089,6 +8177,77 @@ void time_trials_finish_text_render(MenuItem* arg0) {
      render_lap_times(TIME_TRIAL_1LAP_RECORD, 0xAA - arg0->column, arg0->row + 0xE1);
  }
  
@@ -816,7 +821,7 @@ index fa4cbabdf..ed5b69686 100644
  void func_800A3E60(MenuItem* arg0) {
      UNUSED s32 stackPadding0;
      Unk_D_800E70A0 sp84;
-@@ -8194,9 +8352,14 @@ void func_800A3E60(MenuItem* arg0) {
+@@ -8194,9 +8353,14 @@ void func_800A3E60(MenuItem* arg0) {
          case 20:
          case 21:
              if (var_s1 && var_s1) {}
@@ -834,7 +839,7 @@ index fa4cbabdf..ed5b69686 100644
              }
              for (var_s1 = 0; var_s1 < 2; var_s1++) {
                  text_rainbow_effect(arg0->state - 0x14, var_s1, 1);
-@@ -8215,6 +8378,9 @@ void func_800A3E60(MenuItem* arg0) {
+@@ -8215,6 +8379,9 @@ void func_800A3E60(MenuItem* arg0) {
                  print_text_mode_1(0x000000AA, (0xD * var_s1) + 0x93, D_800E7A80[var_s1], 0, 0.75f, 0.75f);
              }
              break;
@@ -844,7 +849,7 @@ index fa4cbabdf..ed5b69686 100644
      }
      switch (arg0->state) {
          case 5:
-@@ -8382,7 +8548,52 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
+@@ -8382,7 +8549,50 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
      print_text1_center_mode_1(arg0->column - 3, arg0->row, gTextMenuAnnounceGhost, 0, 0.85f, 0.85f);
  }
  
@@ -878,14 +883,12 @@ index fa4cbabdf..ed5b69686 100644
 +    if (sRetireConfirm) {
 +        text_rainbow_effect(0, 0, TEXT_GREEN);
 +        print_text1_center_mode_1(160, 134, "RETIRE?", 0, 0.9f, 0.9f);
-+        set_text_color(TEXT_YELLOW);
-+        print_text1_center_mode_1(160, 162, "A YES   B NO", 0, 0.5f, 0.5f);
++        game_draw_prompt(160.0f, 163, "{A} YES   {B} NO", TEXT_YELLOW, 0.5f);
 +        return;
 +    }
 +    text_rainbow_effect(0, 0, TEXT_GREEN);
 +    print_text1_center_mode_1(160, 134, "RETIRE", 0, 0.9f, 0.9f);
-+    set_text_color(TEXT_YELLOW);
-+    print_text1_center_mode_1(160, 162, "A RETIRE   START CONTINUE", 0, 0.5f, 0.5f);
++    game_draw_prompt(160.0f, 163, "{A} RETIRE   {START} CONTINUE", TEXT_YELLOW, 0.5f);
 +}
 +
  void render_pause_menu(MenuItem* arg0) {
@@ -897,7 +900,7 @@ index fa4cbabdf..ed5b69686 100644
      if (gIsGamePaused != 0) {
          switch (gModeSelection) {
              case TIME_TRIALS:
-@@ -8398,6 +8609,7 @@ void render_pause_menu(MenuItem* arg0) {
+@@ -8398,6 +8608,7 @@ void render_pause_menu(MenuItem* arg0) {
                  render_pause_battle(arg0);
                  break;
          }
@@ -905,7 +908,7 @@ index fa4cbabdf..ed5b69686 100644
      }
  }
  
-@@ -8789,9 +9001,14 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
+@@ -8789,9 +9000,14 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
                  break;
              case 35:
              case 36:
@@ -923,7 +926,7 @@ index fa4cbabdf..ed5b69686 100644
                  }
                  for (var_s1 = 0; var_s1 < 2; var_s1++) {
                      text_rainbow_effect(arg0->state - 0x23, var_s1, TEXT_GREEN);
-@@ -8810,6 +9027,9 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
+@@ -8810,6 +9026,9 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
                      print_text_mode_1(0x0000005D, (0xD * var_s1) + 0x6E, D_800E7A80[var_s1], 0, 0.8f, 0.8f);
                  }
                  break;
@@ -933,7 +936,7 @@ index fa4cbabdf..ed5b69686 100644
          }
          switch (arg0->state) {
              case 11:
-@@ -8891,9 +9111,17 @@ void func_800A6154(MenuItem* arg0) {
+@@ -8891,9 +9110,17 @@ void func_800A6154(MenuItem* arg0) {
  // Players on the VS / Battle results: the couch party's players while its
  // results are up (races run as 1P), otherwise the stock player count.
  static s32 results_player_count(void) {
@@ -951,7 +954,7 @@ index fa4cbabdf..ed5b69686 100644
  // Couch Party with 5-8 players: the four portraits don't fit, so the results
  // list everyone's place, player number, driver and wins in the game's font.
  static void couch_results_standings(MenuItem* arg0) {
-@@ -8917,6 +9145,18 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8917,6 +9144,18 @@ static void couch_results_standings(MenuItem* arg0) {
              set_text_color(TEXT_BLUE);
          }
          print_text_mode_1(0x30, row, (char*) sPlaceNames[place], 0, 0.7f, 0.7f);
@@ -970,7 +973,7 @@ index fa4cbabdf..ed5b69686 100644
          sprintf(text, "%dP", player + 1);
          print_text_mode_1(0x5C, row, text, 0, 0.7f, 0.7f);
          print_text_mode_1(0x80, row, D_800E76A8[character & 7], 0, 0.7f, 0.7f);
-@@ -8925,6 +9165,16 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8925,6 +9164,16 @@ static void couch_results_standings(MenuItem* arg0) {
      }
  }
  
@@ -987,7 +990,7 @@ index fa4cbabdf..ed5b69686 100644
  void func_800A638C(MenuItem* arg0) {
      UNUSED s32 temp_a0;
      s32 var_a1;
-@@ -8936,11 +9186,11 @@ void func_800A638C(MenuItem* arg0) {
+@@ -8936,11 +9185,11 @@ void func_800A638C(MenuItem* arg0) {
          gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 0x0000013F, 0x000000EF, 0, 0, 0, arg0->param1);
          set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_2);
          gDPSetPrimColor(gDisplayListHead++, 0, 0, 0x00, 0x00, 0x00, (arg0->param1 * 0xFF) / 100);
@@ -1001,7 +1004,7 @@ index fa4cbabdf..ed5b69686 100644
      }
      switch (arg0->state) {
          default:
-@@ -9899,7 +10149,15 @@ void func_800A874C(MenuItem* arg0) {
+@@ -9899,7 +10148,15 @@ void func_800A874C(MenuItem* arg0) {
      get_time_record_centiseconds(temp_s1, buffer);
      text_draw(arg0->column + 0x29, arg0->row + 0x21, buffer, 0, 0.6f, 0.65f);
      var_s2 = (u32) temp_s1 < 0x927C0U ? var_s2 >> 0x14 : 8;
@@ -1018,7 +1021,7 @@ index fa4cbabdf..ed5b69686 100644
  }
  
  void func_800A890C(s32 arg0, MenuItem* arg1) {
-@@ -10033,6 +10291,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
+@@ -10033,6 +10290,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
              }
              break;
      }
@@ -1028,7 +1031,7 @@ index fa4cbabdf..ed5b69686 100644
  }
  
  void func_800A90D4(UNUSED s32 arg0, MenuItem* arg1) {
-@@ -10871,6 +11132,91 @@ void func_800AAB90(MenuItem* arg0) {
+@@ -10871,6 +11131,91 @@ void func_800AAB90(MenuItem* arg0) {
      }
  }
  
@@ -1120,7 +1123,7 @@ index fa4cbabdf..ed5b69686 100644
  // Where a picked character's portrait goes once everyone has picked. Stock:
  // the 1-4 player spots. Couch Party: where that player's view will be on the
  // split screen, so everyone can see where they'll be racing.
-@@ -10941,28 +11287,91 @@ void func_800AAC18(MenuItem* arg0) {
+@@ -10941,28 +11286,91 @@ void func_800AAC18(MenuItem* arg0) {
  
  // Couch Party cursors, for all 8 players: a thick frame in the player's colour
  // around the highlighted portrait and a numbered tag in its corner.
@@ -1225,7 +1228,7 @@ index fa4cbabdf..ed5b69686 100644
          s32 t = gGlobalTimer % 16;
          alpha = 0x9F + ((t >= 8) ? ((16 - t) * 12) : (t * 12));
          if (alpha > 255) {
-@@ -10978,29 +11387,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
+@@ -10978,29 +11386,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
          gDisplayListHead = custom_texture_draw(gDisplayListHead, CUSTOM_TEX_CHARACTER_HIGHLIGHT, x0, y0, x1 - x0,
                                                 y1 - y0, c[0], c[1], c[2], alpha);
      } else {
@@ -1276,7 +1279,7 @@ index fa4cbabdf..ed5b69686 100644
  }
  
  void update_couch_cursor(MenuItem* arg0) {
-@@ -12201,84 +12610,7 @@ void func_800AD2E8(MenuItem* arg0) {
+@@ -12201,84 +12609,7 @@ void func_800AD2E8(MenuItem* arg0) {
                  }
                  if (gControllerOne->buttonPressed & (A_BUTTON | START_BUTTON)) {
                      if (arg0->state == 10) {
@@ -1362,7 +1365,7 @@ index fa4cbabdf..ed5b69686 100644
                      } else {
                          arg0->param1 = arg0->state;
                          gTimeTrialsResultCursorSelection = arg0->state;
-@@ -12299,6 +12631,7 @@ void func_800AD2E8(MenuItem* arg0) {
+@@ -12299,6 +12630,7 @@ void func_800AD2E8(MenuItem* arg0) {
          case 15:
          case 16:
          case 26:
@@ -1370,7 +1373,7 @@ index fa4cbabdf..ed5b69686 100644
              if (gControllerOne->buttonPressed & 0xD000) {
                  arg0->state = 0x0000000A;
                  play_sound2(SOUND_MENU_GO_BACK);
-@@ -12385,10 +12718,21 @@ void func_800AD2E8(MenuItem* arg0) {
+@@ -12385,10 +12717,21 @@ void func_800AD2E8(MenuItem* arg0) {
                  }
              }
              if (gControllerOne->buttonPressed & 0x4000) {
@@ -1393,7 +1396,7 @@ index fa4cbabdf..ed5b69686 100644
              if (gControllerOne->buttonPressed & 0x9000) {
                  if (arg0->state == 21) {
                      arg0->state = 25;
-@@ -12474,6 +12818,44 @@ void func_800ADF48(MenuItem* arg0) {
+@@ -12474,6 +12817,44 @@ void func_800ADF48(MenuItem* arg0) {
      UNUSED s32 stackPadding;
      struct Controller* controller;
  
@@ -1438,7 +1441,7 @@ index fa4cbabdf..ed5b69686 100644
      if (gIsGamePaused != 0) {
          switch (arg0->state) {
              case 0:
-@@ -12605,83 +12987,7 @@ void func_800AE218(MenuItem* arg0) {
+@@ -12605,83 +12986,7 @@ void func_800AE218(MenuItem* arg0) {
                  }
                  if (gControllerOne->buttonPressed & 0x9000) {
                      if (arg0->state == 0x00000010) {
@@ -1523,7 +1526,7 @@ index fa4cbabdf..ed5b69686 100644
                      } else {
                          func_8009DFE0(0x0000001E);
                          play_sound2(SOUND_MENU_OK_CLICKED);
-@@ -12701,6 +13007,7 @@ void func_800AE218(MenuItem* arg0) {
+@@ -12701,6 +13006,7 @@ void func_800AE218(MenuItem* arg0) {
          case 25:
          case 26:
          case 41:
@@ -1531,7 +1534,7 @@ index fa4cbabdf..ed5b69686 100644
              if (gControllerOne->buttonPressed & 0xD000) {
                  arg0->state = 0x00000010;
                  play_sound2(SOUND_MENU_GO_BACK);
-@@ -12785,8 +13092,17 @@ void func_800AE218(MenuItem* arg0) {
+@@ -12785,8 +13091,17 @@ void func_800AE218(MenuItem* arg0) {
                  }
              }
              if (gControllerOne->buttonPressed & 0x4000) {
@@ -2134,10 +2137,18 @@ index 5ee4b503c..c5c1cf067 100644
      for (size_t i = 0; i < order.size(); i++) {
          int k = order[i];
 diff --git a/src/port/couch/LanSetup.cpp b/src/port/couch/LanSetup.cpp
-index 4342783de..8c9cb8602 100644
+index 4342783de..57ad4c9aa 100644
 --- a/src/port/couch/LanSetup.cpp
 +++ b/src/port/couch/LanSetup.cpp
-@@ -572,8 +572,9 @@ extern "C" void lan_setup_render(void) {
+@@ -415,6 +415,7 @@ void EditInput(uint16_t pressed, int dirX, int dirY) {
+ using GameDraw::Box;
+ using GameDraw::Text;
+ using GameDraw::TextCentered;
++using GameDraw::Prompt;
+ 
+ // A small filled triangle pointing left (dir < 0) or right.
+ void Arrow(int x, int yMid, int dir, int r, int g, int b) {
+@@ -572,8 +573,9 @@ extern "C" void lan_setup_render(void) {
      const bool busy = ClientBusy();
  
      // Backdrop over the character screen.
@@ -2149,6 +2160,25 @@ index 4342783de..8c9cb8602 100644
  
      // Banner.
      Box(70, 6, 250, 28, 255, 216, 0, 255);
+@@ -761,13 +763,13 @@ extern "C" void lan_setup_render(void) {
+     }
+     std::string hint;
+     if (sState.edit == Edit::Name) {
+-        hint = "UP DOWN LETTER   LEFT RIGHT MOVE   B DELETE   START DONE";
++        hint = "{UD} LETTER   {LR} MOVE   {B} DELETE   {START} DONE";
+     } else if (sState.edit != Edit::None) {
+-        hint = "UP DOWN DIGIT   LEFT RIGHT MOVE   A DONE   B CANCEL";
++        hint = "{UD} DIGIT   {LR} MOVE   {A} DONE   {B} CANCEL";
+     } else if (host) {
+-        hint = "UP DOWN CHOOSE   LEFT RIGHT CHANGE   A OK   B BACK   START RACE";
++        hint = "{UD} CHOOSE   {LR} CHANGE   {A} OK   {B} BACK   {START} RACE";
+     } else {
+-        hint = "UP DOWN CHOOSE   A OK   B BACK   Z LOOK AGAIN";
++        hint = "{UD} CHOOSE   {A} OK   {B} BACK   {Z} LOOK AGAIN";
+     }
+-    TextCentered(160, 234, hint, TEXT_YELLOW, 0.42f);
++    Prompt(160, 234, hint, TEXT_YELLOW, 0.42f);
+ }
 diff --git a/src/port/couch/couch.h b/src/port/couch/couch.h
 index 2d258636e..05e1d808a 100644
 --- a/src/port/couch/couch.h
@@ -2307,7 +2337,7 @@ index 537545ad7..5ac4e0b88 100644
      const Board* Get(const std::string& track) const;
      std::vector<std::string> Tracks() const; // tracks with at least one entry
 diff --git a/src/port/leaderboard/LeaderboardGame.cpp b/src/port/leaderboard/LeaderboardGame.cpp
-index fea87e888..f531386ae 100644
+index fea87e888..e5c147091 100644
 --- a/src/port/leaderboard/LeaderboardGame.cpp
 +++ b/src/port/leaderboard/LeaderboardGame.cpp
 @@ -13,6 +13,8 @@
@@ -2794,7 +2824,7 @@ index fea87e888..f531386ae 100644
 +        TextRight(284, 211, FormatTime(board->bestLap.timeCs), lapColor, 0.45f);
 +    }
 +    if (sBoard.lockFrames == 0 && (gGlobalTimer / 20) % 2 == 0) {
-+        TextCentered(160, 222, "PUSH A BUTTON", TEXT_YELLOW, 0.5f);
++        Prompt(160, 223, "PUSH {A}", TEXT_YELLOW, 0.5f);
      }
 -    Text(110, 116, "DRIVER", TEXT_YELLOW, 0.5f);
 -    Text(160, 116, kShortNames[p.entry.character & 7], TEXT_RED, 0.5f);
@@ -2940,7 +2970,7 @@ index fea87e888..f531386ae 100644
 -    TextCentered(160, 204, "UP DOWN LETTER  LEFT RIGHT MOVE  A NEXT  B DELETE", TEXT_YELLOW, 0.42f);
 -    TextCentered(160, 216, std::string("Z USE ") + kShortNames[p.entry.character & 7] + "  START SAVE  START+B SKIP",
 -                 TEXT_YELLOW, 0.42f);
-+    TextCentered(160, 228, "LEFT RIGHT TRACK   B BACK", TEXT_YELLOW, 0.45f);
++    Prompt(160, 229, "{LR} TRACK   {B} BACK", TEXT_YELLOW, 0.45f);
  }
  
  // DATA screen (a track's records): the top 10 page.
@@ -2964,7 +2994,7 @@ index fea87e888..f531386ae 100644
      TextCentered(160, 26, TrackDisplayName(track), TEXT_BLUE_GREEN_RED_CYCLE_1, 0.75f);
      TextCentered(160, 42, "TIME TRIAL  TOP 10", TEXT_YELLOW, 0.55f);
      Panel(26, 50, 294, 214, 200);
-@@ -486,6 +737,10 @@ extern "C" void leaderboard_render_menus(void) {
+@@ -486,10 +737,14 @@ extern "C" void leaderboard_render_menus(void) {
                  }
              }
          }
@@ -2975,6 +3005,11 @@ index fea87e888..f531386ae 100644
          if (bestLap > 0) {
              Text(36, 206, "BEST LAP", TEXT_YELLOW, 0.45f);
              Text(100, 206, FormatTime(bestLap) + "  " + bestLapBy, TEXT_GREEN, 0.45f);
+         }
+     }
+-    TextCentered(160, 230, "Z GAME RECORDS   B BACK", TEXT_YELLOW, 0.45f);
++    Prompt(160, 230, "{Z} GAME RECORDS   {B} BACK", TEXT_YELLOW, 0.45f);
+ }
 diff --git a/src/port/leaderboard/leaderboard_game.h b/src/port/leaderboard/leaderboard_game.h
 index 635ab6db6..341daf28b 100644
 --- a/src/port/leaderboard/leaderboard_game.h
@@ -3798,7 +3833,7 @@ index 000000000..2180c163d
 +}
 diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
 new file mode 100644
-index 000000000..80f2788cd
+index 000000000..b8473594f
 --- /dev/null
 +++ b/src/port/profiles/Profiles.cpp
 @@ -0,0 +1,1478 @@
@@ -5078,7 +5113,7 @@ index 000000000..80f2788cd
 +                static const u8 kGrey[3] = { 90, 90, 100 };
 +                DrawPad(cx - kPadW / 2, padY, kPadW, kPadH, kGrey, 110);
 +                if (blink) {
-+                    TextCenteredExact(cx, padY + 24, "PUSH A", TEXT_YELLOW, 0.3f);
++                    Prompt(cx, padY + 25, "PUSH {A}", TEXT_YELLOW, 0.3f);
 +                }
 +            }
 +            continue;
@@ -5131,12 +5166,12 @@ index 000000000..80f2788cd
 +            const char* what = GraphicsNeedsRestart() ? (RendererNeedsRestart() ? "GRAPHICS AND RENDERER" : "GRAPHICS")
 +                                                      : "RENDERER";
 +#ifdef _WIN32
-+            TextCentered(160, 183, std::string(what) + " - A ON IT RESTARTS THE GAME TO APPLY", TEXT_RED, 0.4f);
++            Prompt(160, 183, std::string(what) + " - {A} RESTARTS THE GAME TO APPLY", TEXT_RED, 0.4f);
 +#else
 +            TextCentered(160, 183, std::string(what) + " - RESTART THE GAME TO APPLY", TEXT_RED, 0.4f);
 +#endif
 +        }
-+        TextCentered(160, 195, "UP DOWN CHOOSE   LEFT RIGHT CHANGE   B BACK", TEXT_YELLOW, 0.42f);
++        Prompt(160, 195, "{UD} CHOOSE   {LR} CHANGE   {B} BACK", TEXT_YELLOW, 0.42f);
 +        return;
 +    }
 +}
@@ -5176,8 +5211,8 @@ index 000000000..80f2788cd
 +    }
 +    Text(50, 150, "PROFILES", TEXT_YELLOW, 0.45f);
 +    TextCentered(160, 164, list, TEXT_GREEN, 0.42f);
-+    TextCentered(160, 186, "UP DOWN LETTER   LEFT RIGHT MOVE   B DELETE", TEXT_YELLOW, 0.42f);
-+    TextCentered(160, 198, "A NEXT   START SAVE   START+B CANCEL", TEXT_YELLOW, 0.42f);
++    Prompt(160, 186, "{UD} LETTER   {LR} MOVE   {B} DELETE", TEXT_YELLOW, 0.42f);
++    Prompt(160, 199, "{A} NEXT   {START} SAVE   {START}+{B} CANCEL", TEXT_YELLOW, 0.42f);
 +}
 +
 +void RenderRemove() {
@@ -5205,9 +5240,9 @@ index 000000000..80f2788cd
 +    }
 +    if (sManage.confirm) {
 +        TextCentered(160, 190, "REMOVE " + ProfileName(sManage.cursor) + "?", TEXT_RED, 0.55f);
-+        TextCentered(160, 201, "A YES   B NO", TEXT_YELLOW, 0.42f);
++        Prompt(160, 201, "{A} YES   {B} NO", TEXT_YELLOW, 0.42f);
 +    } else {
-+        TextCentered(160, 192, "UP DOWN CHOOSE   A REMOVE   B BACK", TEXT_YELLOW, 0.42f);
++        Prompt(160, 192, "{UD} CHOOSE   {A} REMOVE   {B} BACK", TEXT_YELLOW, 0.42f);
 +    }
 +}
 +
@@ -5255,7 +5290,7 @@ index 000000000..80f2788cd
 +        }
 +        TextCentered(160, y, kRows[i], color, 0.6f);
 +    }
-+    TextCentered(160, 207, sPage.startup ? "UP DOWN CHOOSE   A SELECT   B CONTINUE" : "UP DOWN CHOOSE   A SELECT   B BACK",
++    Prompt(160, 207, sPage.startup ? "{UD} CHOOSE   {A} SELECT   {B} CONTINUE" : "{UD} CHOOSE   {A} SELECT   {B} BACK",
 +                 TEXT_YELLOW, 0.42f);
 +}
 +
@@ -5427,14 +5462,230 @@ index 704015f97..029676289 100644
      CUSTOM_TEX_COUNT
  } CustomTextureId;
  
+diff --git a/src/port/ui/ButtonIcons.cpp b/src/port/ui/ButtonIcons.cpp
+new file mode 100644
+index 000000000..174cc716d
+--- /dev/null
++++ b/src/port/ui/ButtonIcons.cpp
+@@ -0,0 +1,173 @@
++// See button_icons.h. Each icon is drawn once into a 64x64 RGBA picture
++// (4x4 samples per pixel, so the edges are smooth) and then drawn scaled.
++
++#include "button_icons.h"
++
++#include <algorithm>
++#include <cmath>
++#include <cstdint>
++#include <cstring>
++
++namespace {
++
++constexpr int kSide = 64;
++// In the exe's own memory: the renderer only takes texture addresses that
++// belong to a loaded module (see CustomTextures.cpp).
++alignas(16) uint8_t sPixels[BUTTON_ICON_COUNT][kSide * kSide * 4];
++bool sMade = false;
++
++struct Rgba {
++    float r, g, b, a;
++};
++const Rgba kNone = { 0, 0, 0, 0 };
++const Rgba kLine = { 1.0f, 1.0f, 1.0f, 1.0f };
++const Rgba kFill = { 0.0f, 0.71f, 1.0f, 1.0f };   // the pressed button
++const Rgba kHole = { 0.06f, 0.06f, 0.08f, 0.85f }; // inside an unpressed button
++
++float Circle(float x, float y, float cx, float cy, float r) {
++    return std::sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) - r;
++}
++
++float RoundRect(float x, float y, float cx, float cy, float hw, float hh, float rad) {
++    float qx = std::fabs(x - cx) - hw + rad;
++    float qy = std::fabs(y - cy) - hh + rad;
++    float ox = std::max(qx, 0.0f), oy = std::max(qy, 0.0f);
++    return std::sqrt(ox * ox + oy * oy) + std::min(std::max(qx, qy), 0.0f) - rad;
++}
++
++bool InTriangle(float px, float py, float ax, float ay, float bx, float by, float cx, float cy) {
++    auto s = [](float x1, float y1, float x2, float y2, float x3, float y3) {
++        return (x1 - x3) * (y2 - y3) - (x2 - x3) * (y1 - y3);
++    };
++    float d1 = s(px, py, ax, ay, bx, by), d2 = s(px, py, bx, by, cx, cy), d3 = s(px, py, cx, cy, ax, ay);
++    bool neg = d1 < 0 || d2 < 0 || d3 < 0, pos = d1 > 0 || d2 > 0 || d3 > 0;
++    return !(neg && pos);
++}
++
++// A filled shape with an outline: d is the shape's signed distance.
++Rgba Shape(float d, const Rgba& inside, float line) {
++    if (d > 0) {
++        return kNone;
++    }
++    return d > -line ? kLine : inside;
++}
++
++Rgba Over(const Rgba& top, const Rgba& under) {
++    if (top.a <= 0) {
++        return under;
++    }
++    return top;
++}
++
++Rgba Sample(int icon, float x, float y) {
++    const float line = 3.2f;
++    switch (icon) {
++        case BUTTON_ICON_A:
++        case BUTTON_ICON_B: {
++            const float c = 32, off = 18.5f, r = 11.5f;
++            const float pos[4][2] = { { c, c - off }, { c - off, c }, { c + off, c }, { c, c + off } };
++            int filled = icon == BUTTON_ICON_A ? 3 : 2;
++            Rgba out = kNone;
++            for (int i = 0; i < 4; i++) {
++                out = Over(Shape(Circle(x, y, pos[i][0], pos[i][1], r), i == filled ? kFill : kHole, line), out);
++            }
++            return out;
++        }
++        case BUTTON_ICON_START: {
++            Rgba out = Shape(RoundRect(x, y, 32, 32, 28, 15, 15), kFill, line);
++            if (out.a > 0 && InTriangle(x, y, 26, 23, 26, 41, 41, 32)) {
++                out = kLine;
++            }
++            return out;
++        }
++        case BUTTON_ICON_Z: {
++            // A trigger: round top, flat bottom.
++            float d = std::max(RoundRect(x, y, 32, 34, 18, 24, 16), y - 56.0f);
++            Rgba out = Shape(d, kFill, line);
++            if (out.a > 0 && y > 53) {
++                out = kLine;
++            }
++            return out;
++        }
++        default: {
++            // D-pad: a cross, with the directions to use filled in.
++            const float c = 32, arm = 11, len = 29;
++            float d = std::min(RoundRect(x, y, c, c, arm, len, 3), RoundRect(x, y, c, c, len, arm, 3));
++            Rgba out = Shape(d, kHole, line);
++            if (out.a <= 0 || (out.r == kLine.r && out.a == kLine.a)) {
++                return out;
++            }
++            bool ud = icon != BUTTON_ICON_DPAD_LR, lr = icon != BUTTON_ICON_DPAD_UD;
++            const float t = 7.5f, tip = 26, base = 14;
++            if ((ud && (InTriangle(x, y, c, c - tip, c - t, c - base, c + t, c - base) ||
++                        InTriangle(x, y, c, c + tip, c - t, c + base, c + t, c + base))) ||
++                (lr && (InTriangle(x, y, c - tip, c, c - base, c - t, c - base, c + t) ||
++                        InTriangle(x, y, c + tip, c, c + base, c - t, c + base, c + t)))) {
++                return kFill;
++            }
++            return out;
++        }
++    }
++}
++
++void Make() {
++    if (sMade) {
++        return;
++    }
++    sMade = true;
++    const int n = 4;
++    for (int icon = 0; icon < BUTTON_ICON_COUNT; icon++) {
++        for (int py = 0; py < kSide; py++) {
++            for (int px = 0; px < kSide; px++) {
++                float r = 0, g = 0, b = 0, a = 0;
++                for (int sy = 0; sy < n; sy++) {
++                    for (int sx = 0; sx < n; sx++) {
++                        Rgba c = Sample(icon, px + (sx + 0.5f) / n, py + (sy + 0.5f) / n);
++                        r += c.r * c.a;
++                        g += c.g * c.a;
++                        b += c.b * c.a;
++                        a += c.a;
++                    }
++                }
++                uint8_t* p = &sPixels[icon][(py * kSide + px) * 4];
++                p[0] = (uint8_t) (a > 0 ? std::min(255.0f, r / a * 255.0f + 0.5f) : 0);
++                p[1] = (uint8_t) (a > 0 ? std::min(255.0f, g / a * 255.0f + 0.5f) : 0);
++                p[2] = (uint8_t) (a > 0 ? std::min(255.0f, b / a * 255.0f + 0.5f) : 0);
++                p[3] = (uint8_t) std::min(255.0f, a / (n * n) * 255.0f + 0.5f);
++            }
++        }
++    }
++}
++
++} // namespace
++
++extern "C" Gfx* button_icon_draw(Gfx* dl, ButtonIcon icon, s32 x, s32 y, s32 size, u8 alpha) {
++    if (icon < 0 || icon >= BUTTON_ICON_COUNT || size <= 0) {
++        return dl;
++    }
++    Make();
++    gDPPipeSync(dl++);
++    gDPSetCycleType(dl++, G_CYC_1CYCLE);
++    gDPSetTexturePersp(dl++, G_TP_NONE);
++    gDPSetTextureLOD(dl++, G_TL_TILE);
++    gDPSetTextureLUT(dl++, G_TT_NONE);
++    gDPSetTextureConvert(dl++, G_TC_FILT);
++    gDPSetTextureFilter(dl++, G_TF_BILERP);
++    gDPSetAlphaCompare(dl++, G_AC_NONE);
++    gDPSetRenderMode(dl++, G_RM_XLU_SURF, G_RM_XLU_SURF2);
++    gDPSetCombineMode(dl++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
++    gDPSetPrimColor(dl++, 0, 0, 255, 255, 255, alpha);
++    gDPLoadTextureTile(dl++, sPixels[icon], G_IM_FMT_RGBA, G_IM_SIZ_32b, kSide, kSide, 0, 0, kSide - 1, kSide - 1, 0,
++                       G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD,
++                       G_TX_NOLOD);
++    gSPWideTextureRectangle(dl++, x << 2, y << 2, (x + size) << 2, (y + size) << 2, G_TX_RENDERTILE, 0, 0,
++                            (kSide << 10) / size, (kSide << 10) / size);
++    gDPPipeSync(dl++);
++    return dl;
++}
++
++#include "port/ui/GameDraw.h"
++
++extern "C" void game_draw_prompt(f32 cx, s32 y, const char* spec, s32 color, f32 scale) {
++    GameDraw::Prompt(cx, y, spec ? spec : "", color, scale);
++}
 diff --git a/src/port/ui/GameDraw.h b/src/port/ui/GameDraw.h
-index 39e9f2e7a..d1f4ff542 100644
+index 39e9f2e7a..15d45bf34 100644
 --- a/src/port/ui/GameDraw.h
 +++ b/src/port/ui/GameDraw.h
-@@ -51,6 +51,31 @@ inline void TextCentered(int x, int y, const std::string& s, int color, float sc
+@@ -3,13 +3,16 @@
+ // Drawing with the game's own menu font and boxes, from C++ (N64 screen
+ // coordinates, 320x240). Text y is the baseline.
+ 
++#include <algorithm>
+ #include <cstdio>
+ #include <string>
++#include <vector>
+ 
+ extern "C" {
+ #include "main.h"
+ #include "menu_items.h"
+ #include <defines.h>
++#include "port/ui/button_icons.h"
+ }
+ 
+ namespace GameDraw {
+@@ -51,6 +54,51 @@ inline void TextCentered(int x, int y, const std::string& s, int color, float sc
      print_text1_center_mode_1(x, y, buf, 0, scale, scale);
  }
  
++// Width in screen units of text as the game font draws it.
++inline float TextWidth(const std::string& s, float scale) {
++    std::string p = Printable(s);
++    char buf[128];
++    std::snprintf(buf, sizeof(buf), "%s", p.c_str());
++    int width = 0;
++    for (char* c = buf; *c != 0;) {
++        s32 g = char_to_glyph_index(c);
++        if (g >= 0) {
++            width += gGlyphDisplayWidth[g];
++        } else if (g == -1) {
++            width += 7;
++        } else {
++            break;
++        }
++        c += (g >= 0x30) ? 2 : 1;
++    }
++    return width * scale;
++}
++
 +// Centred on x, measured exactly (the game's own centring rounds every
 +// letter down, which pulls small text to the right).
 +inline void TextCenteredExact(float x, int y, const std::string& s, int color, float scale) {
@@ -5463,6 +5714,81 @@ index 39e9f2e7a..d1f4ff542 100644
  // Ending at x.
  inline void TextRight(int x, int y, const std::string& s, int color, float scale) {
      std::string p = Printable(s);
+@@ -63,6 +111,74 @@ inline void TextRight(int x, int y, const std::string& s, int color, float scale
+     print_text1_left(x, y, buf, 0, scale, scale); // the game's "left" mode right-aligns
+ }
+ 
++// A button prompt line, centred on cx, with text y as the baseline. Button
++// names in braces become pictures: {A} {B} {START} {Z} {UD} {LR} {DPAD}
++// (the face-button diamond with the one to press filled in, or a D-pad with
++// the directions to use). E.g. "{UD} CHOOSE   {A} SELECT   {B} BACK".
++inline void Prompt(float cx, int y, const std::string& spec, int color, float scale) {
++    struct Part {
++        bool icon;
++        ButtonIcon id;
++        std::string text;
++    };
++    std::vector<Part> parts;
++    size_t i = 0;
++    while (i < spec.size()) {
++        if (spec[i] == '{') {
++            size_t end = spec.find('}', i);
++            if (end != std::string::npos) {
++                std::string name = spec.substr(i + 1, end - i - 1);
++                ButtonIcon id = BUTTON_ICON_A;
++                if (name == "B") {
++                    id = BUTTON_ICON_B;
++                } else if (name == "START") {
++                    id = BUTTON_ICON_START;
++                } else if (name == "Z") {
++                    id = BUTTON_ICON_Z;
++                } else if (name == "UD") {
++                    id = BUTTON_ICON_DPAD_UD;
++                } else if (name == "LR") {
++                    id = BUTTON_ICON_DPAD_LR;
++                } else if (name == "DPAD") {
++                    id = BUTTON_ICON_DPAD_ALL;
++                }
++                parts.push_back({ true, id, "" });
++                i = end + 1;
++                continue;
++            }
++        }
++        size_t next = spec.find('{', i + 1);
++        if (next == std::string::npos) {
++            next = spec.size();
++        }
++        parts.push_back({ false, BUTTON_ICON_A, spec.substr(i, next - i) });
++        i = next;
++    }
++    const int size = std::max(8, (int) (scale * 24.0f + 0.5f));
++    const float gap = 2.0f;
++    float total = 0;
++    for (const Part& p : parts) {
++        total += p.icon ? size + gap : TextWidth(p.text, scale);
++    }
++    float x = cx - total / 2.0f;
++    for (const Part& p : parts) {
++        if (p.icon) {
++            gDisplayListHead = button_icon_draw(gDisplayListHead, p.id, (s32) (x + 0.5f), y - size + size / 5, size, 255);
++            x += size + gap;
++        } else {
++            std::string t = Printable(p.text);
++            bool blank = t.find_first_not_of(' ') == std::string::npos;
++            if (!blank) {
++                char buf[128];
++                std::snprintf(buf, sizeof(buf), "%s", t.c_str());
++                set_text_color(color);
++                print_text_mode_1((s32) (x + 0.5f), y, buf, 0, scale, scale);
++            }
++            x += TextWidth(p.text, scale);
++        }
++    }
++}
++
+ // Translucent box (alpha 0-255).
+ inline void Box(int x0, int y0, int x1, int y1, int r, int g, int b, int a) {
+     gDisplayListHead = draw_box(gDisplayListHead, x0, y0, x1, y1, r, g, b, a);
 diff --git a/src/port/ui/LeaderboardWindow.cpp b/src/port/ui/LeaderboardWindow.cpp
 index d81ac9850..f969a8d70 100644
 --- a/src/port/ui/LeaderboardWindow.cpp
@@ -5494,6 +5820,49 @@ index 43183bf66..a02d5df28 100644
      AddWidget(path, "No Itemboxes", WIDGET_CVAR_CHECKBOX)
          .CVar("gDisableItemboxes")
          .Options(CheckboxOptions().Tooltip(
+diff --git a/src/port/ui/button_icons.h b/src/port/ui/button_icons.h
+new file mode 100644
+index 000000000..96c8dcab1
+--- /dev/null
++++ b/src/port/ui/button_icons.h
+@@ -0,0 +1,37 @@
++#ifndef SPAGHETTI_BUTTON_ICONS_H
++#define SPAGHETTI_BUTTON_ICONS_H
++
++// Universal button pictures for on-screen prompts: the four face buttons as a
++// diamond with the one to press filled in (bottom = A / confirm, right = B /
++// back), a D-pad with the directions to use, START and Z. Drawn smooth at any
++// size (they are made once as small pictures and scaled).
++
++#include <libultraship.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++typedef enum {
++    BUTTON_ICON_A,      // diamond, bottom filled
++    BUTTON_ICON_B,      // diamond, right filled
++    BUTTON_ICON_START,  // pill with a play arrow
++    BUTTON_ICON_Z,      // trigger
++    BUTTON_ICON_DPAD_UD,
++    BUTTON_ICON_DPAD_LR,
++    BUTTON_ICON_DPAD_ALL,
++    BUTTON_ICON_COUNT
++} ButtonIcon;
++
++// Draws the icon in the square (x, y, size, size) of the 320x240 menu space.
++Gfx* button_icon_draw(Gfx* dl, ButtonIcon icon, s32 x, s32 y, s32 size, u8 alpha);
++
++// A prompt line centred on cx (text baseline y), "{A} YES   {B} NO" style:
++// see GameDraw::Prompt.
++void game_draw_prompt(f32 cx, s32 y, const char* spec, s32 color, f32 scale);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
 diff --git a/src/racing/actors.c b/src/racing/actors.c
 index fe768d665..471c95119 100644
 --- a/src/racing/actors.c

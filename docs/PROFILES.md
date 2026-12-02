@@ -82,6 +82,11 @@
   drawn, can't be bumped and is off the map; in a battle their balloons go),
   their screen shows only the track's records, and they are placed last.
 
+## Button prompts
+- Every on-screen "press" hint shows a button picture: the four face buttons as
+  a diamond with the one to press filled in blue (bottom = A / confirm, right =
+  B / back), a D-pad with the directions to use, a START pill and a Z trigger.
+
 ## Options
 - The Options screen shows RETURN TO GAME SELECT, ERASE ALL DATA, PROFILES and
   VIDEO SETTINGS. SOUND MODE and COPY CONTROLLER PAK are gone.
