@@ -1,4 +1,4 @@
-From cb902321f491ae73c006907b5cc150fbe748df6b Mon Sep 17 00:00:00 2001
+From 7dbe202d047b1dc7c17eb7c98154c9391e763aa3 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -22,7 +22,7 @@ the right face button goes back in menus.
  src/data/textures.c                      |   10 +-
  src/engine/mods/ModManager.cpp           |   55 +
  src/engine/mods/ModManager.h             |   10 +-
- src/menu_items.c                         |  809 ++++++++----
+ src/menu_items.c                         |  839 ++++++++----
  src/menu_items.h                         |    5 +
  src/menus.c                              |   97 +-
  src/player_controller.c                  |   12 +
@@ -39,7 +39,7 @@ the right face button goes back in menus.
  src/port/localplay/localplay_render.c    |  304 +++++
  src/port/netplay/Netplay.cpp             |    1 -
  src/port/netplay/netrace.c               |    5 +-
- src/port/profiles/ProfileGhosts.cpp      |  290 +++++
+ src/port/profiles/ProfileGhosts.cpp      |  291 +++++
  src/port/profiles/Profiles.cpp           | 1478 ++++++++++++++++++++++
  src/port/profiles/profile_ghosts.h       |   43 +
  src/port/profiles/profiles.h             |   61 +
@@ -63,7 +63,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 52 files changed, 4428 insertions(+), 505 deletions(-)
+ 52 files changed, 4443 insertions(+), 521 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -473,7 +473,7 @@ index af0baa2e9..9d601da64 100644
 +bool TexturePackInstalled(int kind);
 +int TexturePackLoaded(); // the choice the game started with (a change needs a restart)
 diff --git a/src/menu_items.c b/src/menu_items.c
-index fa4cbabdf..af9a69aaa 100644
+index fa4cbabdf..d713d41d4 100644
 --- a/src/menu_items.c
 +++ b/src/menu_items.c
 @@ -1,8 +1,12 @@
@@ -775,10 +775,24 @@ index fa4cbabdf..af9a69aaa 100644
              break;
          case SUB_MENU_ERASE_QUIT:
          case SUB_MENU_ERASE_ERASE:
-@@ -8089,6 +8209,77 @@ void time_trials_finish_text_render(MenuItem* arg0) {
-     render_lap_times(TIME_TRIAL_1LAP_RECORD, 0xAA - arg0->column, arg0->row + 0xE1);
- }
- 
+@@ -8078,15 +8198,85 @@ void time_trials_finish_text_render(MenuItem* arg0) {
+     for (recordType = 0, rowOffset = 0; recordType < TIME_TRIAL_3LAP_RECORD_5; recordType += 1, rowOffset += 0xF) {
+         render_lap_time(recordType, arg0->column + 0x17, arg0->row + rowOffset + 0x37);
+     }
++    // Only the course record and the best lap, each with who set it.
+     set_text_color(TEXT_YELLOW);
+-    print_text_mode_1(0xB4 - arg0->column, arg0->row + 0x86, gBestTimeText[0], 0, 0.75f, 0.75f);
+-    for (recordType = 0, rowOffset = 0; recordType < TIME_TRIAL_1LAP_RECORD; recordType += 1, rowOffset += 0xD) {
+-        set_text_color(TEXT_RED);
+-        render_lap_times(recordType, 0xAA - arg0->column, arg0->row + rowOffset + 0x92);
++    print_text_mode_1(0xB4 - arg0->column, arg0->row + 0x8E, gBestTimeText[0], 0, 0.75f, 0.75f);
++    set_text_color(TEXT_RED);
++    render_lap_times(TIME_TRIAL_3LAP_RECORD_1, 0xAA - arg0->column, arg0->row + 0x9C);
++    set_text_color(TEXT_YELLOW);
++    print_text_mode_1(0xB4 - arg0->column, arg0->row + 0xB6, gBestTimeText[1], 0, 0.75f, 0.75f);
++    render_lap_times(TIME_TRIAL_1LAP_RECORD, 0xAA - arg0->column, arg0->row + 0xC4);
++}
++
 +// SAVE GHOST after a single-player Time Trial: one ghost per course for the
 +// profile (no 2-file Controller Pak list), saved after a yes/no question.
 +static s32 sGhostConfirm = 0; // the QUIT/SAVE question is the ghost one
@@ -796,12 +810,14 @@ index fa4cbabdf..af9a69aaa 100644
 +    width = get_string_width(buf);
 +    if (width > 0 && width * scale > maxWidth) {
 +        scale = maxWidth / width;
-+    }
+     }
 +    print_text_mode_1(x, y, buf, 0, scale, scale);
 +}
 +
 +static void render_ghost_confirm(s32 x, s32 y, f32 scale, f32 maxWidth) {
-+    set_text_color(TEXT_YELLOW);
+     set_text_color(TEXT_YELLOW);
+-    print_text_mode_1(0xB4 - arg0->column, arg0->row + 0xD5, gBestTimeText[1], 0, 0.75f, 0.75f);
+-    render_lap_times(TIME_TRIAL_1LAP_RECORD, 0xAA - arg0->column, arg0->row + 0xE1);
 +    print_text_mode_1(x, y, "SAVE YOUR GHOST FOR", 0, scale, scale);
 +    ghost_print_fitted(x, y + 0xD, CM_GetProps()->Name, scale, maxWidth);
 +}
@@ -848,12 +864,19 @@ index fa4cbabdf..af9a69aaa 100644
 +    if (arg0->paramf < 4.2) {
 +        arg0->paramf += 4.0;
 +    }
-+}
-+
+ }
+ 
  void func_800A3E60(MenuItem* arg0) {
-     UNUSED s32 stackPadding0;
-     Unk_D_800E70A0 sp84;
-@@ -8194,9 +8385,14 @@ void func_800A3E60(MenuItem* arg0) {
+@@ -8126,7 +8316,7 @@ void func_800A3E60(MenuItem* arg0) {
+         case 9:
+         case 10:
+         case 30:
+-            for (var_s1 = 0; var_s1 < 6; var_s1++) {
++            for (var_s1 = 0; var_s1 < 5; var_s1++) {
+                 var_v1 = 0;
+                 text_rainbow_effect(arg0->state - 5, var_s1, 1);
+                 switch (var_s1) {
+@@ -8194,9 +8384,14 @@ void func_800A3E60(MenuItem* arg0) {
          case 20:
          case 21:
              if (var_s1 && var_s1) {}
@@ -871,7 +894,7 @@ index fa4cbabdf..af9a69aaa 100644
              }
              for (var_s1 = 0; var_s1 < 2; var_s1++) {
                  text_rainbow_effect(arg0->state - 0x14, var_s1, 1);
-@@ -8215,6 +8411,9 @@ void func_800A3E60(MenuItem* arg0) {
+@@ -8215,6 +8410,9 @@ void func_800A3E60(MenuItem* arg0) {
                  print_text_mode_1(0x000000AA, (0xD * var_s1) + 0x93, D_800E7A80[var_s1], 0, 0.75f, 0.75f);
              }
              break;
@@ -881,7 +904,7 @@ index fa4cbabdf..af9a69aaa 100644
      }
      switch (arg0->state) {
          case 5:
-@@ -8382,7 +8581,50 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
+@@ -8382,7 +8580,50 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
      print_text1_center_mode_1(arg0->column - 3, arg0->row, gTextMenuAnnounceGhost, 0, 0.85f, 0.85f);
  }
  
@@ -932,7 +955,7 @@ index fa4cbabdf..af9a69aaa 100644
      if (gIsGamePaused != 0) {
          switch (gModeSelection) {
              case TIME_TRIALS:
-@@ -8398,6 +8640,7 @@ void render_pause_menu(MenuItem* arg0) {
+@@ -8398,6 +8639,7 @@ void render_pause_menu(MenuItem* arg0) {
                  render_pause_battle(arg0);
                  break;
          }
@@ -940,7 +963,16 @@ index fa4cbabdf..af9a69aaa 100644
      }
  }
  
-@@ -8789,9 +9032,14 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
+@@ -8741,7 +8983,7 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
+                 print_text_mode_2(0x000000A7, 0x00000089, "\"", 0, 0.8f, 0.8f);
+                 get_time_record_centiseconds(temp_a0, sp84);
+                 text_draw(0x000000B3, 0x00000089, sp84, 0, 0.8f, 0.8f);
+-                for (var_s1 = 0; var_s1 < 6; var_s1++) {
++                for (var_s1 = 0; var_s1 < 5; var_s1++) {
+                     text_rainbow_effect(arg0->state - 0xB, var_s1, TEXT_GREEN);
+                     print_text_mode_2(D_800E8538[zero].column, D_800E8538[zero].row + (0xD * var_s1),
+                                       gTextPauseButton[var_s1 + 1], 0, 0.75f, 0.75f);
+@@ -8789,9 +9031,14 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
                  break;
              case 35:
              case 36:
@@ -958,7 +990,7 @@ index fa4cbabdf..af9a69aaa 100644
                  }
                  for (var_s1 = 0; var_s1 < 2; var_s1++) {
                      text_rainbow_effect(arg0->state - 0x23, var_s1, TEXT_GREEN);
-@@ -8810,6 +9058,9 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
+@@ -8810,6 +9057,9 @@ void render_menu_item_end_course_option(MenuItem* arg0) {
                      print_text_mode_1(0x0000005D, (0xD * var_s1) + 0x6E, D_800E7A80[var_s1], 0, 0.8f, 0.8f);
                  }
                  break;
@@ -968,7 +1000,7 @@ index fa4cbabdf..af9a69aaa 100644
          }
          switch (arg0->state) {
              case 11:
-@@ -8891,9 +9142,17 @@ void func_800A6154(MenuItem* arg0) {
+@@ -8891,9 +9141,17 @@ void func_800A6154(MenuItem* arg0) {
  // Players on the VS / Battle results: the couch party's players while its
  // results are up (races run as 1P), otherwise the stock player count.
  static s32 results_player_count(void) {
@@ -986,7 +1018,7 @@ index fa4cbabdf..af9a69aaa 100644
  // Couch Party with 5-8 players: the four portraits don't fit, so the results
  // list everyone's place, player number, driver and wins in the game's font.
  static void couch_results_standings(MenuItem* arg0) {
-@@ -8917,6 +9176,18 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8917,6 +9175,18 @@ static void couch_results_standings(MenuItem* arg0) {
              set_text_color(TEXT_BLUE);
          }
          print_text_mode_1(0x30, row, (char*) sPlaceNames[place], 0, 0.7f, 0.7f);
@@ -1005,7 +1037,7 @@ index fa4cbabdf..af9a69aaa 100644
          sprintf(text, "%dP", player + 1);
          print_text_mode_1(0x5C, row, text, 0, 0.7f, 0.7f);
          print_text_mode_1(0x80, row, D_800E76A8[character & 7], 0, 0.7f, 0.7f);
-@@ -8925,6 +9196,16 @@ static void couch_results_standings(MenuItem* arg0) {
+@@ -8925,6 +9195,16 @@ static void couch_results_standings(MenuItem* arg0) {
      }
  }
  
@@ -1022,7 +1054,7 @@ index fa4cbabdf..af9a69aaa 100644
  void func_800A638C(MenuItem* arg0) {
      UNUSED s32 temp_a0;
      s32 var_a1;
-@@ -8936,11 +9217,11 @@ void func_800A638C(MenuItem* arg0) {
+@@ -8936,11 +9216,11 @@ void func_800A638C(MenuItem* arg0) {
          gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 0x0000013F, 0x000000EF, 0, 0, 0, arg0->param1);
          set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_2);
          gDPSetPrimColor(gDisplayListHead++, 0, 0, 0x00, 0x00, 0x00, (arg0->param1 * 0xFF) / 100);
@@ -1036,7 +1068,7 @@ index fa4cbabdf..af9a69aaa 100644
      }
      switch (arg0->state) {
          default:
-@@ -9899,7 +10180,15 @@ void func_800A874C(MenuItem* arg0) {
+@@ -9899,7 +10179,15 @@ void func_800A874C(MenuItem* arg0) {
      get_time_record_centiseconds(temp_s1, buffer);
      text_draw(arg0->column + 0x29, arg0->row + 0x21, buffer, 0, 0.6f, 0.65f);
      var_s2 = (u32) temp_s1 < 0x927C0U ? var_s2 >> 0x14 : 8;
@@ -1053,7 +1085,7 @@ index fa4cbabdf..af9a69aaa 100644
  }
  
  void func_800A890C(s32 arg0, MenuItem* arg1) {
-@@ -10033,6 +10322,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
+@@ -10033,6 +10321,9 @@ void func_800A8F48(UNUSED MenuItem* arg0) {
              }
              break;
      }
@@ -1063,7 +1095,7 @@ index fa4cbabdf..af9a69aaa 100644
  }
  
  void func_800A90D4(UNUSED s32 arg0, MenuItem* arg1) {
-@@ -10871,6 +11163,91 @@ void func_800AAB90(MenuItem* arg0) {
+@@ -10871,6 +11162,91 @@ void func_800AAB90(MenuItem* arg0) {
      }
  }
  
@@ -1155,7 +1187,7 @@ index fa4cbabdf..af9a69aaa 100644
  // Where a picked character's portrait goes once everyone has picked. Stock:
  // the 1-4 player spots. Couch Party: where that player's view will be on the
  // split screen, so everyone can see where they'll be racing.
-@@ -10941,28 +11318,91 @@ void func_800AAC18(MenuItem* arg0) {
+@@ -10941,28 +11317,91 @@ void func_800AAC18(MenuItem* arg0) {
  
  // Couch Party cursors, for all 8 players: a thick frame in the player's colour
  // around the highlighted portrait and a numbered tag in its corner.
@@ -1260,7 +1292,7 @@ index fa4cbabdf..af9a69aaa 100644
          s32 t = gGlobalTimer % 16;
          alpha = 0x9F + ((t >= 8) ? ((16 - t) * 12) : (t * 12));
          if (alpha > 255) {
-@@ -10978,29 +11418,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
+@@ -10978,29 +11417,29 @@ void render_couch_cursor(MenuItem* arg0, s32 playerId) {
          gDisplayListHead = custom_texture_draw(gDisplayListHead, CUSTOM_TEX_CHARACTER_HIGHLIGHT, x0, y0, x1 - x0,
                                                 y1 - y0, c[0], c[1], c[2], alpha);
      } else {
@@ -1311,7 +1343,35 @@ index fa4cbabdf..af9a69aaa 100644
  }
  
  void update_couch_cursor(MenuItem* arg0) {
-@@ -12201,84 +12641,7 @@ void func_800AD2E8(MenuItem* arg0) {
+@@ -12155,6 +12594,9 @@ void func_800AD2E8(MenuItem* arg0) {
+                 arg0->param2 = 0;
+                 arg0->column = 0;
+                 arg0->state = gTimeTrialsResultCursorSelection;
++                if (arg0->state > 9) {
++                    arg0->state = 9;
++                }
+                 if ((arg0->state == 9) && (gPostTimeTrialReplayCannotSave == 1)) {
+                     arg0->state--;
+                 }
+@@ -12183,14 +12625,10 @@ void func_800AD2E8(MenuItem* arg0) {
+                     }
+                 }
+                 if ((gControllerOne->buttonPressed | gControllerOne->stickPressed) & 0x400) {
+-                    if (arg0->state < 0xA) {
++                    // SAVE GHOST (10) is gone: REPLAY (9) is the last row.
++                    if ((arg0->state < 9) && !((arg0->state == 8) && (gPostTimeTrialReplayCannotSave == 1))) {
+                         arg0->state++;
+-                        if ((gPostTimeTrialReplayCannotSave == 1) && (arg0->state == 9)) {
+-                            arg0->state++;
+-                        }
+-                        if ((arg0->state == 0x0000000A) && (bPlayerGhostDisabled != 0)) {
+-                            arg0->state -= 2;
+-                        } else {
++                        {
+                             play_sound2(SOUND_MENU_CURSOR_MOVE);
+                             if (arg0->paramf < 4.2) {
+                                 arg0->paramf += 4.0;
+@@ -12201,84 +12639,7 @@ void func_800AD2E8(MenuItem* arg0) {
                  }
                  if (gControllerOne->buttonPressed & (A_BUTTON | START_BUTTON)) {
                      if (arg0->state == 10) {
@@ -1397,7 +1457,7 @@ index fa4cbabdf..af9a69aaa 100644
                      } else {
                          arg0->param1 = arg0->state;
                          gTimeTrialsResultCursorSelection = arg0->state;
-@@ -12299,6 +12662,7 @@ void func_800AD2E8(MenuItem* arg0) {
+@@ -12299,6 +12660,7 @@ void func_800AD2E8(MenuItem* arg0) {
          case 15:
          case 16:
          case 26:
@@ -1405,7 +1465,7 @@ index fa4cbabdf..af9a69aaa 100644
              if (gControllerOne->buttonPressed & 0xD000) {
                  arg0->state = 0x0000000A;
                  play_sound2(SOUND_MENU_GO_BACK);
-@@ -12385,10 +12749,21 @@ void func_800AD2E8(MenuItem* arg0) {
+@@ -12385,10 +12747,21 @@ void func_800AD2E8(MenuItem* arg0) {
                  }
              }
              if (gControllerOne->buttonPressed & 0x4000) {
@@ -1428,7 +1488,7 @@ index fa4cbabdf..af9a69aaa 100644
              if (gControllerOne->buttonPressed & 0x9000) {
                  if (arg0->state == 21) {
                      arg0->state = 25;
-@@ -12474,6 +12849,44 @@ void func_800ADF48(MenuItem* arg0) {
+@@ -12474,6 +12847,44 @@ void func_800ADF48(MenuItem* arg0) {
      UNUSED s32 stackPadding;
      struct Controller* controller;
  
@@ -1473,7 +1533,16 @@ index fa4cbabdf..af9a69aaa 100644
      if (gIsGamePaused != 0) {
          switch (arg0->state) {
              case 0:
-@@ -12605,83 +13018,7 @@ void func_800AE218(MenuItem* arg0) {
+@@ -12594,7 +13005,7 @@ void func_800AE218(MenuItem* arg0) {
+                     }
+                 }
+                 if ((gControllerOne->buttonPressed | gControllerOne->stickPressed) & 0x400) {
+-                    if (arg0->state < 0x10) {
++                    if (arg0->state < 0xF) { // SAVE GHOST (16) is gone
+                         arg0->state++;
+                         play_sound2(SOUND_MENU_CURSOR_MOVE);
+                         if (arg0->paramf < 4.2) {
+@@ -12605,83 +13016,7 @@ void func_800AE218(MenuItem* arg0) {
                  }
                  if (gControllerOne->buttonPressed & 0x9000) {
                      if (arg0->state == 0x00000010) {
@@ -1558,7 +1627,7 @@ index fa4cbabdf..af9a69aaa 100644
                      } else {
                          func_8009DFE0(0x0000001E);
                          play_sound2(SOUND_MENU_OK_CLICKED);
-@@ -12701,6 +13038,7 @@ void func_800AE218(MenuItem* arg0) {
+@@ -12701,6 +13036,7 @@ void func_800AE218(MenuItem* arg0) {
          case 25:
          case 26:
          case 41:
@@ -1566,7 +1635,7 @@ index fa4cbabdf..af9a69aaa 100644
              if (gControllerOne->buttonPressed & 0xD000) {
                  arg0->state = 0x00000010;
                  play_sound2(SOUND_MENU_GO_BACK);
-@@ -12785,8 +13123,17 @@ void func_800AE218(MenuItem* arg0) {
+@@ -12785,8 +13121,17 @@ void func_800AE218(MenuItem* arg0) {
                  }
              }
              if (gControllerOne->buttonPressed & 0x4000) {
@@ -3618,13 +3687,13 @@ index dab4c1da7..b4082da3d 100644
  bool netrace_is_remote_human(s32 playerId) {
 diff --git a/src/port/profiles/ProfileGhosts.cpp b/src/port/profiles/ProfileGhosts.cpp
 new file mode 100644
-index 000000000..2180c163d
+index 000000000..6b8e15b5e
 --- /dev/null
 +++ b/src/port/profiles/ProfileGhosts.cpp
-@@ -0,0 +1,290 @@
+@@ -0,0 +1,291 @@
 +// Time Trial ghosts kept per profile: each profile's fastest run on each
-+// course, saved when SAVE GHOST is confirmed after a single-player Time
-+// Trial, and a choice
++// course, saved by itself after every single-player Time Trial when it beats
++// the profile's own best, and a choice
 +// on the course select of whose ghost to race. See profile_ghosts.h.
 +
 +#include "profile_ghosts.h"
@@ -3770,14 +3839,15 @@ index 000000000..2180c163d
 +}
 +
 +extern "C" void profile_ghost_commit(u32 timeCs) {
-+    // Kept until the player confirms SAVE GHOST on the results menu, or the
-+    // next race starts.
++    // Saved at once (there is no SAVE GHOST any more): the profile's ghost
++    // for this course, unless its saved one is faster.
 +    if (sCaptured.empty() || timeCs == 0 || sCapturedTrack.empty()) {
 +        sCaptured.clear();
 +        sPendingTime = 0;
 +        return;
 +    }
 +    sPendingTime = timeCs;
++    profile_ghost_save_pending();
 +}
 +
 +extern "C" s32 profile_ghost_has_pending(void) {
