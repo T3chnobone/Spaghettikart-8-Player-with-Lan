@@ -1,4 +1,4 @@
-From 7cd89f51f2748270b83894f5fb0ce7769d3f0ed4 Mon Sep 17 00:00:00 2001
+From 052f730c7eab784fab6176d15ce847e92d14c732 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 09:14:57 +0000
 Subject: [PATCH] Player profiles, joining on the main menu, 8-player Grand
@@ -40,7 +40,7 @@ the right face button goes back in menus.
  src/port/netplay/Netplay.cpp             |    1 -
  src/port/netplay/netrace.c               |    5 +-
  src/port/profiles/ProfileGhosts.cpp      |  290 +++++
- src/port/profiles/Profiles.cpp           | 1390 ++++++++++++++++++++++
+ src/port/profiles/Profiles.cpp           | 1407 ++++++++++++++++++++++
  src/port/profiles/profile_ghosts.h       |   43 +
  src/port/profiles/profiles.h             |   61 +
  src/port/textures/CustomTextures.cpp     |    4 +-
@@ -61,7 +61,7 @@ the right face button goes back in menus.
  src/update_objects.c                     |   14 +-
  src/update_objects.h                     |    1 +
  tools/blender/fast64                     |    2 +-
- 50 files changed, 3971 insertions(+), 498 deletions(-)
+ 50 files changed, 3988 insertions(+), 498 deletions(-)
  create mode 100644 src/port/profiles/ProfileGhosts.cpp
  create mode 100644 src/port/profiles/Profiles.cpp
  create mode 100644 src/port/profiles/profile_ghosts.h
@@ -3822,10 +3822,10 @@ index 000000000..2180c163d
 +}
 diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
 new file mode 100644
-index 000000000..ce1232c40
+index 000000000..e18a7fd1b
 --- /dev/null
 +++ b/src/port/profiles/Profiles.cpp
-@@ -0,0 +1,1390 @@
+@@ -0,0 +1,1407 @@
 +// Player profiles, joining on the main menu, and the CREATE PROFILE screen.
 +// See profiles.h.
 +
@@ -3852,6 +3852,7 @@ index 000000000..ce1232c40
 +#include "port/netplay/NetplayCore.h"
 +#include "port/ui/GameDraw.h"
 +#include "engine/mods/ModManager.h"
++#include "port/localplay/LocalPlaySettings.h"
 +#ifdef _WIN32
 +#ifndef NOMINMAX
 +#define NOMINMAX
@@ -4028,13 +4029,14 @@ index 000000000..ce1232c40
 +    bool waitRelease = false;
 +} sPage;
 +constexpr int kPageRows = 6;
-+// VIDEO SETTINGS: resolution, HD graphics, anti-aliasing, full screen.
++// VIDEO SETTINGS: resolution, HD graphics, anti-aliasing, full screen, span
++// the window across monitors.
 +struct VideoPanel {
 +    bool open = false;
 +    int cursor = 0;
 +    bool waitRelease = false;
 +} sVideo;
-+constexpr int kVideoRows = 4;
++constexpr int kVideoRows = 5;
 +const float kResolutions[] = { 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f };
 +const int kMsaa[] = { 1, 2, 4, 8 };
 +
@@ -4539,10 +4541,19 @@ index 000000000..ce1232c40
 +            }
 +            break;
 +        }
-+        default:
++        case 3:
 +            if (window) {
 +                window->ToggleFullscreen();
 +            }
++            break;
++        default:
++            // The same setting as Local Play > Span the game window across
++            // the ticked monitors; the window follows it at once.
++            if (LocalPlay::Monitors().size() < 2) {
++                play_sound2(SOUND_MENU_FILE_NOT_FOUND);
++                return;
++            }
++            CVarSetInteger("gLocalPlay.SpanMonitors", LocalPlay::SpanMonitors() ? 0 : 1);
 +            break;
 +    }
 +    CVarSave();
@@ -4571,8 +4582,13 @@ index 000000000..ce1232c40
 +            int v = kMsaa[MsaaIndex()];
 +            return v <= 1 ? "OFF" : std::to_string(v) + "X";
 +        }
-+        default:
++        case 3:
 +            return (window && window->IsFullscreen()) ? "ON" : "OFF";
++        default:
++            if (LocalPlay::Monitors().size() < 2) {
++                return "ONE MONITOR";
++            }
++            return LocalPlay::SpanMonitors() ? "ON" : "OFF";
 +    }
 +}
 +
@@ -5047,12 +5063,13 @@ index 000000000..ce1232c40
 +        return;
 +    }
 +    if (sVideo.open) {
-+        static const char* const kNames[kVideoRows] = { "RESOLUTION", "GRAPHICS", "ANTI-ALIASING", "FULL SCREEN" };
++        static const char* const kNames[kVideoRows] = { "RESOLUTION", "GRAPHICS", "ANTI-ALIASING", "FULL SCREEN",
++                                                           "SPAN MONITORS" };
 +        gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
 +        Panel(26, 46, 294, 206, 230);
 +        TextCentered(160, 70, "VIDEO SETTINGS", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.9f);
 +        for (int i = 0; i < kVideoRows; i++) {
-+            int y = 100 + i * 20;
++            int y = 94 + i * 17;
 +            bool cur = i == sVideo.cursor;
 +            if (cur) {
 +                Box(34, y - 12, 286, y + 3, 255, 225, 74, (gGlobalTimer % 20) < 10 ? 120 : 80);
@@ -5067,9 +5084,9 @@ index 000000000..ce1232c40
 +        }
 +        if (GraphicsNeedsRestart()) {
 +#ifdef _WIN32
-+            TextCentered(160, 180, "GRAPHICS - PRESS A TO RESTART THE GAME AND APPLY", TEXT_RED, 0.42f);
++            TextCentered(160, 181, "GRAPHICS - PRESS A TO RESTART THE GAME AND APPLY", TEXT_RED, 0.42f);
 +#else
-+            TextCentered(160, 180, "GRAPHICS - RESTART THE GAME TO APPLY", TEXT_RED, 0.42f);
++            TextCentered(160, 181, "GRAPHICS - RESTART THE GAME TO APPLY", TEXT_RED, 0.42f);
 +#endif
 +        }
 +        TextCentered(160, 192, "UP DOWN CHOOSE   LEFT RIGHT CHANGE   B BACK", TEXT_YELLOW, 0.42f);

@@ -100,5 +100,8 @@
     both packs (optional, ticked by default).
   - ANTI-ALIASING: off, 2x, 4x, 8x.
   - FULL SCREEN: on or off.
+  - SPAN MONITORS: on or off. Stretches the game window across the monitors
+    ticked in the Local Play settings (all of them by default). Shows ONE
+    MONITOR when only one is connected.
 
 Profiles are kept in profiles.json next to Spaghettify.exe.
