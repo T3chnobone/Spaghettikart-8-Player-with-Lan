@@ -13,7 +13,7 @@ Unicode true
 !define APPNAME "SpaghettiKart LAN8"
 !define APPID   "SpaghettiKart-LAN8"
 !define REPO    "T3chnobone/Spaghettikart-8-Player-with-Lan"
-!define SETUPVER "1.0.0"
+!define SETUPVER "2.0.0"
 !define PACKBASE "https://github.com/GhostlyDark/MK64-Reloaded/releases/download/v2026.04.03"
 !define UNKEY   "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPID}"
 
@@ -33,7 +33,7 @@ VIAddVersionKey "LegalCopyright" "Unofficial fan build. Contains no Nintendo gam
 !define MUI_ICON "${NSISDIR}\Contrib\Graphics\Icons\modern-install.ico"
 !define MUI_UNICON "${NSISDIR}\Contrib\Graphics\Icons\modern-uninstall.ico"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TEXT "This installs or updates ${APPNAME}: SpaghettiKart with COUCH PARTY (up to 8 players on one PC), LAN netplay for up to 8 PCs, and Time Trial leaderboards with player names.$\r$\n$\r$\nThe setup downloads the newest build from GitHub (about 10 MB), and the HD and 4K texture packs if you leave them ticked (about 1.6 GB), so you need an internet connection. Running it again later updates the game and keeps your settings, leaderboards and mods.$\r$\n$\r$\nIt contains no Nintendo game data. You need your own Mario Kart 64 ROM (US version, .z64)."
+!define MUI_WELCOMEPAGE_TEXT "This installs or updates ${APPNAME} V2: SpaghettiKart with COUCH PARTY (up to 8 players on one PC), LAN netplay for up to 8 PCs, and Time Trial leaderboards with player names.$\r$\n$\r$\nThe setup downloads the newest build from GitHub (about 10 MB), and the HD and 4K texture packs if you leave them ticked (about 1.6 GB), so you need an internet connection. Running it again later updates the game and keeps your settings, leaderboards and mods.$\r$\n$\r$\nIt contains no Nintendo game data. You need your own Mario Kart 64 ROM (US version, .z64)."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Spaghettify.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Start ${APPNAME} now"
 !define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\READ ME FIRST.txt"

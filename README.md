@@ -1,17 +1,34 @@
 # SpaghettiKart: 8 Player with LAN
 
-An unofficial build of [SpaghettiKart](https://github.com/HarbourMasters/SpaghettiKart) (the Mario Kart 64 PC port by HarbourMasters) that adds:
+An unofficial build of [SpaghettiKart](https://github.com/HarbourMasters/SpaghettiKart) (the Mario Kart 64 PC port by HarbourMasters).
+
+## What's new in V2
+
+- **Player profiles**: pick or create a profile when you start. Up to 8 players join on the main menu with their own controller, colour and profile name.
+- **8-player Grand Prix and Time Trial** on one PC, alongside VS and Battle.
+- **Time Trial records with names**: every best time and best lap is saved under the profile that set it, and the records screens show the profile name instead of the driver. Your fastest run on each track is kept as your ghost automatically; **SAVE GHOST** saves any run, on every track (no more 2-file limit). Pick whose ghost to race on the course select.
+- **New DATA page**: a carousel of all 16 tracks with a big track picture, the record and best lap, flashing arrows and the top times.
+- **Split-screen HUD like the original game** for 2 and 3-4 players, a pointer and name tag over every other player's kart, and every player can zoom their own camera.
+- **Pause for everyone**: the main player gets the full pause menu, anyone else can retire on their own.
+- **VIDEO SETTINGS in the game's Options**: resolution, GRAPHICS (REGULAR, HD or 4K texture pack), anti-aliasing, full screen, span monitors, VSync and renderer.
+- **The setup downloads GhostlyDark's MK64 Reloaded HD and 4K texture packs** (optional).
+- **Button pictures** on every on-screen hint, in Mario's colours.
+- Widescreen backgrounds on the menus, and lots of fixes.
+
+## Also in this build
 
 - **COUCH PARTY**: VS races and Battles for **up to 8 players on one PC**, each with their own split-screen view (and optional extra monitors).
 - **LAN GAME**: VS and Battle for **up to 8 players across several PCs** on your local network, with up to 4 players per PC.
-- **Time Trial leaderboards**: a top 10 per track, saved on your PC, with **each player's name** entered after a top-10 run.
-- **Replaceable menu pictures** for the COUCH PARTY and LAN GAME buttons and the character-select frame.
+- **Time Trial leaderboards**: a top 10 per track, saved on your PC.
+- **Replaceable menu pictures** for the menu buttons and the character-select frame.
+
+The full guide to the profiles, menus and settings is in [docs/PROFILES.md](docs/PROFILES.md).
 
 > This project contains **no Nintendo game data**. You need your own Mario Kart 64 ROM (US version, `.z64`).
 
 ## Download
 
-**[⬇ Download SpaghettiKart-LAN8-Setup.exe](https://github.com/T3chnobone/Spaghettikart-8-Player-with-Lan/raw/latest-build/SpaghettiKart-LAN8-Setup.exe)** · **HD textures:** [MK64 Reloaded (sk files)](https://github.com/GhostlyDark/MK64-Reloaded/releases/tag/v2026.04.03), see [HD textures](#hd-textures-optional) below.
+**[⬇ Download SpaghettiKart-LAN8-Setup.exe (V2)](https://github.com/T3chnobone/Spaghettikart-8-Player-with-Lan/raw/latest-build/SpaghettiKart-LAN8-Setup.exe)** · **HD textures:** [MK64 Reloaded (sk files)](https://github.com/GhostlyDark/MK64-Reloaded/releases/tag/v2026.04.03), see [HD textures](#hd-textures-optional) below.
 
 The setup is small: when it runs it **downloads the newest build from this repo**, so the same setup always installs the latest version. To update later, run it again or use **Start menu > SpaghettiKart LAN8 > Check for updates**. You need an internet connection while it installs.
 
