@@ -1,0 +1,57 @@
+From 47bae0f646275231d1acbb539685269799ecbc90 Mon Sep 17 00:00:00 2001
+From: T3chnobone <98963290+T3chnobone@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 17:21:45 +0000
+Subject: [PATCH] Fix a 1P Grand Prix race drawn as a 4-way split screen
+
+The main menu's VERSUS column and a couch character select set the 3P/4P
+split-screen mode. Going back to the main menu's OK? prompt keeps it, and
+if the other players left before OK was pressed again, the race ran as one
+player on a 4-view screen: a broken camera, static views and the minimap
+in the middle.
+
+OK on GRAND PRIX / TIME TRIAL for one player now picks the 1P screen, and
+every race with one player starts on the 1P screen whatever the menus left.
+---
+ src/code_800029B0.c           | 8 ++++++++
+ src/port/couch/CouchParty.cpp | 6 ++++++
+ 2 files changed, 14 insertions(+)
+
+diff --git a/src/code_800029B0.c b/src/code_800029B0.c
+index 16c733044..3cc9b8708 100644
+--- a/src/code_800029B0.c
++++ b/src/code_800029B0.c
+@@ -196,6 +196,14 @@ void setup_race(void) {
+ 
+     gPlayerCountSelection1 = gPlayerCount;
+     couch_on_setup_race(); // Couch Party: an all-human 1P-screen VS race or Battle
++    // One player always races on one full screen. The split-screen mode can be
++    // left over from a Couch Party / multi-player menu (for example after the
++    // others left on the main menu and OK was pressed again), which drew a
++    // 1P race as a broken 4-way split.
++    if (gPlayerCount == 1) {
++        gPlayerCountSelection1 = 1;
++        gScreenModeSelection = SCREEN_MODE_1P;
++    }
+     if (gGamestate != RACING) {
+         set_mirror_mode(0);
+     }
+diff --git a/src/port/couch/CouchParty.cpp b/src/port/couch/CouchParty.cpp
+index c5c1cf067..07c0f214d 100644
+--- a/src/port/couch/CouchParty.cpp
++++ b/src/port/couch/CouchParty.cpp
+@@ -639,6 +639,12 @@ extern "C" void couch_on_game_mode_ok(s32 column) {
+     if ((column == 1) || (column == 2)) {
+         // GRAND PRIX / TIME TRIAL: 2-8 joined players race as a couch party.
+         gCouchParty = (couch_enabled() && (roster_count() >= 2)) ? 1 : 0;
++        if (!gCouchParty) {
++            // One player: a plain 1P screen, whatever the menus last set
++            // (going back from a couch character select leaves 3P/4P behind).
++            gPlayerCountSelection1 = 1;
++            gScreenModeSelection = SCREEN_MODE_1P;
++        }
+     }
+ }
+ 
+-- 
+2.43.0
+
