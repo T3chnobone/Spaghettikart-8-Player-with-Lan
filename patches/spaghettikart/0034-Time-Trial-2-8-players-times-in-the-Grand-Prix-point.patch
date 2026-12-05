@@ -1,0 +1,229 @@
+From 67e164d89d16621d3b69c92b6193d7937774fc9d Mon Sep 17 00:00:00 2001
+From: T3chnobone <98963290+T3chnobone@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 22:25:29 +0000
+Subject: [PATCH] Time Trial, 2-8 players: times in the Grand Prix points style
+
+The times at the end of a 2-8 player Time Trial now look like the Grand
+Prix DRIVER'S POINTS screen instead of the full-screen TIME TRIAL RANKING
+list:
+
+- Two black panels in opposite corners over the players' views: TIME
+  TRIAL / RESULTS and places 1-4 top left, places 5-8 and the track name
+  bottom right, in the GP font and colours. Each row is the place, the
+  profile name (shrunk to fit if it is long) and the time; the winner
+  flashes as the GP points do.
+- The panels slide in from the sides as in the GP. A or START (after half
+  a second) slides them out, the top one up and the bottom one down, then
+  the RETRY / COURSE CHANGE / DRIVER CHANGE / QUIT menu comes up over the
+  dimmed views. Holding a button speeds the slides up, as in the GP.
+
+1P Time Trial, VS, Battle and Grand Prix results are unchanged.
+---
+ src/menu_items.c | 177 +++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 177 insertions(+)
+
+diff --git a/src/menu_items.c b/src/menu_items.c
+index 18a045bd3..366757a06 100644
+--- a/src/menu_items.c
++++ b/src/menu_items.c
+@@ -9203,6 +9203,164 @@ static char* results_title(void) {
+     return D_800E7778[gModeSelection / 3];
+ }
+ 
++// TIME TRIAL, 2-8 players: the times in the Grand Prix "DRIVER'S POINTS"
++// style. Two black panels in opposite corners (places 1-4 top left, 5-8 and
++// the track bottom right) slide in from the sides over the players' views;
++// A or START slides them out, the top one up and the bottom one down, and
++// the RETRY / COURSE CHANGE / DRIVER CHANGE / QUIT menu comes up.
++static bool tt_points_style(void) {
++    return couch_ghost_race() && couch_results_ready() && (gModeSelection == TIME_TRIALS);
++}
++
++// Half the window's width in the game's 320-wide units (160 on 4:3).
++static s32 tt_half_width(void) {
++    s32 left = (s32) OTRGetRectDimensionFromLeftEdge(0);
++    return (left < 0) ? (160 - left) : 160;
++}
++
++static void tt_panel(s32 x0, s32 y0, s32 x1, s32 y1) {
++    if (y0 < 0) {
++        y0 = 0;
++    }
++    if (y1 > SCREEN_HEIGHT) {
++        y1 = SCREEN_HEIGHT;
++    }
++    if ((x1 <= x0) || (y1 <= y0)) {
++        return;
++    }
++    gSPDisplayList(gDisplayListHead++, D_02008008);
++    gDPSetPrimColor(gDisplayListHead++, 0, 0, 0, 0, 0, 255);
++    gDPFillWideRectangle(gDisplayListHead++, x0, y0, x1, y1);
++    gDPPipeSync(gDisplayListHead++);
++}
++
++// Upper-case copy of a profile name, shrunk to fit maxWidth.
++static void tt_print_fitted(s32 x, s32 y, const char* text, f32 scale, f32 maxWidth) {
++    char buf[32];
++    s32 i;
++    s32 width;
++    for (i = 0; (text != NULL) && (text[i] != 0) && (i < (s32) sizeof(buf) - 1); i++) {
++        buf[i] = (text[i] >= 'a' && text[i] <= 'z') ? text[i] - 32 : text[i];
++    }
++    buf[i] = 0;
++    width = get_string_width(buf);
++    if ((width > 0) && ((width * scale) > maxWidth)) {
++        print_text_mode_1(x, y, buf, 0, maxWidth / width, scale);
++        return;
++    }
++    print_text_mode_1(x, y, buf, 0, scale, scale);
++}
++
++// "1. NAME   1'23"45": x is the left of the place number, right the right
++// edge of the time.
++static void tt_points_row(s32 place, s32 x, s32 right, s32 y) {
++    char text[16];
++    s32 player;
++    s32 character;
++    s32 wins;
++    bool finished;
++    s32 timeX;
++
++    if (!couch_results_entry(place, &player, &character, &wins, &finished)) {
++        return;
++    }
++    // As the GP points: the leader flashes, everyone else in yellow.
++    set_text_color((place == 0 && finished) ? ((s32) gGlobalTimer % 3) : 3);
++    sprintf(text, "%d.", place + 1);
++    func_800939C8(x, y, text, -4, 0.7f, 0.7f);
++    if (finished && (couch_timetrial_time(player) != 0)) {
++        results_format_time(text, couch_timetrial_time(player));
++    } else {
++        sprintf(text, "--'--\"--");
++    }
++    timeX = right - (s32) (get_string_width(text) * 0.65f);
++    print_text_mode_1(timeX, y, text, 0, 0.65f, 0.7f);
++    tt_print_fitted(x + 0xC, y, couch_player_name(player), 0.7f, (f32) (timeX - (x + 0xC) - 5));
++}
++
++static void tt_points_render(MenuItem* arg0) {
++    s32 col = arg0->column; // slide in: -half width .. 0
++    s32 row = arg0->row;    // slide out: 0 .. 0xF0
++    s32 place;
++    s32 width;
++    f32 scale;
++    char* track;
++
++    if ((arg0->state == 0) || (arg0->state >= 10)) {
++        return; // not set up yet / the menu (drawn by the caller)
++    }
++    // Top left: from the window's left edge to the middle; bottom right:
++    // from the middle to the right edge.
++    tt_panel((s32) OTRGetRectDimensionFromLeftEdge(0) + col, 0 - row, 160 + col, 120 - row);
++    tt_panel(160 - col, 120 + row, (s32) OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH) - col, 240 + row);
++
++    set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_1);
++    print_text1_center_mode_1(col + 0x56, 0x19 - row, "time trial", 0, 0.8f, 0.8f);
++    set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_2);
++    print_text1_center_mode_1(col + 0x56, 0x28 - row, "results", 0, 0.7f, 0.7f);
++    for (place = 0; place < 4; place++) {
++        tt_points_row(place, col + 0x16, col + 0x99, 0x38 + (place * 0x10) - row);
++    }
++    for (place = 4; place < 8; place++) {
++        tt_points_row(place, 0xAA - col, 0x12F - col, 0x9A + ((place - 4) * 0x10) + row);
++    }
++    // The track, where the GP shows the cup and class.
++    track = (char*) CM_GetProps()->Name;
++    width = get_string_width(track);
++    scale = 0.6f;
++    if ((width > 0) && ((width * scale) > 136.0f)) {
++        scale = 136.0f / width;
++    }
++    set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_2);
++    print_text1_center_mode_1(0xF0 - col, 0xE1 + row, track, 0, scale, 0.6f);
++}
++
++static void tt_points_update(MenuItem* arg0) {
++    s32 step;
++
++    switch (arg0->state) {
++        case 0:
++            arg0->column = -tt_half_width();
++            arg0->row = 0;
++            arg0->param1 = 0;
++            arg0->state = 1;
++            break;
++        case 1: // slide in from the sides
++            step = (D_8018D9D8 != 0) ? 0x20 : 0x10;
++            if ((arg0->column + step) < 0) {
++                arg0->column += step;
++            } else {
++                arg0->column = 0;
++                arg0->param1 = 0;
++                arg0->state = 2;
++            }
++            break;
++        case 2: // the times are up: A or START moves on
++            arg0->param1++;
++            if ((arg0->param1 >= 0x1F) && (is_screen_being_faded() == 0) &&
++                (gControllerFive->buttonPressed & (A_BUTTON | START_BUTTON))) {
++                play_sound2(SOUND_ACTION_NEXT_COURSE);
++                arg0->param1 = 0;
++                arg0->state = 3;
++            }
++            break;
++        case 3: // slide out, the top panel up and the bottom one down
++            step = (D_8018D9D8 != 0) ? 0x20 : 0x10;
++            arg0->row += step;
++            if (arg0->row >= 0xF0) {
++                arg0->row = 0;
++                arg0->param1 = 0;
++                arg0->state = (s32) gBattleResultCursorSelection;
++                if ((arg0->state < 10) || (arg0->state > 13)) {
++                    arg0->state = 10;
++                }
++            }
++            break;
++        default:
++            break;
++    }
++}
++
+ void func_800A638C(MenuItem* arg0) {
+     UNUSED s32 temp_a0;
+     s32 var_a1;
+@@ -9210,6 +9368,21 @@ void func_800A638C(MenuItem* arg0) {
+     s32 var_s1;
+     UNUSED s8** var_s2;
+ 
++    if (tt_points_style()) {
++        if (arg0->state < 10) {
++            tt_points_render(arg0);
++            return;
++        }
++        // The panels have slid away: just the menu over the dimmed views.
++        gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 0x0000013F, 0x000000EF, 0, 0, 0, 0x00000064);
++        gDPSetPrimColor(gDisplayListHead++, 0, 0, 0x00, 0x00, 0x00, 0xFF);
++        for (var_s1 = 0; var_s1 < 4; var_s1++) {
++            text_rainbow_effect(arg0->state - 0xA, var_s1, TEXT_GREEN);
++            print_text_mode_1(0x00000069, 0xAE + (0xF * var_s1), gTextPauseButton[var_s1 + 1], 0, 0.8f, 0.8f);
++        }
++        pause_menu_item_box_cursor(arg0, &D_800E7360[arg0->state - 10]);
++        return;
++    }
+     if (arg0->state == 0) {
+         gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 0x0000013F, 0x000000EF, 0, 0, 0, arg0->param1);
+         set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_2);
+@@ -12375,6 +12548,10 @@ void func_800ACA14(MenuItem* arg0) {
+ void func_800ACC50(MenuItem* arg0) {
+     s32 i;
+ 
++    if (tt_points_style() && (arg0->state < 10)) {
++        tt_points_update(arg0);
++        return;
++    }
+     switch (arg0->state) {
+         case 0:
+             arg0->param1 += 3;
+-- 
+2.43.0
+
