@@ -1,0 +1,896 @@
+From 0b00825bc81a87f7316b8edb54e06ddaec9cc11a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 6 Dec 2026 22:40:29 +0000
+Subject: [PATCH] Options: PLAYER TEST, how many split-screen players this PC
+ runs smoothly
+
+A PLAYER TEST row under VIDEO SETTINGS. START TEST fades into an 8-kart
+Couch Party VS race on Luigi Raceway where every kart drives itself. Once
+the race is under way the screen is split for 2, then 4, 6 and 8 players,
+about 7 seconds each (1.5 s to settle, 5 s measured). A count is smooth
+when it keeps at least 93% of the full game frame rate with no more than
+5% long frames. The test stops at the first count that drops frames (or
+when START is pressed) and goes back to Options with the results, which
+are saved; the row shows the last result.
+---
+ src/main.c                            |   3 +
+ src/menu_items.c                      |  24 ++
+ src/menus.c                           |  10 +
+ src/port/couch/CouchParty.cpp         |  16 +
+ src/port/couch/PlayerTest.cpp         | 446 ++++++++++++++++++++++++++
+ src/port/couch/player_test.h          |  65 ++++
+ src/port/localplay/localplay_render.c |   5 +
+ src/port/profiles/Profiles.cpp        |  87 ++++-
+ src/port/profiles/profiles.h          |   2 +-
+ src/racing/skybox_and_splitscreen.c   |   4 +-
+ 10 files changed, 657 insertions(+), 5 deletions(-)
+ create mode 100644 src/port/couch/PlayerTest.cpp
+ create mode 100644 src/port/couch/player_test.h
+
+diff --git a/src/main.c b/src/main.c
+index ed3fdbc3b..79c60c4a6 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -2,6 +2,7 @@
+ #include "port/localplay/localplay.h"
+ #include "port/netplay/netrace.h"
+ #include "port/couch/couch.h"
++#include "port/couch/player_test.h"
+ #include "port/leaderboard/leaderboard_game.h"
+ #include <libultra/vi.h>
+ #include <libultra/os.h>
+@@ -405,7 +406,9 @@ void read_controllers(void) {
+     // LAN netplay: swap in every player's input for this frame (no-op offline).
+     Netplay_ExchangeInputs(gControllerPads);
+     // Couch Party: lobby and results input; each player keeps the controller they joined with.
++    player_test_raw_pads(gControllerPads); // PLAYER TEST: START stops it
+     couch_filter_pads(gControllerPads);
++    player_test_drive_pads(gControllerPads); // PLAYER TEST: the karts drive themselves
+     // Time Trial name entry: player 1's controller types instead of driving.
+     leaderboard_filter_pads(gControllerPads);
+     update_controller(0);
+diff --git a/src/menu_items.c b/src/menu_items.c
+index 0be246e39..46b07bfe4 100644
+--- a/src/menu_items.c
++++ b/src/menu_items.c
+@@ -2,6 +2,7 @@
+ #include "port/profiles/profile_ghosts.h"
+ #include "port/ui/button_icons.h"
+ #include "port/couch/couch.h"
++#include "port/couch/player_test.h"
+ #include "port/localplay/localplay.h"
+ #include "port/leaderboard/leaderboard_game.h"
+ #include "port/couch/lan_setup.h"
+@@ -5359,6 +5360,26 @@ void func_8009CE64(s32 arg0) {
+                 case 1:
+                     gMenuSelection -= 1;
+                     break;
++                case MENU_FADE_TYPE_PLAYER_TEST:
++                    // PLAYER TEST (Options): an 8-kart Couch Party VS race on
++                    // Luigi Raceway, set up like the demo races.
++                    player_test_on_fade_done();
++                    gDemoMode = 0;
++                    gDemoUseController = 0;
++                    gCCSelection = CC_100;
++                    SelectLuigiRaceway();
++                    CM_SetCup(GetMushroomCup());
++                    SetCupCursorPosition(TRACK_ONE);
++                    gCurrentCourseId = TRACK_LUIGI_RACEWAY;
++                    gScreenModeSelection = SCREEN_MODE_3P_4P_SPLITSCREEN;
++                    gPlayerCountSelection1 = 3;
++                    gPlayerCount = 3;
++                    gModeSelection = VERSUS;
++                    TrackBrowser_SetTrackFromCup();
++                    D_800DC540 = (s32) GetCupIndex();
++                    gCourseIndexInCup = GetCupCursorPosition();
++                    gMenuSelection = RACING_DUPLICATE;
++                    break;
+                 case 2:
+                     gDemoMode = 1;
+                     gDemoUseController = 1;
+@@ -7722,6 +7743,9 @@ void func_800A1FB0(MenuItem* arg0) {
+             print_text_mode_1(0x00000032, OPTION_ROW_Y(2), "PROFILES", 0, 0.9f, 1.0f);
+             set_text_color_rainbow_if_selected(roster_options_focus_row() == 2 ? 0 : 1, 0, 3);
+             print_text_mode_1(0x00000032, OPTION_ROW_Y(3), "VIDEO SETTINGS", 0, 0.9f, 1.0f);
++            // PLAYER TEST: how many split screens this PC runs smoothly.
++            set_text_color_rainbow_if_selected(roster_options_focus_row() == 3 ? 0 : 1, 0, 3);
++            print_text_mode_1(0x00000032, OPTION_ROW_Y(4), "PLAYER TEST", 0, 0.9f, 1.0f);
+             if (roster_options_focus_row() != 0) {
+                 spE0.column = 0x0032;
+                 spE0.row = OPTION_ROW_Y(1 + roster_options_focus_row());
+diff --git a/src/menus.c b/src/menus.c
+index 14be9e7c1..6e96c5bd1 100644
+--- a/src/menus.c
++++ b/src/menus.c
+@@ -1,3 +1,4 @@
++#include "port/couch/player_test.h"
+ #include "port/profiles/profile_ghosts.h"
+ #include "port/couch/couch.h"
+ #include "port/netplay/netrace.h"
+@@ -1948,6 +1949,15 @@ void load_menu_states(s32 menuSelection) {
+     switch (menuSelection) {
+         case OPTIONS_MENU:
+             gSubMenuSelection = SUB_MENU_OPTION_RETURN_GAME_SELECT;
++            if (gGamestate != 0) {
++                // Back from the PLAYER TEST race (as MAIN_MENU does after a race).
++                func_800CA008(0, 0);
++                func_800CB2C4();
++                gGamestate = 0;
++                gGamestateNext = 0;
++                play_sequence(MUSIC_SEQ_MAIN_MENU);
++            }
++            player_test_back_on_options();
+             break;
+         case DATA_MENU:
+             gSubMenuSelection = SUB_MENU_DATA;
+diff --git a/src/port/couch/CouchParty.cpp b/src/port/couch/CouchParty.cpp
+index 07c0f214d..5d0a8e513 100644
+--- a/src/port/couch/CouchParty.cpp
++++ b/src/port/couch/CouchParty.cpp
+@@ -602,6 +602,22 @@ extern "C" void couch_filter_pads(OSContPad* pads) {
+     }
+ }
+ 
++// PLAYER TEST (Options): `count` karts that drive themselves, a view each.
++// Nobody's controller drives them; the test fills in their pads.
++extern "C" void couch_player_test_begin(s32 count) {
++    CouchOff();
++    gCouchParty = 1;
++    sHomeColumn = 0;
++    sCount = std::clamp<int>(count, 2, kMaxPlayers);
++    for (int k = 0; k < kMaxPlayers; k++) {
++        sSlotPort[k] = -1;
++        sPorts[k] = -1;
++        sCharacters[k] = k;
++    }
++    sCommitted = true;
++    ApplyRoster();
++}
++
+ extern "C" void couch_on_setup_race(void) {
+     if (!gCouchParty || !sCommitted || sCount < 2) {
+         return;
+diff --git a/src/port/couch/PlayerTest.cpp b/src/port/couch/PlayerTest.cpp
+new file mode 100644
+index 000000000..abf1a2d1c
+--- /dev/null
++++ b/src/port/couch/PlayerTest.cpp
+@@ -0,0 +1,446 @@
++// PLAYER TEST: how many split-screen players this PC can run. See player_test.h.
++
++#include "player_test.h"
++
++#include <algorithm>
++#include <array>
++#include <chrono>
++#include <cmath>
++#include <cstdio>
++#include <cstring>
++#include <string>
++
++#include <libultraship/libultraship.h>
++#include "port/Engine.h"
++#include "port/ui/GameDraw.h"
++
++extern "C" {
++#include "main.h"
++#include "menus.h"
++#include "menu_items.h"
++#include "code_800029B0.h"
++#include "audio/external.h"
++#include <defines.h>
++#include <sounds.h>
++#include <waypoints.h>
++#include "racing/math_util.h"
++#include "port/couch/couch.h"
++#include "port/netplay/netrace.h"
++}
++
++extern "C" void couch_player_test_begin(s32 count);
++
++using namespace GameDraw;
++
++namespace {
++
++constexpr int kStageCounts[PLAYER_TEST_STAGES] = { 2, 4, 6, 8 };
++constexpr int kKarts = 8;
++// Each stage: settle (new views make their buffers, textures load), then measure.
++constexpr double kSettleSeconds = 1.5;
++constexpr double kMeasureSeconds = 5.0;
++// How long the result shows over the race before going back to Options.
++constexpr double kResultSeconds = 3.0;
++// Smooth: at least this share of the full frame rate, and few long frames.
++constexpr double kMinRateShare = 0.93;
++constexpr double kMaxSlowShare = 0.05;
++
++enum class Phase { Off, Starting, Countdown, Stage, Result, Leaving };
++
++struct Saved {
++    s8 playerCount = 1;
++    s32 screenMode = 0;
++    s32 playerCountSelection = 1;
++    s32 mode = 0;
++    s32 cc = 1;
++    s8 characters[8] = {};
++};
++
++struct Drive {
++    float corr = 4096.0f; // which way the stick turns this kart (learned)
++    s16 lastRot = 0;
++    int lastStick = 0;
++    int slowFrames = 0;
++    int reverseFrames = 0;
++};
++
++struct State {
++    Phase phase = Phase::Off;
++    Saved saved;
++    int stage = 0;
++    std::chrono::steady_clock::time_point stageStart;
++    std::chrono::steady_clock::time_point lastFrame;
++    bool haveLast = false;
++    // Measured part of the stage.
++    int frames = 0;
++    int slowFrames = 0;
++    double seconds = 0.0;
++    double expectedRate = 30.0; // game frames per second at full speed
++    int framesPerGameFrame = 1; // drawn frames per game frame (interpolation)
++    int shownFps = 0;           // live, over the last half second
++    int liveFrames = 0;
++    double liveSeconds = 0.0;
++    bool stopPressed = false;
++    std::array<uint16_t, MAXCONTROLLERS> prevButtons{};
++    bool returning = false;
++    bool newResult = false;
++    std::array<Drive, kKarts> drive{};
++} S;
++
++// Last results, also saved as CVars.
++int sFps[PLAYER_TEST_STAGES] = { -1, -1, -1, -1 };
++bool sSmooth[PLAYER_TEST_STAGES] = {};
++int sBest = -1;
++bool sStopped = false;
++bool sLoaded = false;
++
++void LoadResults() {
++    if (sLoaded) {
++        return;
++    }
++    sLoaded = true;
++    sBest = CVarGetInteger("gPlayerTest.Best", -1);
++    sStopped = CVarGetInteger("gPlayerTest.Stopped", 0) != 0;
++    for (int i = 0; i < PLAYER_TEST_STAGES; i++) {
++        std::string k = "gPlayerTest.Fps" + std::to_string(kStageCounts[i]);
++        std::string ok = "gPlayerTest.Smooth" + std::to_string(kStageCounts[i]);
++        sFps[i] = CVarGetInteger(k.c_str(), -1);
++        sSmooth[i] = CVarGetInteger(ok.c_str(), 0) != 0;
++    }
++}
++
++void SaveResults() {
++    CVarSetInteger("gPlayerTest.Best", sBest);
++    CVarSetInteger("gPlayerTest.Stopped", sStopped ? 1 : 0);
++    for (int i = 0; i < PLAYER_TEST_STAGES; i++) {
++        std::string k = "gPlayerTest.Fps" + std::to_string(kStageCounts[i]);
++        std::string ok = "gPlayerTest.Smooth" + std::to_string(kStageCounts[i]);
++        CVarSetInteger(k.c_str(), sFps[i]);
++        CVarSetInteger(ok.c_str(), sSmooth[i] ? 1 : 0);
++    }
++    CVarSave();
++}
++
++bool RaceOn() {
++    return S.phase != Phase::Off && gGamestate == RACING;
++}
++
++void BeginStage(int stage) {
++    S.stage = stage;
++    S.phase = Phase::Stage;
++    S.stageStart = std::chrono::steady_clock::now();
++    S.frames = 0;
++    S.slowFrames = 0;
++    S.seconds = 0.0;
++    uint32_t fps = GameEngine::GetInterpolationFPS();
++    uint32_t n = GameEngine::GetInterpolationFrameCount();
++    S.framesPerGameFrame = (int) std::max<uint32_t>(n, 1);
++    S.expectedRate = std::max(1.0, (double) fps / (double) S.framesPerGameFrame);
++}
++
++// Ends the test: the best count so far is the result.
++void Finish(bool stopped) {
++    sStopped = stopped;
++    int best = 0;
++    for (int i = 0; i < PLAYER_TEST_STAGES; i++) {
++        if (sFps[i] >= 0 && sSmooth[i]) {
++            best = kStageCounts[i];
++        } else if (sFps[i] >= 0) {
++            break;
++        }
++    }
++    sBest = best;
++    SaveResults();
++    S.phase = Phase::Result;
++    S.stageStart = std::chrono::steady_clock::now();
++    play_sound2(stopped ? SOUND_MENU_GO_BACK : SOUND_MENU_SELECT);
++}
++
++void Leave() {
++    S.phase = Phase::Leaving;
++    S.returning = true;
++    gIsInQuitToMenuTransition = 1;
++    gQuitToMenuTransitionCounter = 5;
++    gGotoMode = MAIN_MENU_FROM_QUIT;
++}
++
++// One kart driving itself: aim at a point a little way along the course's
++// path and hold A; back up when stuck against something.
++void DriveKart(int k, OSContPad& pad) {
++    std::memset(&pad, 0, sizeof(pad));
++    Player* player = &gPlayers[k];
++    Drive& d = S.drive[k];
++    if (!(player->type & PLAYER_EXISTS) || gRaceState != RACE_IN_PROGRESS) {
++        d.lastRot = player->rotation[1];
++        d.lastStick = 0;
++        return;
++    }
++    // Which way does the stick turn the kart? Learned from how it turned last frame.
++    s16 turned = (s16) (player->rotation[1] - d.lastRot);
++    if (std::abs(d.lastStick) > 25 && player->speed > 1.0f && std::abs(turned) < 0x1000) {
++        d.corr = d.corr * 0.97f + (float) turned * (d.lastStick > 0 ? 1.0f : -1.0f);
++    }
++    d.lastRot = player->rotation[1];
++    int turnSign = d.corr >= 0.0f ? 1 : -1;
++
++    int stick = 0;
++    u16 path = gPathIndexByPlayerId[k];
++    if (path < 4 && gTrackPaths[path] != nullptr && gPathCountByPathIndex[path] > 0) {
++        u16 count = gPathCountByPathIndex[path];
++        u16 target = (u16) ((gNearestPathPointByPlayerId[k] + 7) % count);
++        const TrackPathPoint& p = gTrackPaths[path][target];
++        f32 dx = (f32) p.x - player->pos[0];
++        f32 dz = (f32) p.z - player->pos[2];
++        s16 want = (s16) -(s32) atan2s(dx, dz);
++        s16 err = (s16) (want - player->rotation[1]);
++        stick = std::clamp((int) err / 60, -80, 80) * turnSign;
++    }
++
++    float kmh = (player->speed / 18.0f) * 216.0f;
++    if (d.reverseFrames > 0) {
++        d.reverseFrames--;
++        pad.button = B_BUTTON;
++        stick = -stick;
++    } else {
++        pad.button = A_BUTTON;
++        d.slowFrames = kmh < 6.0f ? d.slowFrames + 1 : 0;
++        if (d.slowFrames > 75) {
++            d.slowFrames = 0;
++            d.reverseFrames = 40; // stuck: back up a little
++        }
++    }
++    pad.stick_x = (s8) std::clamp(stick, -80, 80);
++    d.lastStick = pad.stick_x;
++}
++
++} // namespace
++
++extern "C" void player_test_start(void) {
++    LoadResults();
++    S = State{};
++    S.phase = Phase::Starting;
++    func_8009DFE0(10);
++    gMenuFadeType = MENU_FADE_TYPE_PLAYER_TEST;
++    func_800CA0A0(); // the menu music fades out
++    play_sound2(SOUND_MENU_SELECT);
++}
++
++extern "C" void player_test_on_fade_done(void) {
++    LoadResults();
++    S.saved.playerCount = gPlayerCount;
++    S.saved.screenMode = gScreenModeSelection;
++    S.saved.playerCountSelection = gPlayerCountSelection1;
++    S.saved.mode = gModeSelection;
++    S.saved.cc = gCCSelection;
++    for (int i = 0; i < 8; i++) {
++        S.saved.characters[i] = gCharacterSelections[i];
++    }
++    for (int i = 0; i < PLAYER_TEST_STAGES; i++) {
++        sFps[i] = -1;
++        sSmooth[i] = false;
++    }
++    sBest = 0;
++    sStopped = false;
++    S.phase = Phase::Countdown;
++    S.drive = {};
++    couch_player_test_begin(kKarts); // eight karts, a view each
++}
++
++extern "C" bool player_test_active(void) {
++    return S.phase != Phase::Off && S.phase != Phase::Starting;
++}
++
++extern "C" void player_test_raw_pads(const OSContPad* pads) {
++    if (!RaceOn()) {
++        return;
++    }
++    for (int port = 0; port < MAXCONTROLLERS; port++) {
++        uint16_t held = (uint16_t) pads[port].button;
++        if ((held & ~S.prevButtons[port]) & START_BUTTON) {
++            S.stopPressed = true;
++        }
++        S.prevButtons[port] = held;
++    }
++}
++
++extern "C" void player_test_drive_pads(OSContPad* pads) {
++    if (!RaceOn()) {
++        return;
++    }
++    for (int k = 0; k < MAXCONTROLLERS; k++) {
++        if (k < kKarts && S.phase != Phase::Leaving) {
++            DriveKart(k, pads[k]);
++        } else {
++            std::memset(&pads[k], 0, sizeof(OSContPad));
++        }
++    }
++}
++
++extern "C" void player_test_frame(void) {
++    if (!RaceOn()) {
++        return;
++    }
++    auto now = std::chrono::steady_clock::now();
++    double dt = S.haveLast ? std::chrono::duration<double>(now - S.lastFrame).count() : 0.0;
++    S.lastFrame = now;
++    S.haveLast = true;
++
++    if (S.stopPressed && (S.phase == Phase::Countdown || S.phase == Phase::Stage)) {
++        S.stopPressed = false;
++        Finish(true);
++        return;
++    }
++    S.stopPressed = false;
++
++    switch (S.phase) {
++        case Phase::Countdown:
++            if (gRaceState == RACE_IN_PROGRESS) {
++                BeginStage(0);
++            }
++            break;
++        case Phase::Stage: {
++            double inStage = std::chrono::duration<double>(now - S.stageStart).count();
++            // Live frame rate, for the banner.
++            if (dt > 0.0 && dt < 1.0) {
++                S.liveFrames++;
++                S.liveSeconds += dt;
++                if (S.liveSeconds >= 0.5) {
++                    S.shownFps = (int) std::lround(S.liveFrames * S.framesPerGameFrame / S.liveSeconds);
++                    S.liveFrames = 0;
++                    S.liveSeconds = 0.0;
++                }
++            }
++            if (inStage < kSettleSeconds || dt <= 0.0) {
++                break;
++            }
++            S.frames++;
++            S.seconds += dt;
++            if (dt > 1.5 / S.expectedRate) {
++                S.slowFrames++;
++            }
++            if (S.seconds >= kMeasureSeconds) {
++                double rate = S.frames / S.seconds;
++                double slowShare = (double) S.slowFrames / std::max(1, S.frames);
++                bool smooth = rate >= S.expectedRate * kMinRateShare && slowShare <= kMaxSlowShare;
++                double drawn = std::min(rate, S.expectedRate) * S.framesPerGameFrame;
++                sFps[S.stage] = (int) std::lround(drawn);
++                sSmooth[S.stage] = smooth;
++                SPDLOG_INFO("[PlayerTest] {} players: {:.1f} game frames/s of {:.1f}, {:.1f}% slow -> {}",
++                            kStageCounts[S.stage], rate, S.expectedRate, slowShare * 100.0,
++                            smooth ? "smooth" : "drops frames");
++                if (!smooth || S.stage + 1 >= PLAYER_TEST_STAGES) {
++                    Finish(false);
++                } else {
++                    BeginStage(S.stage + 1);
++                    play_sound2(SOUND_MENU_CURSOR_MOVE);
++                }
++            }
++            break;
++        }
++        case Phase::Result:
++            if (std::chrono::duration<double>(now - S.stageStart).count() >= kResultSeconds) {
++                Leave();
++            }
++            break;
++        default:
++            break;
++    }
++}
++
++extern "C" s32 player_test_view_count(s32 stock) {
++    if (!RaceOn()) {
++        return stock;
++    }
++    switch (S.phase) {
++        case Phase::Countdown:
++            return kStageCounts[0];
++        case Phase::Stage:
++            return kStageCounts[S.stage];
++        default: {
++            // The result: the views of the best count that ran smoothly.
++            int n = sBest >= 2 ? sBest : kStageCounts[0];
++            return std::min<s32>(n, stock);
++        }
++    }
++}
++
++extern "C" void player_test_render(void) {
++    if (!RaceOn()) {
++        return;
++    }
++    char line[64];
++    Box(80, 6, 240, 40, 0, 0, 0, 170);
++    if (S.phase == Phase::Countdown) {
++        TextCentered(160, 20, "PLAYER TEST", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.6f);
++        TextCentered(160, 34, "GET READY", TEXT_GREEN, 0.5f);
++    } else if (S.phase == Phase::Stage) {
++        std::snprintf(line, sizeof(line), "PLAYER TEST  %d PLAYERS", kStageCounts[S.stage]);
++        TextCentered(160, 20, line, TEXT_BLUE_GREEN_RED_CYCLE_1, 0.55f);
++        double inStage = std::chrono::duration<double>(std::chrono::steady_clock::now() - S.stageStart).count();
++        if (inStage < kSettleSeconds || S.shownFps <= 0) {
++            TextCentered(160, 34, "MEASURING...", TEXT_GREEN, 0.5f);
++        } else {
++            std::snprintf(line, sizeof(line), "%d FPS", S.shownFps);
++            TextCentered(160, 34, line, TEXT_GREEN, 0.5f);
++        }
++    } else {
++        TextCentered(160, 20, sStopped ? "TEST STOPPED" : "TEST FINISHED", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.55f);
++        if (sBest >= 2) {
++            std::snprintf(line, sizeof(line), "SMOOTH UP TO %d PLAYERS", sBest);
++        } else if (sStopped && sFps[0] < 0) {
++            std::snprintf(line, sizeof(line), "NO RESULT");
++        } else {
++            std::snprintf(line, sizeof(line), "2 PLAYERS DROPS FRAMES");
++        }
++        TextCentered(160, 34, line, sBest >= 2 ? TEXT_GREEN : TEXT_RED, 0.5f);
++    }
++    if (S.phase == Phase::Countdown || S.phase == Phase::Stage) {
++        Box(110, 222, 210, 236, 0, 0, 0, 170);
++        Prompt(160, 233, "{START} STOP TEST", TEXT_YELLOW, 0.42f);
++    }
++}
++
++extern "C" bool player_test_returning(void) {
++    return S.returning;
++}
++
++extern "C" void player_test_back_on_options(void) {
++    if (!S.returning) {
++        return;
++    }
++    gPlayerCount = S.saved.playerCount;
++    gScreenModeSelection = S.saved.screenMode;
++    gPlayerCountSelection1 = S.saved.playerCountSelection;
++    gModeSelection = S.saved.mode;
++    gCCSelection = S.saved.cc;
++    for (int i = 0; i < 8; i++) {
++        gCharacterSelections[i] = S.saved.characters[i];
++    }
++    gMenuFadeType = 0;
++    S = State{};
++    S.newResult = true;
++}
++
++extern "C" bool player_test_take_new_result(void) {
++    bool r = S.newResult;
++    S.newResult = false;
++    return r;
++}
++
++extern "C" void player_test_stage_result(s32 stage, s32* players, s32* fps, bool* smooth) {
++    LoadResults();
++    int i = std::clamp<int>(stage, 0, PLAYER_TEST_STAGES - 1);
++    *players = kStageCounts[i];
++    *fps = sFps[i];
++    *smooth = sSmooth[i];
++}
++
++extern "C" s32 player_test_best(void) {
++    LoadResults();
++    return sBest;
++}
++
++extern "C" bool player_test_was_stopped(void) {
++    LoadResults();
++    return sStopped;
++}
+diff --git a/src/port/couch/player_test.h b/src/port/couch/player_test.h
+new file mode 100644
+index 000000000..17665f9d9
+--- /dev/null
++++ b/src/port/couch/player_test.h
+@@ -0,0 +1,65 @@
++#ifndef SPAGHETTI_PLAYER_TEST_H
++#define SPAGHETTI_PLAYER_TEST_H
++
++// PLAYER TEST (Options): how many split-screen players this PC can run.
++//
++// START TEST fades out of the Options screen into an 8-kart Couch Party VS
++// race on Luigi Raceway where every kart drives itself. Once the race is
++// under way the screen is split for 2 players, then 4, 6 and 8, a few
++// seconds each, and the frame rate is measured for each count. The test stops
++// at the first count that can't keep the game's full frame rate, or when
++// anyone presses START, and goes back to the Options screen with the results
++// (saved, so the row shows the last result).
++
++#include <libultraship.h>
++#include <stdbool.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// The menu fade the test starts with (gMenuFadeType).
++#define MENU_FADE_TYPE_PLAYER_TEST 5
++
++#define PLAYER_TEST_STAGES 4
++
++// The Options screen's START TEST: fades out, then the race starts.
++void player_test_start(void);
++// The fade finished (gMenuFadeType == MENU_FADE_TYPE_PLAYER_TEST): set up the race.
++void player_test_on_fade_done(void);
++// True while the test race is set up or running.
++bool player_test_active(void);
++
++// read_controllers(): raw pads before the Couch Party mapping (START stops
++// the test), then the karts' own driving after it.
++void player_test_raw_pads(const OSContPad* pads);
++void player_test_drive_pads(OSContPad* pads);
++
++// Once per game frame while the race views are drawn: timing and stages.
++void player_test_frame(void);
++// The number of views to draw (the stage's player count while testing).
++s32 player_test_view_count(s32 stock);
++// Drawn over the views: which count is being tested and its frame rate.
++void player_test_render(void);
++
++// The race is being left for the menus: go back to Options.
++bool player_test_returning(void);
++// load_menu_states(OPTIONS_MENU): the menus as they were before the test.
++void player_test_back_on_options(void);
++// True once after the test came back to Options (the results open).
++bool player_test_take_new_result(void);
++
++// Results of the last test (saved). stage 0-3 = 2, 4, 6, 8 players.
++// fps < 0: not tested.
++void player_test_stage_result(s32 stage, s32* players, s32* fps, bool* smooth);
++// The most players that ran smoothly in the last test: 0 = not even 2,
++// -1 = never run.
++s32 player_test_best(void);
++// The last test was stopped with START before it finished.
++bool player_test_was_stopped(void);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/src/port/localplay/localplay_render.c b/src/port/localplay/localplay_render.c
+index 9df5fe68e..4293a00af 100644
+--- a/src/port/localplay/localplay_render.c
++++ b/src/port/localplay/localplay_render.c
+@@ -15,6 +15,7 @@
+ #include "racing/skybox_and_splitscreen.h"
+ #include "port/netplay/netrace.h"
+ #include "port/couch/couch.h"
++#include "port/couch/player_test.h"
+ #include "port/netplay/Netplay.h"
+ #include "localplay.h"
+ #include "localplay_internal.h"
+@@ -460,6 +461,9 @@ void localplay_render_views(void) {
+     float scale = localplay_render_scale();
+     s32 drawn[NETRACE_MAX_HUMANS] = { 0 };
+ 
++    player_test_frame(); // PLAYER TEST: timing and stages
++    count = player_test_view_count(count);
++
+     // LAN GAME: only this PC's players get a view here.
+     if (couch_local_players(&first, &count)) {
+         if (first < 0 || first >= NETRACE_MAX_HUMANS) {
+@@ -547,4 +551,5 @@ void localplay_render_views(void) {
+     if (spare_cell_map(count)) {
+         render_spare_cell_map(count);
+     }
++    player_test_render();
+ }
+diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
+index b8473594f..7f6a99190 100644
+--- a/src/port/profiles/Profiles.cpp
++++ b/src/port/profiles/Profiles.cpp
+@@ -43,6 +43,7 @@ extern "C" {
+ #include <sounds.h>
+ #include <defines.h>
+ #include "port/couch/couch.h"
++#include "port/couch/player_test.h"
+ #include "port/textures/custom_textures.h"
+ }
+ 
+@@ -175,7 +176,7 @@ bool sWasOnMain = false;
+ // Options: the PROFILES and VIDEO SETTINGS rows. PROFILES opens the profile
+ // page (pick a profile at the top, CREATE PROFILE and REMOVE PROFILE under
+ // it), which also greets the first player on the way in from the title.
+-enum { ROW_NONE = 0, ROW_PROFILES = 1, ROW_VIDEO = 2 };
++enum { ROW_NONE = 0, ROW_PROFILES = 1, ROW_VIDEO = 2, ROW_TEST = 3 };
+ int sRowFocus = ROW_NONE;
+ struct Keyboard {
+     bool open = false;
+@@ -209,6 +210,11 @@ struct VideoPanel {
+     bool waitRelease = false;
+ } sVideo;
+ constexpr int kVideoRows = 7;
++// PLAYER TEST: what it does and the last results; A starts it.
++struct TestPanel {
++    bool open = false;
++    bool waitRelease = false;
++} sTest;
+ const float kResolutions[] = { 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f };
+ const int kMsaa[] = { 1, 2, 4, 8 };
+ 
+@@ -908,12 +914,35 @@ bool OptionsInput(OSContPad& pad, const PadEdge& e) {
+     if (!OnOptions()) {
+         sRowFocus = ROW_NONE;
+         sVideo.open = false;
++        sTest.open = false;
+         return false;
+     }
++    if (player_test_take_new_result()) {
++        // Back from the test race: its results, on the PLAYER TEST row.
++        sRowFocus = ROW_TEST;
++        sTest = TestPanel{};
++        sTest.open = true;
++        sTest.waitRelease = true;
++    }
+     if (sVideo.open) {
+         VideoInput(pad, e);
+         return true;
+     }
++    if (sTest.open) {
++        if (sTest.waitRelease) {
++            if (Idle(pad)) {
++                sTest.waitRelease = false;
++            }
++        } else if (is_screen_being_faded()) {
++            // starting
++        } else if (e.pressed & B_BUTTON) {
++            sTest.open = false;
++            play_sound2(SOUND_MENU_GO_BACK);
++        } else if (e.pressed & (A_BUTTON | START_BUTTON)) {
++            player_test_start();
++        }
++        return true;
++    }
+     if (is_screen_being_faded()) {
+         return sRowFocus != ROW_NONE;
+     }
+@@ -929,12 +958,17 @@ bool OptionsInput(OSContPad& pad, const PadEdge& e) {
+         if (e.stepY > 0) {
+             sRowFocus--;
+             play_sound2(SOUND_MENU_CURSOR_MOVE);
+-        } else if (e.stepY < 0 && sRowFocus < ROW_VIDEO) {
++        } else if (e.stepY < 0 && sRowFocus < ROW_TEST) {
+             sRowFocus++;
+             play_sound2(SOUND_MENU_CURSOR_MOVE);
+         } else if (e.pressed & (A_BUTTON | START_BUTTON)) {
+             if (sRowFocus == ROW_PROFILES) {
+                 OpenPage(false);
++            } else if (sRowFocus == ROW_TEST) {
++                sTest = TestPanel{};
++                sTest.open = true;
++                sTest.waitRelease = true;
++                play_sound2(SOUND_MENU_SELECT);
+             } else {
+                 sVideo = VideoPanel{};
+                 sVideo.open = true;
+@@ -1137,7 +1171,7 @@ extern "C" bool roster_keyboard_open(void) {
+ }
+ 
+ extern "C" bool roster_options_row_focused(void) {
+-    return (sRowFocus != ROW_NONE || sPage.open || sVideo.open) && OnOptions();
++    return (sRowFocus != ROW_NONE || sPage.open || sVideo.open || sTest.open) && OnOptions();
+ }
+ 
+ extern "C" s32 roster_options_focus_row(void) {
+@@ -1150,6 +1184,9 @@ extern "C" s32 roster_options_focus_row(void) {
+     if (sVideo.open) {
+         return ROW_VIDEO;
+     }
++    if (sTest.open) {
++        return ROW_TEST;
++    }
+     return sRowFocus;
+ }
+ 
+@@ -1335,6 +1372,50 @@ extern "C" void roster_render_options(void) {
+         Prompt(160, 195, "{UD} CHOOSE   {LR} CHANGE   {B} BACK", TEXT_YELLOW, 0.42f);
+         return;
+     }
++    // The PLAYER TEST row's last result, to its right.
++    s32 best = player_test_best();
++    if (best >= 0 && !sTest.open) {
++        char buf[32];
++        std::snprintf(buf, sizeof(buf), best >= 2 ? "UP TO %dP" : "UNDER 2P", (int) best);
++        Text(200, 0x48 + 0x18 * 4, buf, TEXT_GREEN, 0.6f);
++    }
++    if (sTest.open) {
++        gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
++        Panel(26, 40, 294, 212, 230);
++        TextCentered(160, 62, "PLAYER TEST", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.9f);
++        TextCentered(160, 78, "HOW MANY SPLIT SCREENS CAN THIS PC RUN SMOOTHLY?", TEXT_BLUE, 0.42f);
++        TextCentered(160, 89, "A RACE WITH 2, 4, 6 THEN 8 VIEWS, ABOUT 7 SECONDS EACH.", TEXT_BLUE, 0.42f);
++        TextCentered(160, 100, "IT STOPS AT THE FIRST COUNT THAT DROPS FRAMES.", TEXT_BLUE, 0.42f);
++        bool any = false;
++        for (int i = 0; i < PLAYER_TEST_STAGES; i++) {
++            s32 players = 0, fps = -1;
++            bool smooth = false;
++            player_test_stage_result(i, &players, &fps, &smooth);
++            int y = 120 + i * 12;
++            char left[32], mid[32];
++            std::snprintf(left, sizeof(left), "%d PLAYERS", (int) players);
++            Text(60, y, left, TEXT_GREEN, 0.5f);
++            if (fps < 0) {
++                TextRight(260, y, "NOT TESTED", TEXT_BLUE, 0.45f);
++                continue;
++            }
++            any = true;
++            std::snprintf(mid, sizeof(mid), "%d FPS", (int) fps);
++            Text(140, y, mid, smooth ? TEXT_GREEN : TEXT_RED, 0.5f);
++            TextRight(260, y, smooth ? "SMOOTH" : "DROPS FRAMES", smooth ? TEXT_GREEN : TEXT_RED, 0.45f);
++        }
++        if (best >= 2) {
++            char buf[48];
++            std::snprintf(buf, sizeof(buf), "RESULT  SMOOTH UP TO %d PLAYERS", (int) best);
++            TextCentered(160, 179, buf, TEXT_YELLOW, 0.5f);
++        } else if (any) {
++            TextCentered(160, 179, "RESULT  2 PLAYERS ALREADY DROP FRAMES", TEXT_RED, 0.5f);
++        }
++        if (player_test_was_stopped() && best >= 0) {
++            TextCentered(160, 190, "THE LAST TEST WAS STOPPED EARLY", TEXT_RED, 0.4f);
++        }
++        Prompt(160, 203, "{A} START TEST   {START} STOPS IT   {B} BACK", TEXT_YELLOW, 0.42f);
++    }
+ }
+ 
+ namespace {
+diff --git a/src/port/profiles/profiles.h b/src/port/profiles/profiles.h
+index dd80b548a..1576e784d 100644
+--- a/src/port/profiles/profiles.h
++++ b/src/port/profiles/profiles.h
+@@ -50,7 +50,7 @@ void roster_render_options(void);
+ void roster_render_overlay(void);
+ // The options screen's own rows are not highlighted while CREATE PROFILE is.
+ bool roster_options_row_focused(void);
+-// 0 = a stock row, 1 = PROFILES, 2 = VIDEO SETTINGS.
++// 0 = a stock row, 1 = PROFILES, 2 = VIDEO SETTINGS, 3 = PLAYER TEST.
+ s32 roster_options_focus_row(void);
+ bool roster_keyboard_open(void);
+ 
+diff --git a/src/racing/skybox_and_splitscreen.c b/src/racing/skybox_and_splitscreen.c
+index 8b8e2d314..7996feb5d 100644
+--- a/src/racing/skybox_and_splitscreen.c
++++ b/src/racing/skybox_and_splitscreen.c
+@@ -1,3 +1,4 @@
++#include "port/couch/player_test.h"
+ #include <libultraship.h>
+ #include <macros.h>
+ #include <libultra/gbi.h>
+@@ -150,7 +151,8 @@ void func_802A38B4(void) {
+             }
+             break;
+         case MAIN_MENU_FROM_QUIT:
+-            gMenuSelection = MAIN_MENU;
++            // PLAYER TEST: back to the Options screen it started from.
++            gMenuSelection = player_test_returning() ? OPTIONS_MENU : MAIN_MENU;
+             break;
+         case PLAYER_SELECT_MENU_FROM_QUIT:
+             gMenuSelection = CHARACTER_SELECT_MENU;
+-- 
+2.43.0
+
