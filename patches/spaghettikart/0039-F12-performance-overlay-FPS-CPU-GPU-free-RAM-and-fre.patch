@@ -1,0 +1,552 @@
+From f4c626e31d27af7441cb652041e910026296e0db Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 8 Dec 2026 15:33:18 +0000
+Subject: [PATCH] F12 performance overlay: FPS, CPU, GPU, free RAM and free
+ video memory
+
+F12 shows or hides a small panel in the bottom-left corner with the frame
+rate, CPU and GPU use, and free RAM and video memory (free / total), with
+bars and green, yellow or red by how close each is to its limit.
+
+The numbers are read on a background thread twice a second, only while the
+panel is shown. GPU use and video memory come from the Windows GPU
+performance counters that Task Manager uses, for the graphics card with the
+most dedicated memory, so they work with any card and either renderer.
+---
+ cmake/dependencies/FindLib.cmake |   5 +
+ src/port/SpaghettiGui.cpp        |   4 +
+ src/port/ui/PerfOverlay.cpp      | 469 +++++++++++++++++++++++++++++++
+ src/port/ui/PerfOverlay.h        |  10 +
+ 4 files changed, 488 insertions(+)
+ create mode 100644 src/port/ui/PerfOverlay.cpp
+ create mode 100644 src/port/ui/PerfOverlay.h
+
+diff --git a/cmake/dependencies/FindLib.cmake b/cmake/dependencies/FindLib.cmake
+index bbc33549a..7baa467fa 100644
+--- a/cmake/dependencies/FindLib.cmake
++++ b/cmake/dependencies/FindLib.cmake
+@@ -39,3 +39,8 @@ endif()
+ 
+ target_link_libraries(${PROJECT_NAME}
+                       PRIVATE torch ${ADDITIONAL_LIBRARY_DEPENDENCIES})
++
++# F12 performance overlay: GPU counters and video memory.
++if(WIN32)
++  target_link_libraries(${PROJECT_NAME} PRIVATE pdh dxgi)
++endif()
+diff --git a/src/port/SpaghettiGui.cpp b/src/port/SpaghettiGui.cpp
+index b8b38625d..4fe1eca40 100644
+--- a/src/port/SpaghettiGui.cpp
++++ b/src/port/SpaghettiGui.cpp
+@@ -3,6 +3,7 @@
+ #include <ship/window/gui/Gui.h>
+ #include <ship/window/Window.h>
+ #include "ship/config/Config.h"
++#include "port/ui/PerfOverlay.h"
+ 
+ #ifdef __APPLE__
+ #include <SDL_hints.h>
+@@ -169,6 +170,9 @@ void SpaghettiGui::DrawMenu() {
+         windowIter.second->Draw();
+     }
+ 
++    // F12: performance stats in the bottom-left corner.
++    PerfOverlay::Update();
++
+     ImGui::End();
+ }
+ 
+diff --git a/src/port/ui/PerfOverlay.cpp b/src/port/ui/PerfOverlay.cpp
+new file mode 100644
+index 000000000..11835c951
+--- /dev/null
++++ b/src/port/ui/PerfOverlay.cpp
+@@ -0,0 +1,469 @@
++#include "PerfOverlay.h"
++
++#include <imgui.h>
++#include <algorithm>
++#include <atomic>
++#include <chrono>
++#include <condition_variable>
++#include <cstdio>
++#include <map>
++#include <memory>
++#include <mutex>
++#include <string>
++#include <thread>
++#include <vector>
++
++#include "ship/Context.h"
++#include <fast/Fast3dWindow.h>
++
++#ifdef _WIN32
++#ifndef WIN32_LEAN_AND_MEAN
++#define WIN32_LEAN_AND_MEAN
++#endif
++#include <windows.h>
++#include <dxgi1_4.h>
++#include <pdh.h>
++#include <pdhmsg.h>
++#else
++#include <unistd.h>
++#endif
++
++namespace PerfOverlay {
++
++namespace {
++
++constexpr double kGiB = 1024.0 * 1024.0 * 1024.0;
++constexpr auto kSamplePeriod = std::chrono::milliseconds(500);
++
++// Values shown on the panel. Negative means "not available".
++struct Stats {
++    double cpu = -1.0;       // percent, whole PC
++    double gpu = -1.0;       // percent, 3D engine of the game's graphics card
++    double ramFree = -1.0;   // GiB
++    double ramTotal = -1.0;  // GiB
++    double vramFree = -1.0;  // GiB
++    double vramTotal = -1.0; // GiB
++};
++
++// Shared with the sampler thread. Allocated once and never freed, so the detached
++// thread can't outlive it when the game closes.
++struct Shared {
++    std::mutex mutex;
++    std::condition_variable wake;
++    bool visible = false;
++    Stats stats;
++};
++
++Shared& State() {
++    static Shared* sState = new Shared();
++    return *sState;
++}
++
++#ifdef _WIN32
++
++uint64_t FileTimeToU64(const FILETIME& ft) {
++    return (static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
++}
++
++// "luid_0x00000000_0x0000D1B5" for an adapter, the way the GPU performance counters name it.
++std::wstring LuidKey(const LUID& luid) {
++    wchar_t buf[64];
++    swprintf(buf, 64, L"luid_0x%08X_0x%08X", static_cast<unsigned>(luid.HighPart), static_cast<unsigned>(luid.LowPart));
++    return buf;
++}
++
++// The part of a counter instance name that names its adapter, or "" if there is none.
++std::wstring LuidOf(const wchar_t* instance) {
++    std::wstring s(instance ? instance : L"");
++    size_t at = s.find(L"luid_");
++    if (at == std::wstring::npos) {
++        return L"";
++    }
++    size_t end = s.find(L"_phys", at);
++    return s.substr(at, end == std::wstring::npos ? std::wstring::npos : end - at);
++}
++
++bool SameKey(const std::wstring& a, const std::wstring& b) {
++    return _wcsicmp(a.c_str(), b.c_str()) == 0;
++}
++
++class Sampler {
++  public:
++    void Sample(Stats& out) {
++        SampleCpu(out);
++        SampleRam(out);
++        if (!mTriedSetup) {
++            mTriedSetup = true;
++            FindAdapter();
++            SetupPdh();
++        }
++        SampleGpu(out);
++    }
++
++  private:
++    // ---- CPU: share of time the whole PC wasn't idle since the last sample (same as Task Manager)
++    void SampleCpu(Stats& out) {
++        FILETIME idleFt, kernelFt, userFt;
++        if (!GetSystemTimes(&idleFt, &kernelFt, &userFt)) {
++            return;
++        }
++        uint64_t idle = FileTimeToU64(idleFt), kernel = FileTimeToU64(kernelFt), user = FileTimeToU64(userFt);
++        if (mHaveCpu) {
++            uint64_t dIdle = idle - mIdle;
++            uint64_t dTotal = (kernel - mKernel) + (user - mUser); // kernel time includes idle time
++            if (dTotal > 0) {
++                out.cpu = std::clamp(100.0 * (1.0 - static_cast<double>(dIdle) / dTotal), 0.0, 100.0);
++            }
++        }
++        mIdle = idle;
++        mKernel = kernel;
++        mUser = user;
++        mHaveCpu = true;
++    }
++
++    // ---- RAM
++    void SampleRam(Stats& out) {
++        MEMORYSTATUSEX ms = {};
++        ms.dwLength = sizeof(ms);
++        if (GlobalMemoryStatusEx(&ms)) {
++            out.ramFree = ms.ullAvailPhys / kGiB;
++            out.ramTotal = ms.ullTotalPhys / kGiB;
++        }
++    }
++
++    // ---- The graphics card: the real (non-software) adapter with the most dedicated memory.
++    void FindAdapter() {
++        IDXGIFactory1* factory = nullptr;
++        if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) {
++            return;
++        }
++        IDXGIAdapter1* adapter = nullptr;
++        SIZE_T best = 0;
++        for (UINT i = 0; factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; i++) {
++            DXGI_ADAPTER_DESC1 desc = {};
++            if (SUCCEEDED(adapter->GetDesc1(&desc)) && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) &&
++                (mAdapter == nullptr || desc.DedicatedVideoMemory > best)) {
++                if (mAdapter) {
++                    mAdapter->Release();
++                }
++                mAdapter = adapter;
++                adapter = nullptr;
++                best = desc.DedicatedVideoMemory;
++                mVramTotal = static_cast<double>(desc.DedicatedVideoMemory);
++                mLuid = LuidKey(desc.AdapterLuid);
++            }
++            if (adapter) {
++                adapter->Release();
++                adapter = nullptr;
++            }
++        }
++        factory->Release();
++    }
++
++    // ---- GPU use and video memory use come from the same counters Task Manager reads.
++    void SetupPdh() {
++        if (PdhOpenQueryW(nullptr, 0, &mQuery) != ERROR_SUCCESS) {
++            mQuery = nullptr;
++            return;
++        }
++        if (PdhAddEnglishCounterW(mQuery, L"\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &mEngine) !=
++            ERROR_SUCCESS) {
++            mEngine = nullptr;
++        }
++        if (PdhAddEnglishCounterW(mQuery, L"\\GPU Adapter Memory(*)\\Dedicated Usage", 0, &mDedicated) !=
++            ERROR_SUCCESS) {
++            mDedicated = nullptr;
++        }
++        PdhCollectQueryData(mQuery); // utilisation needs two samples; the first one primes it
++    }
++
++    // Reads every instance of a wildcard counter.
++    bool ReadArray(PDH_HCOUNTER counter, std::vector<unsigned char>& buffer, PDH_FMT_COUNTERVALUE_ITEM_W*& items,
++                   DWORD& count) {
++        DWORD size = 0;
++        count = 0;
++        PDH_STATUS status = PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, &size, &count,
++                                                         nullptr);
++        if (status != static_cast<PDH_STATUS>(PDH_MORE_DATA) || size == 0) {
++            return false;
++        }
++        buffer.resize(size);
++        items = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(buffer.data());
++        return PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, &size, &count, items) ==
++               ERROR_SUCCESS;
++    }
++
++    void SampleGpu(Stats& out) {
++        double vramUsed = -1.0;
++        if (mQuery && PdhCollectQueryData(mQuery) == ERROR_SUCCESS) {
++            std::vector<unsigned char> buffer;
++            PDH_FMT_COUNTERVALUE_ITEM_W* items = nullptr;
++            DWORD count = 0;
++
++            if (mEngine && ReadArray(mEngine, buffer, items, count)) {
++                // Add up every process's 3D work per adapter.
++                std::map<std::wstring, double> perAdapter;
++                for (DWORD i = 0; i < count; i++) {
++                    if (items[i].FmtValue.CStatus == PDH_CSTATUS_VALID_DATA ||
++                        items[i].FmtValue.CStatus == PDH_CSTATUS_NEW_DATA) {
++                        perAdapter[LuidOf(items[i].szName)] += items[i].FmtValue.doubleValue;
++                    }
++                }
++                double gpu = -1.0, busiest = -1.0;
++                for (auto& [key, value] : perAdapter) {
++                    busiest = std::max(busiest, value);
++                    if (!mLuid.empty() && SameKey(key, mLuid)) {
++                        gpu = value;
++                    }
++                }
++                if (gpu < 0.0) {
++                    gpu = busiest;
++                }
++                if (gpu >= 0.0) {
++                    out.gpu = std::clamp(gpu, 0.0, 100.0);
++                }
++            }
++
++            if (mDedicated && ReadArray(mDedicated, buffer, items, count)) {
++                double used = 0.0, busiest = 0.0;
++                bool found = false;
++                for (DWORD i = 0; i < count; i++) {
++                    if (items[i].FmtValue.CStatus != PDH_CSTATUS_VALID_DATA &&
++                        items[i].FmtValue.CStatus != PDH_CSTATUS_NEW_DATA) {
++                        continue;
++                    }
++                    busiest = std::max(busiest, items[i].FmtValue.doubleValue);
++                    if (!mLuid.empty() && SameKey(LuidOf(items[i].szName), mLuid)) {
++                        used += items[i].FmtValue.doubleValue;
++                        found = true;
++                    }
++                }
++                vramUsed = found ? used : busiest;
++            }
++        }
++
++        // No counters (very old Windows or counters switched off): ask DXGI how much of
++        // the game's video memory budget is left instead.
++        if (vramUsed < 0.0 && mAdapter) {
++            IDXGIAdapter3* adapter3 = nullptr;
++            if (SUCCEEDED(mAdapter->QueryInterface(__uuidof(IDXGIAdapter3), reinterpret_cast<void**>(&adapter3)))) {
++                DXGI_QUERY_VIDEO_MEMORY_INFO info = {};
++                if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info))) {
++                    vramUsed = mVramTotal - (static_cast<double>(info.Budget) - info.CurrentUsage);
++                }
++                adapter3->Release();
++            }
++        }
++
++        if (mVramTotal > 0.0 && vramUsed >= 0.0) {
++            out.vramTotal = mVramTotal / kGiB;
++            out.vramFree = std::max(0.0, mVramTotal - vramUsed) / kGiB;
++        }
++    }
++
++    bool mHaveCpu = false;
++    uint64_t mIdle = 0, mKernel = 0, mUser = 0;
++    bool mTriedSetup = false;
++    IDXGIAdapter1* mAdapter = nullptr;
++    double mVramTotal = 0.0;
++    std::wstring mLuid;
++    PDH_HQUERY mQuery = nullptr;
++    PDH_HCOUNTER mEngine = nullptr;
++    PDH_HCOUNTER mDedicated = nullptr;
++};
++
++#else
++
++class Sampler {
++  public:
++    void Sample(Stats& out) {
++        long pageSize = sysconf(_SC_PAGESIZE);
++#ifdef _SC_AVPHYS_PAGES
++        out.ramFree = static_cast<double>(sysconf(_SC_AVPHYS_PAGES)) * pageSize / kGiB;
++#endif
++        out.ramTotal = static_cast<double>(sysconf(_SC_PHYS_PAGES)) * pageSize / kGiB;
++    }
++};
++
++#endif
++
++// Samples twice a second while the panel is shown, and sleeps while it is hidden,
++// so the counters cost nothing when the overlay is off.
++void SamplerThread() {
++    Sampler sampler;
++    Shared& state = State();
++    for (;;) {
++        {
++            std::unique_lock<std::mutex> lock(state.mutex);
++            state.wake.wait(lock, [&] { return state.visible; });
++        }
++        Stats fresh;
++        sampler.Sample(fresh);
++        {
++            std::lock_guard<std::mutex> lock(state.mutex);
++            state.stats = fresh;
++        }
++        std::this_thread::sleep_for(kSamplePeriod);
++    }
++}
++
++void SetVisible(bool visible) {
++    static bool sThreadStarted = false;
++    Shared& state = State();
++    {
++        std::lock_guard<std::mutex> lock(state.mutex);
++        state.visible = visible;
++        if (visible) {
++            state.stats = Stats(); // show dashes until the first sample is in
++        }
++    }
++    if (visible && !sThreadStarted) {
++        sThreadStarted = true;
++        std::thread(SamplerThread).detach();
++    }
++    state.wake.notify_all();
++}
++
++// ---------------------------------------------------------------- drawing
++
++const ImU32 kGreen = IM_COL32(110, 230, 110, 255);
++const ImU32 kYellow = IM_COL32(250, 210, 80, 255);
++const ImU32 kRed = IM_COL32(255, 100, 90, 255);
++const ImU32 kLabel = IM_COL32(160, 160, 170, 255);
++const ImU32 kDim = IM_COL32(140, 140, 150, 255);
++const ImU32 kNone = IM_COL32(120, 120, 130, 255);
++
++ImU32 UsageColor(double percent) {
++    return percent < 70.0 ? kGreen : percent < 90.0 ? kYellow : kRed;
++}
++
++ImU32 FreeColor(double fraction) {
++    return fraction > 0.25 ? kGreen : fraction > 0.10 ? kYellow : kRed;
++}
++
++int TargetFps() {
++    auto* ctx = Ship::Context::GetRawInstance();
++    if (ctx) {
++        auto window = std::dynamic_pointer_cast<Fast::Fast3dWindow>(ctx->GetWindow());
++        if (window) {
++            int fps = window->GetTargetFps();
++            if (fps > 0) {
++                return fps;
++            }
++        }
++    }
++    return 60;
++}
++
++struct Row {
++    const char* label;
++    std::string value;
++    double bar; // 0..1, or negative for no bar
++    ImU32 color;
++};
++
++void Draw(const Stats& stats, float fps) {
++    const ImGuiViewport* viewport = ImGui::GetMainViewport();
++    ImDrawList* dl = ImGui::GetForegroundDrawList(const_cast<ImGuiViewport*>(viewport));
++    ImFont* font = ImGui::GetFont();
++
++    const float s = std::max(0.6f, viewport->Size.y / 1080.0f);
++    const float textSize = 22.0f * s;
++    const float smallSize = 15.0f * s;
++    const float pad = 14.0f * s;
++    const float lineH = 32.0f * s;
++    const float width = 470.0f * s;
++    const float margin = 24.0f * s;
++    char buf[64];
++
++    std::vector<Row> rows;
++    {
++        const int target = TargetFps();
++        const double ratio = fps / target;
++        if (fps > 0.0f) {
++            snprintf(buf, sizeof(buf), "%.0f  (%.1f ms)", fps, 1000.0f / fps);
++        } else {
++            snprintf(buf, sizeof(buf), "--");
++        }
++        rows.push_back({ "FPS", buf, -1.0, ratio >= 0.95 ? kGreen : ratio >= 0.75 ? kYellow : kRed });
++    }
++    for (int i = 0; i < 2; i++) {
++        const double v = i == 0 ? stats.cpu : stats.gpu;
++        if (v >= 0.0) {
++            snprintf(buf, sizeof(buf), "%.0f %%", v);
++            rows.push_back({ i == 0 ? "CPU" : "GPU", buf, v / 100.0, UsageColor(v) });
++        } else {
++            rows.push_back({ i == 0 ? "CPU" : "GPU", "--", -1.0, kNone });
++        }
++    }
++    for (int i = 0; i < 2; i++) {
++        const double freeGb = i == 0 ? stats.ramFree : stats.vramFree;
++        const double totalGb = i == 0 ? stats.ramTotal : stats.vramTotal;
++        if (freeGb >= 0.0 && totalGb > 0.0) {
++            snprintf(buf, sizeof(buf), "%.1f / %.1f GB", freeGb, totalGb);
++            const double frac = freeGb / totalGb;
++            rows.push_back({ i == 0 ? "Free RAM" : "Free VRAM", buf, frac, FreeColor(frac) });
++        } else {
++            rows.push_back({ i == 0 ? "Free RAM" : "Free VRAM", "--", -1.0, kNone });
++        }
++    }
++
++    const float height = pad * 2.0f + lineH * rows.size() + 22.0f * s;
++    const ImVec2 p0(viewport->Pos.x + margin, viewport->Pos.y + viewport->Size.y - margin - height);
++    const ImVec2 p1(p0.x + width, p0.y + height);
++    dl->AddRectFilled(p0, p1, IM_COL32(10, 12, 20, 185), 10.0f * s);
++    dl->AddRect(p0, p1, IM_COL32(255, 255, 255, 60), 10.0f * s, 0, std::max(1.0f, 2.0f * s));
++
++    float y = p0.y + pad;
++    const float labelX = p0.x + pad;
++    const float valueX = p0.x + 150.0f * s;
++    const float barX1 = p1.x - pad;
++    const float barX0 = barX1 - 80.0f * s;
++    for (const Row& row : rows) {
++        dl->AddText(font, textSize, ImVec2(labelX, y), kLabel, row.label);
++        dl->AddText(font, textSize, ImVec2(valueX, y), row.color, row.value.c_str());
++        if (row.bar >= 0.0) {
++            const float by0 = y + 8.0f * s;
++            const float by1 = by0 + 12.0f * s;
++            const float fill = std::max(6.0f * s, static_cast<float>((barX1 - barX0) * std::clamp(row.bar, 0.0, 1.0)));
++            dl->AddRectFilled(ImVec2(barX0, by0), ImVec2(barX1, by1), IM_COL32(60, 60, 70, 220), 4.0f * s);
++            dl->AddRectFilled(ImVec2(barX0, by0), ImVec2(barX0 + fill, by1), row.color, 4.0f * s);
++        }
++        y += lineH;
++    }
++    dl->AddText(font, smallSize, ImVec2(labelX, y + 2.0f * s), kDim, "F12 to hide  -  updates twice a second");
++}
++
++} // namespace
++
++void Update() {
++    static bool sVisible = false;
++    static float sShownFps = 0.0f;
++    static double sLastFpsUpdate = -1.0;
++
++    if (ImGui::IsKeyPressed(ImGuiKey_F12, false)) {
++        sVisible = !sVisible;
++        SetVisible(sVisible);
++        sLastFpsUpdate = -1.0;
++    }
++    if (!sVisible) {
++        return;
++    }
++
++    // The FPS number changes twice a second too, so it can be read.
++    const double now = ImGui::GetTime();
++    if (sLastFpsUpdate < 0.0 || now - sLastFpsUpdate >= 0.5) {
++        sShownFps = ImGui::GetIO().Framerate;
++        sLastFpsUpdate = now;
++    }
++
++    Stats stats;
++    {
++        Shared& state = State();
++        std::lock_guard<std::mutex> lock(state.mutex);
++        stats = state.stats;
++    }
++    Draw(stats, sShownFps);
++}
++
++} // namespace PerfOverlay
+diff --git a/src/port/ui/PerfOverlay.h b/src/port/ui/PerfOverlay.h
+new file mode 100644
+index 000000000..6b56cedeb
+--- /dev/null
++++ b/src/port/ui/PerfOverlay.h
+@@ -0,0 +1,10 @@
++#pragma once
++
++// F12 performance overlay: FPS, CPU and GPU use, free RAM and free video memory,
++// drawn in the bottom-left corner on top of everything (menus included).
++namespace PerfOverlay {
++
++// Call once per ImGui frame. Handles the F12 toggle and draws the panel when it is on.
++void Update();
++
++} // namespace PerfOverlay
+-- 
+2.43.0
+
