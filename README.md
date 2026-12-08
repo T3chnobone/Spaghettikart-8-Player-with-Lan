@@ -91,6 +91,9 @@ Every PC needs this same build and the same ROM.
 ### Time Trial leaderboards
 Finish a Time Trial with a top-10 time and the game asks for your name (up to 7 letters). Boards are on the **DATA** screen (R on the main menu) and in **Esc** > Enhancements > Leaderboards. Times are saved in `leaderboards.json` in the game folder.
 
+### Performance stats (F12)
+Press **F12** at any time to show or hide a small panel in the bottom-left corner with the FPS, CPU and GPU use, and free RAM and video memory. Each number turns green, yellow or red as it gets close to its limit, and they update twice a second.
+
 More detail is in the [docs](docs/) folder (also installed with the game).
 
 ## Publishing an update
