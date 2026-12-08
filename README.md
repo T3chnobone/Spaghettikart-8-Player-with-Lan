@@ -12,7 +12,7 @@ An unofficial build of [SpaghettiKart](https://github.com/HarbourMasters/Spaghet
 - **Pause for everyone**: the main player gets the full pause menu, anyone else can retire on their own.
 - **VIDEO SETTINGS in the game's Options**: resolution, GRAPHICS (REGULAR, HD or 4K texture pack), anti-aliasing, full screen, span monitors, VSync and renderer.
 - **The setup downloads GhostlyDark's MK64 Reloaded HD and 4K texture packs** (optional).
-- **Button pictures** on every on-screen hint, in Mario's colours.
+- **Button pictures** on every on-screen hint, in gold on black.
 - Widescreen backgrounds on the menus, and lots of fixes.
 
 ## Also in this build
