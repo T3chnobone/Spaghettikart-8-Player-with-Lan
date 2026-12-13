@@ -91,6 +91,14 @@ Every PC needs this same build and the same ROM.
 ### Time Trial leaderboards
 Finish a Time Trial with a top-10 time and the game asks for your name (up to 7 letters). Boards are on the **DATA** screen (R on the main menu) and in **Esc** > Enhancements > Leaderboards. Times are saved in `leaderboards.json` in the game folder.
 
+### Performance panel (F12)
+Press **F12** at any time to show or hide a small panel in the bottom-left corner with the FPS, CPU and GPU use, and free RAM and video memory. Each number turns green, yellow or red as it gets close to its limit, and they update twice a second.
+
+If split-screen races lag, use the mouse on the panel's settings to make each view cheaper to draw (they're saved):
+- **Kart draw distance**: karts further away than this aren't drawn in a view. Your own kart always is.
+- **Scenery draw distance**: track, trees and objects further away than this aren't drawn.
+- **Particle effects**: FULL, REDUCED (only your kart and nearby karts) or MINIMUM (only your own kart).
+
 More detail is in the [docs](docs/) folder (also installed with the game).
 
 ## Publishing an update
