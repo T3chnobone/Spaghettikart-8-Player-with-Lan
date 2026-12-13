@@ -1,0 +1,177 @@
+From 75464cd2d7adeaa886f60c9dc174afd8130a63ad Mon Sep 17 00:00:00 2001
+From: x <x@x>
+Date: Sun, 13 Dec 2026 12:07:05 +0000
+Subject: [PATCH 12/14] Couch Party / LAN / 3-8 players: race progress bar
+ across the whole window between the rows
+
+The 2-player style progress bar (portraits moving along a line as each
+kart goes round the lap) was only drawn for 2 views. With 3-8 views it is
+now drawn edge to edge of the window, on the split between the rows of
+views (the bottom if the views are side by side only). The 2-view bar is
+unchanged. gProgressBarX / gProgressBarLength move the bar's start and
+length (stock 0x20 and 260).
+---
+ src/port/localplay/localplay_render.c | 30 ++++++++++++++++++++++-----
+ src/render_objects.c                  | 28 +++++++++++++++++++------
+ src/render_objects.h                  |  3 +++
+ 3 files changed, 50 insertions(+), 11 deletions(-)
+
+diff --git a/src/port/localplay/localplay_render.c b/src/port/localplay/localplay_render.c
+index 4293a00af..2c6d784f6 100644
+--- a/src/port/localplay/localplay_render.c
++++ b/src/port/localplay/localplay_render.c
+@@ -273,8 +273,10 @@ static void render_shared_battle_map(s32 count) {
+ 
+ // Split-screen races (not battles): the race positions run along the split
+ // line between the views, always on (instead of a HUD layout to cycle to).
++// 2 views: the stock 2-player bar. 3-8 views: across the whole window, on the
++// split between the rows.
+ static bool split_progress_bar(s32 count) {
+-    return (count == 2) && (gModeSelection != BATTLE) && (gHUDDisable == 0) && (gIsHUDVisible != 0) &&
++    return (count >= 2) && (gModeSelection != BATTLE) && (gHUDDisable == 0) && (gIsHUDVisible != 0) &&
+            !gDemoMode;
+ }
+ 
+@@ -302,10 +304,28 @@ static void render_split_progress(s32 count, const LPRect* rects) {
+     func_80057C60();
+     gSPDisplayList(gDisplayListHead++, D_0D0076F8);
+     gSPClearGeometryMode(gDisplayListHead++, G_ZBUFFER);
+-    // The track: a thin dark line with a light core, start to finish.
+-    gDisplayListHead = draw_box(gDisplayListHead, 0x20, y - 2, 0x20 + 260, y + 2, 0, 0, 0, 160);
+-    gDisplayListHead = draw_box(gDisplayListHead, 0x20, y - 1, 0x20 + 260, y + 1, 230, 230, 230, 220);
+-    render_split_progress_bar(y);
++    if (count == 2) {
++        // The track: a thin dark line with a light core, start to finish.
++        gDisplayListHead = draw_box(gDisplayListHead, 0x20, y - 2, 0x20 + 260, y + 2, 0, 0, 0, 160);
++        gDisplayListHead = draw_box(gDisplayListHead, 0x20, y - 1, 0x20 + 260, y + 1, 230, 230, 230, 220);
++        render_split_progress_bar(y);
++    } else {
++        // Edge to edge of the window (past the 4:3 area on a wide screen), with
++        // room for half a portrait at each end, as the stock bar's ends are the
++        // portraits' centres.
++        s32 left = (s32) OTRGetDimensionFromLeftEdge(0.0f) + 12;
++        s32 right = (s32) OTRGetDimensionFromRightEdge((f32) SCREEN_WIDTH) - 12;
++        s32 length = right - left;
++
++        if (length < 64) {
++            left = 0x20;
++            length = 260;
++        }
++        gDisplayListHead = draw_box_screen(gDisplayListHead, left, y - 2, left + length, y + 2, 0, 0, 0, 160);
++        gDisplayListHead =
++            draw_box_screen(gDisplayListHead, left, y - 1, left + length, y + 1, 230, 230, 230, 220);
++        render_split_progress_bar_span(y, left, length);
++    }
+ }
+ 
+ static s32 i_strlen(const char* t) {
+diff --git a/src/render_objects.c b/src/render_objects.c
+index 504a3ce70..583df9a60 100644
+--- a/src/render_objects.c
++++ b/src/render_objects.c
+@@ -3039,6 +3039,12 @@ void func_80050320(void) {
+     gSPTexture(gDisplayListHead++, 0x0001, 0x0001, 0, G_TX_RENDERTILE, G_OFF);
+ }
+ 
++// The 2-player style progress bar: where it starts (N64 screen columns) and how
++// long it is. The stock bar runs from 0x20 for 260 columns; localplay stretches
++// it across the whole window for 3-8 views.
++s32 gProgressBarX = 0x20;
++s32 gProgressBarLength = 260;
++
+ s32 func_80050644(u16 arg0, s32* arg1, s32* arg2) {
+     s32 var_v0 = 0;
+     s32 thing = 0;
+@@ -3068,7 +3074,7 @@ s32 func_80050644(u16 arg0, s32* arg1, s32* arg2) {
+             }
+         } else {
+             if (test >= 0) {
+-                thing = (s32) (gLapCompletionPercentByPlayerId[arg0] * 260);
++                thing = (s32) (gLapCompletionPercentByPlayerId[arg0] * gProgressBarLength);
+             }
+             *arg1 = thing;
+             *arg2 = 0;
+@@ -3077,7 +3083,7 @@ s32 func_80050644(u16 arg0, s32* arg1, s32* arg2) {
+         *arg1 = 0x00000020;
+         *arg2 = (gGPCurrentRaceRankByPlayerId[arg0] * 0x14) + 0x20;
+     } else {
+-        thing = (s32) (gLapCompletionPercentByPlayerId[arg0] * 260);
++        thing = (s32) (gLapCompletionPercentByPlayerId[arg0] * gProgressBarLength);
+         *arg1 = thing;
+         *arg2 = 0;
+     }
+@@ -3250,7 +3256,7 @@ void func_80050E34(s32 playerId, s32 arg1) {
+         gDPLoadTLUT_pal256(gDisplayListHead++, common_tlut_portrait_bomb_kart_and_question_mark);
+         rsp_load_texture((u8*) common_texture_portrait_question_mark, 0x00000020, 0x00000020);
+         object = &gObjectList[objectIndex];
+-        object->pos[0] = object->offset[0] + ((f32) (spD0 + 0x20));
++        object->pos[0] = object->offset[0] + ((f32) (spD0 + gProgressBarX));
+         object->pos[1] = object->offset[1] + ((f32) (spC4 + spCC));
+         object->pos[2] = object->offset[2];
+         rsp_set_matrix_transformation(object->pos, object->direction_angle, object->sizeScaling);
+@@ -3266,7 +3272,7 @@ void func_80050E34(s32 playerId, s32 arg1) {
+         }
+         rsp_load_texture(gPortraitTextures[characterId], 0x00000020, 0x00000020);
+         object = &gObjectList[objectIndex];
+-        object->pos[0] = object->offset[0] + ((f32) (spD0 + 0x20));
++        object->pos[0] = object->offset[0] + ((f32) (spD0 + gProgressBarX));
+         object->pos[1] = object->offset[1] + ((f32) (spC4 + spCC));
+         object->pos[2] = object->offset[2];
+         rsp_set_matrix_transformation(object->pos, object->direction_angle, object->sizeScaling);
+@@ -3278,9 +3284,9 @@ void func_80050E34(s32 playerId, s32 arg1) {
+         gDPLoadTLUT_pal256(gDisplayListHead++, common_tlut_hud_type_C_rank_tiny_font);
+         rsp_load_texture((u8*) common_texture_hud_type_C_rank_tiny_font[arg1 + 1], 8, 8);
+         if (spB8 != 0) {
+-            func_80042330_unchanged(spD0 + 0x26, (spC4 + spCC) + 4, 0U, 1.0f);
++            func_80042330_unchanged(spD0 + gProgressBarX + 6, (spC4 + spCC) + 4, 0U, 1.0f);
+         } else {
+-            func_80042330_unchanged(spD0 + 0x1B, (spC4 + spCC) + 4, 0U, 1.0f);
++            func_80042330_unchanged(spD0 + gProgressBarX - 5, (spC4 + spCC) + 4, 0U, 1.0f);
+         }
+         gSPDisplayList(gDisplayListHead++, D_0D006950);
+         if ((player == &gPlayerOne[netrace_view_player()]) && (gScreenModeSelection == SCREEN_MODE_1P)) {
+@@ -3329,16 +3335,26 @@ void func_800514BC(void) {
+ // 2-player bar, a row of portraits along the line at `y` (N64 screen rows),
+ // each further right the further round the lap they are.
+ void render_split_progress_bar(s32 y) {
++    render_split_progress_bar_span(y, 0x20, 260);
++}
++
++// The same along a line from column `x` for `length` columns (which may reach
++// past the 4:3 edges on a widescreen window).
++void render_split_progress_bar_span(s32 y, s32 x, s32 length) {
+     s32 savedCount = gPlayerCountSelection1;
+     s32 savedMode = gScreenModeSelection;
+ 
+     gProgressBarY = y;
++    gProgressBarX = x;
++    gProgressBarLength = (length < 1) ? 1 : length;
+     gPlayerCountSelection1 = 2;
+     gScreenModeSelection = SCREEN_MODE_2P_SPLITSCREEN_HORIZONTAL;
+     func_800514BC();
+     gPlayerCountSelection1 = savedCount;
+     gScreenModeSelection = savedMode;
+     gProgressBarY = 0x78;
++    gProgressBarX = 0x20;
++    gProgressBarLength = 260;
+ }
+ 
+ void render_object_leaf_particle(UNUSED s32 cameraId) {
+diff --git a/src/render_objects.h b/src/render_objects.h
+index 40bed132c..2661f6126 100644
+--- a/src/render_objects.h
++++ b/src/render_objects.h
+@@ -290,7 +290,10 @@ void func_80050E34(s32, s32);
+ 
+ void func_800514BC(void);
+ void render_split_progress_bar(s32 y);
++void render_split_progress_bar_span(s32 y, s32 x, s32 length);
+ extern s32 gProgressBarY;
++extern s32 gProgressBarX;
++extern s32 gProgressBarLength;
+ void render_object_leaf_particle(s32);
+ void render_object_snowflakes_particles(s32 cameraId);
+ void func_80051ABC(ScreenContext* screen, s16, s32);
+-- 
+2.43.0
+
