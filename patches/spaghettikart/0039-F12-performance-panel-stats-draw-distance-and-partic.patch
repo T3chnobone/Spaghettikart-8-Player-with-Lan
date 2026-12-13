@@ -1,8 +1,8 @@
-From f4c626e31d27af7441cb652041e910026296e0db Mon Sep 17 00:00:00 2001
+From d9a300d06b2338ebf0afd34212f464e8db2d8e1c Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 8 Dec 2026 15:33:18 +0000
-Subject: [PATCH] F12 performance overlay: FPS, CPU, GPU, free RAM and free
- video memory
+Subject: [PATCH] F12 performance panel: stats, draw distance and particle
+ settings
 
 F12 shows or hides a small panel in the bottom-left corner with the frame
 rate, CPU and GPU use, and free RAM and video memory (free / total), with
@@ -12,12 +12,25 @@ The numbers are read on a background thread twice a second, only while the
 panel is shown. GPU use and video memory come from the Windows GPU
 performance counters that Task Manager uses, for the graphics card with the
 most dedicated memory, so they work with any card and either renderer.
+
+The panel also has settings that make each split-screen view cheaper,
+saved with the other options, changed with the mouse (the cursor shows
+while the panel is open):
+- Kart draw distance (10%-FULL of the track's view distance): other karts
+  further from a view's camera aren't drawn. A view's own kart always is.
+- Scenery draw distance (25%-FULL): pulls in the far plane of race views,
+  so far track, trees and objects are rejected before reaching the GPU.
+- Particle effects FULL / REDUCED / MINIMUM: REDUCED keeps the dust, smoke
+  and sparks of the view's own kart and of karts drawn in that view within
+  1000 units; MINIMUM keeps only the view's own kart.
 ---
- cmake/dependencies/FindLib.cmake |   5 +
- src/port/SpaghettiGui.cpp        |   4 +
- src/port/ui/PerfOverlay.cpp      | 469 +++++++++++++++++++++++++++++++
- src/port/ui/PerfOverlay.h        |  10 +
- 4 files changed, 488 insertions(+)
+ cmake/dependencies/FindLib.cmake  |   5 +
+ src/engine/cameras/GameCamera.cpp |  10 +-
+ src/port/SpaghettiGui.cpp         |   9 +-
+ src/port/ui/PerfOverlay.cpp       | 564 ++++++++++++++++++++++++++++++
+ src/port/ui/PerfOverlay.h         |  29 ++
+ src/render_player.c               |  56 ++-
+ 6 files changed, 663 insertions(+), 10 deletions(-)
  create mode 100644 src/port/ui/PerfOverlay.cpp
  create mode 100644 src/port/ui/PerfOverlay.h
 
@@ -34,8 +47,37 @@ index bbc33549a..7baa467fa 100644
 +if(WIN32)
 +  target_link_libraries(${PROJECT_NAME} PRIVATE pdh dxgi)
 +endif()
+diff --git a/src/engine/cameras/GameCamera.cpp b/src/engine/cameras/GameCamera.cpp
+index 73dd9953a..182776788 100644
+--- a/src/engine/cameras/GameCamera.cpp
++++ b/src/engine/cameras/GameCamera.cpp
+@@ -1,6 +1,7 @@
+ #include <libultraship.h>
+ #include <libultra/gbi.h>
+ #include "GameCamera.h"
++#include "port/ui/PerfOverlay.h"
+ #include "port/interpolation/FrameInterpolation.h"
+ #include "engine/Matrix.h"
+ #include "port/Game.h"
+@@ -88,8 +89,15 @@ void GameCamera::SetViewProjection() {
+                                        (FrameInterpolation_GetCameraEpoch() | ((_camera->cameraId << 8))));
+ 
+     // Calculate camera perspective (camera movement/location)
++    // F12 panel: Scenery draw distance pulls in the far edge of the view, so
++    // far-away track, trees and objects are skipped before they reach the GPU.
++    f32 farPersp = CM_GetProps()->FarPersp;
++    s32 scenery = CVarGetInteger(CVAR_PERF_SCENERY_DISTANCE, 100);
++    if (scenery < 100) {
++        farPersp *= (scenery < 25 ? 25 : scenery) / 100.0f;
++    }
+     guPerspective(&PerspectiveMatrix, &perspNorm, _camera->fieldOfView, gScreenAspect,
+-                  CM_GetProps()->NearPersp, CM_GetProps()->FarPersp, 1.0f);
++                  CM_GetProps()->NearPersp, farPersp, 1.0f);
+     gSPPerspNormalize(gDisplayListHead++, perspNorm);
+     gSPMatrix(gDisplayListHead++, &PerspectiveMatrix,
+               G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION);
 diff --git a/src/port/SpaghettiGui.cpp b/src/port/SpaghettiGui.cpp
-index b8b38625d..4fe1eca40 100644
+index b8b38625d..012dea8f9 100644
 --- a/src/port/SpaghettiGui.cpp
 +++ b/src/port/SpaghettiGui.cpp
 @@ -3,6 +3,7 @@
@@ -46,7 +88,19 @@ index b8b38625d..4fe1eca40 100644
  
  #ifdef __APPLE__
  #include <SDL_hints.h>
-@@ -169,6 +170,9 @@ void SpaghettiGui::DrawMenu() {
+@@ -127,7 +128,10 @@ void SpaghettiGui::DrawMenu() {
+     // hidden or captured by the game while using the menu.
+     {
+         static int sForced = -1;
+-        int force = (GetMenuOrMenubarVisible() || CVarGetInteger("gSettings.CursorVisibility", 0)) ? 1 : 0;
++        int force = (GetMenuOrMenubarVisible() || CVarGetInteger("gSettings.CursorVisibility", 0) ||
++                     PerfOverlay::IsVisible())
++                        ? 1
++                        : 0;
+         if (force != sForced) {
+             wnd->SetForceCursorVisibility(force != 0);
+             if (force) {
+@@ -169,6 +173,9 @@ void SpaghettiGui::DrawMenu() {
          windowIter.second->Draw();
      }
  
@@ -58,13 +112,15 @@ index b8b38625d..4fe1eca40 100644
  
 diff --git a/src/port/ui/PerfOverlay.cpp b/src/port/ui/PerfOverlay.cpp
 new file mode 100644
-index 000000000..11835c951
+index 000000000..961846e67
 --- /dev/null
 +++ b/src/port/ui/PerfOverlay.cpp
-@@ -0,0 +1,469 @@
+@@ -0,0 +1,564 @@
 +#include "PerfOverlay.h"
 +
 +#include <imgui.h>
++#include <imgui_internal.h>
++#include <cfloat>
 +#include <algorithm>
 +#include <atomic>
 +#include <chrono>
@@ -78,6 +134,7 @@ index 000000000..11835c951
 +#include <vector>
 +
 +#include "ship/Context.h"
++#include <libultraship/libultraship.h>
 +#include <fast/Fast3dWindow.h>
 +
 +#ifdef _WIN32
@@ -396,6 +453,7 @@ index 000000000..11835c951
 +const ImU32 kLabel = IM_COL32(160, 160, 170, 255);
 +const ImU32 kDim = IM_COL32(140, 140, 150, 255);
 +const ImU32 kNone = IM_COL32(120, 120, 130, 255);
++const ImU32 kAccent = IM_COL32(250, 210, 80, 255);
 +
 +ImU32 UsageColor(double percent) {
 +    return percent < 70.0 ? kGreen : percent < 90.0 ? kYellow : kRed;
@@ -426,24 +484,11 @@ index 000000000..11835c951
 +    ImU32 color;
 +};
 +
-+void Draw(const Stats& stats, float fps) {
-+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-+    ImDrawList* dl = ImGui::GetForegroundDrawList(const_cast<ImGuiViewport*>(viewport));
-+    ImFont* font = ImGui::GetFont();
-+
-+    const float s = std::max(0.6f, viewport->Size.y / 1080.0f);
-+    const float textSize = 22.0f * s;
-+    const float smallSize = 15.0f * s;
-+    const float pad = 14.0f * s;
-+    const float lineH = 32.0f * s;
-+    const float width = 470.0f * s;
-+    const float margin = 24.0f * s;
++std::vector<Row> BuildRows(const Stats& stats, float fps) {
 +    char buf[64];
-+
 +    std::vector<Row> rows;
 +    {
-+        const int target = TargetFps();
-+        const double ratio = fps / target;
++        const double ratio = fps / TargetFps();
 +        if (fps > 0.0f) {
 +            snprintf(buf, sizeof(buf), "%.0f  (%.1f ms)", fps, 1000.0f / fps);
 +        } else {
@@ -471,37 +516,141 @@ index 000000000..11835c951
 +            rows.push_back({ i == 0 ? "Free RAM" : "Free VRAM", "--", -1.0, kNone });
 +        }
 +    }
-+
-+    const float height = pad * 2.0f + lineH * rows.size() + 22.0f * s;
-+    const ImVec2 p0(viewport->Pos.x + margin, viewport->Pos.y + viewport->Size.y - margin - height);
-+    const ImVec2 p1(p0.x + width, p0.y + height);
-+    dl->AddRectFilled(p0, p1, IM_COL32(10, 12, 20, 185), 10.0f * s);
-+    dl->AddRect(p0, p1, IM_COL32(255, 255, 255, 60), 10.0f * s, 0, std::max(1.0f, 2.0f * s));
-+
-+    float y = p0.y + pad;
-+    const float labelX = p0.x + pad;
-+    const float valueX = p0.x + 150.0f * s;
-+    const float barX1 = p1.x - pad;
-+    const float barX0 = barX1 - 80.0f * s;
-+    for (const Row& row : rows) {
-+        dl->AddText(font, textSize, ImVec2(labelX, y), kLabel, row.label);
-+        dl->AddText(font, textSize, ImVec2(valueX, y), row.color, row.value.c_str());
-+        if (row.bar >= 0.0) {
-+            const float by0 = y + 8.0f * s;
-+            const float by1 = by0 + 12.0f * s;
-+            const float fill = std::max(6.0f * s, static_cast<float>((barX1 - barX0) * std::clamp(row.bar, 0.0, 1.0)));
-+            dl->AddRectFilled(ImVec2(barX0, by0), ImVec2(barX1, by1), IM_COL32(60, 60, 70, 220), 4.0f * s);
-+            dl->AddRectFilled(ImVec2(barX0, by0), ImVec2(barX0 + fill, by1), row.color, 4.0f * s);
-+        }
-+        y += lineH;
-+    }
-+    dl->AddText(font, smallSize, ImVec2(labelX, y + 2.0f * s), kDim, "F12 to hide  -  updates twice a second");
++    return rows;
 +}
++
++// A percent slider saved in a CVar. Shows FULL at 100.
++void PercentSlider(const char* label, const char* id, const char* cvar, int minValue, float s) {
++    ImGui::PushStyleColor(ImGuiCol_Text, kLabel);
++    ImGui::TextUnformatted(label);
++    ImGui::PopStyleColor();
++    int value = std::clamp(CVarGetInteger(cvar, 100), minValue, 100);
++    ImGui::SetNextItemWidth(-FLT_MIN);
++    if (ImGui::SliderInt(id, &value, minValue, 100, value >= 100 ? "FULL" : "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
++        CVarSetInteger(cvar, value);
++    }
++    if (ImGui::IsItemDeactivatedAfterEdit()) {
++        CVarSave();
++    }
++    ImGui::Dummy(ImVec2(0.0f, 4.0f * s));
++}
++
++void DrawSettings(float s) {
++    ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(60, 60, 70, 220));
++    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32(75, 75, 88, 230));
++    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, IM_COL32(85, 85, 100, 240));
++    ImGui::PushStyleColor(ImGuiCol_SliderGrab, kAccent);
++    ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, IM_COL32(255, 235, 140, 255));
++    ImGui::PushStyleColor(ImGuiCol_CheckMark, kAccent);
++    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f * s);
++    ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 4.0f * s);
++
++    PercentSlider("Kart draw distance", "##perf_kart", CVAR_PERF_KART_DISTANCE, 10, s);
++    PercentSlider("Scenery draw distance", "##perf_scenery", CVAR_PERF_SCENERY_DISTANCE, 25, s);
++
++    ImGui::PushStyleColor(ImGuiCol_Text, kLabel);
++    ImGui::TextUnformatted("Particle effects");
++    ImGui::PopStyleColor();
++    int particles = std::clamp(CVarGetInteger(CVAR_PERF_PARTICLES, PERF_PARTICLES_FULL), 0, 2);
++    const char* names[3] = { "FULL", "REDUCED", "MINIMUM" };
++    for (int i = 0; i < 3; i++) {
++        if (i > 0) {
++            ImGui::SameLine(0.0f, 14.0f * s);
++        }
++        if (ImGui::RadioButton(names[i], particles == i)) {
++            CVarSetInteger(CVAR_PERF_PARTICLES, i);
++            CVarSave();
++        }
++    }
++
++    ImGui::PopStyleVar(2);
++    ImGui::PopStyleColor(6);
++}
++
++void Draw(const Stats& stats, float fps) {
++    const ImGuiViewport* viewport = ImGui::GetMainViewport();
++    const float s = std::max(0.6f, viewport->Size.y / 1080.0f);
++    const float textSize = 22.0f * s;
++    const float pad = 14.0f * s;
++    const float lineH = 32.0f * s;
++    const float width = 470.0f * s;
++    const float margin = 24.0f * s;
++
++    ImGui::SetNextWindowPos(ImVec2(viewport->Pos.x + margin, viewport->Pos.y + viewport->Size.y - margin),
++                            ImGuiCond_Always, ImVec2(0.0f, 1.0f));
++    ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0f), ImVec2(width, FLT_MAX));
++    ImGui::SetNextWindowViewport(viewport->ID);
++    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(10, 12, 20, 185));
++    ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(255, 255, 255, 60));
++    ImGui::PushStyleColor(ImGuiCol_Separator, IM_COL32(255, 255, 255, 50));
++    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f * s);
++    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, std::max(1.0f, 2.0f * s));
++    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
++    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * s, 6.0f * s));
++    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f * s, 4.0f * s));
++    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
++                                   ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
++                                   ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoFocusOnAppearing |
++                                   ImGuiWindowFlags_NoNav | ImGuiWindowFlags_AlwaysAutoResize |
++                                   ImGuiWindowFlags_NoScrollbar;
++    if (ImGui::Begin("##PerfOverlay", nullptr, flags)) {
++        // Keep it above the game picture and the other windows.
++        ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
++        ImFont* font = ImGui::GetFont();
++        ImGui::SetWindowFontScale(textSize / std::max(1.0f, font->FontSize));
++
++        ImDrawList* dl = ImGui::GetWindowDrawList();
++        const float x0 = ImGui::GetCursorScreenPos().x;
++        const float valueX = 150.0f * s;
++        const float barX1 = x0 + width - 2.0f * pad;
++        const float barX0 = barX1 - 80.0f * s;
++        for (const Row& row : BuildRows(stats, fps)) {
++            const float y = ImGui::GetCursorScreenPos().y;
++            ImGui::PushStyleColor(ImGuiCol_Text, kLabel);
++            ImGui::TextUnformatted(row.label);
++            ImGui::PopStyleColor();
++            ImGui::SameLine(valueX);
++            ImGui::PushStyleColor(ImGuiCol_Text, row.color);
++            ImGui::TextUnformatted(row.value.c_str());
++            ImGui::PopStyleColor();
++            if (row.bar >= 0.0) {
++                const float by0 = y + (textSize - 12.0f * s) * 0.5f;
++                const float by1 = by0 + 12.0f * s;
++                const float fill =
++                    std::max(6.0f * s, static_cast<float>((barX1 - barX0) * std::clamp(row.bar, 0.0, 1.0)));
++                dl->AddRectFilled(ImVec2(barX0, by0), ImVec2(barX1, by1), IM_COL32(60, 60, 70, 220), 4.0f * s);
++                dl->AddRectFilled(ImVec2(barX0, by0), ImVec2(barX0 + fill, by1), row.color, 4.0f * s);
++            }
++            ImGui::SetCursorScreenPos(ImVec2(x0, y + lineH));
++        }
++
++        ImGui::Separator();
++        DrawSettings(s);
++
++        ImGui::SetWindowFontScale(15.0f * s / std::max(1.0f, font->FontSize));
++        ImGui::PushStyleColor(ImGuiCol_Text, kDim);
++        ImGui::TextUnformatted("F12 to hide  -  use the mouse to change settings");
++        ImGui::PopStyleColor();
++
++        // Hand the keyboard back to the game once a slider is let go.
++        if (ImGui::IsWindowFocused() && !ImGui::IsAnyItemActive()) {
++            ImGui::SetWindowFocus(nullptr);
++        }
++    }
++    ImGui::End();
++    ImGui::PopStyleVar(5);
++    ImGui::PopStyleColor(3);
++}
++
++bool sVisible = false;
 +
 +} // namespace
 +
++bool IsVisible() {
++    return sVisible;
++}
++
 +void Update() {
-+    static bool sVisible = false;
 +    static float sShownFps = 0.0f;
 +    static double sLastFpsUpdate = -1.0;
 +
@@ -533,20 +682,128 @@ index 000000000..11835c951
 +} // namespace PerfOverlay
 diff --git a/src/port/ui/PerfOverlay.h b/src/port/ui/PerfOverlay.h
 new file mode 100644
-index 000000000..6b56cedeb
+index 000000000..5e248dbb4
 --- /dev/null
 +++ b/src/port/ui/PerfOverlay.h
-@@ -0,0 +1,10 @@
+@@ -0,0 +1,29 @@
 +#pragma once
 +
-+// F12 performance overlay: FPS, CPU and GPU use, free RAM and free video memory,
-+// drawn in the bottom-left corner on top of everything (menus included).
++// F12 performance panel: FPS, CPU and GPU use, free RAM and free video memory, plus
++// settings that make each split-screen view cheaper to draw. Shown in the
++// bottom-left corner on top of everything (menus included).
++
++// Settings, saved with the other options. Read from the race code in C.
++// Kart draw distance, in percent of the track's normal view distance. 100 = no limit.
++#define CVAR_PERF_KART_DISTANCE "gPerf.KartDrawDistance"
++// Scenery draw distance, in percent of the track's normal view distance (25-100).
++#define CVAR_PERF_SCENERY_DISTANCE "gPerf.SceneryDrawDistance"
++// Kart dust, smoke and sparks: 0 = full, 1 = reduced, 2 = minimum.
++#define CVAR_PERF_PARTICLES "gPerf.Particles"
++
++#define PERF_PARTICLES_FULL 0
++#define PERF_PARTICLES_REDUCED 1
++#define PERF_PARTICLES_MINIMUM 2
++
++#ifdef __cplusplus
 +namespace PerfOverlay {
 +
 +// Call once per ImGui frame. Handles the F12 toggle and draws the panel when it is on.
 +void Update();
 +
++// True while the panel is shown (the mouse cursor is shown so the sliders can be used).
++bool IsVisible();
++
 +} // namespace PerfOverlay
++#endif
+diff --git a/src/render_player.c b/src/render_player.c
+index 6eacc3e43..ea4b5f6bd 100644
+--- a/src/render_player.c
++++ b/src/render_player.c
+@@ -2,6 +2,9 @@
+ #include <libultraship.h>
+ #include "port/localplay/localplay.h"
+ #include "port/netplay/netrace.h"
++#include "port/ui/PerfOverlay.h"
++#include "engine/tracks/Track.h"
++#include "port/Game.h"
+ #include <macros.h>
+ #include <mk64.h>
+ #include <stubs.h>
+@@ -119,6 +122,20 @@ u16 check_player_camera_collision(Player* player, Camera* camera, f32 arg2, f32
+     if (CVarGetInteger("gNoCulling", 0) == 1) {
+         return true;
+     }
++    // F12 panel: Kart draw distance. Other karts further from this view's camera
++    // than the limit aren't drawn. The view's own kart is always drawn.
++    {
++        s32 percent = CVarGetInteger(CVAR_PERF_KART_DISTANCE, 100);
++        if (percent < 100 && player != &gPlayers[camera->playerId]) {
++            f32 limit = CM_GetProps()->FarPersp * (percent < 10 ? 10 : percent) / 100.0f;
++            f32 dx = player->pos[0] - camera->pos[0];
++            f32 dy = player->pos[1] - camera->pos[1];
++            f32 dz = player->pos[2] - camera->pos[2];
++            if ((dx * dx) + (dy * dy) + (dz * dz) > limit * limit) {
++                return false;
++            }
++        }
++    }
+     // Couch Party / LAN races: draw every kart at any distance. The stock limits
+     // were tuned for the N64 (a kart vanished a few hundred units ahead), which is
+     // very visible in big, sharp split-screen views. Drawing 8 karts costs nothing
+@@ -354,6 +371,29 @@ void try_rendering_player(Player* player, s8 playerId, s8 screenIdx) {
+     }
+ }
+ 
++// F12 panel: Particle effects. REDUCED keeps the dust, smoke and sparks of the
++// view's own kart and of karts drawn in this view within 1000 units; MINIMUM keeps
++// only the view's own kart (its drift sparks show the mini-turbo charge).
++static void render_kart_particles_in_view(Camera* camera, Player* player, s8 playerId, s32 screenIdx) {
++    s32 mode = CVarGetInteger(CVAR_PERF_PARTICLES, PERF_PARTICLES_FULL);
++    if (mode != PERF_PARTICLES_FULL && playerId != camera->playerId) {
++        f32 dx, dy, dz;
++        if (mode == PERF_PARTICLES_MINIMUM) {
++            return;
++        }
++        if ((player->unk_002 & (2 << (screenIdx * 4))) == 0) {
++            return;
++        }
++        dx = player->pos[0] - camera->pos[0];
++        dy = player->pos[1] - camera->pos[1];
++        dz = player->pos[2] - camera->pos[2];
++        if ((dx * dx) + (dy * dy) + (dz * dz) > 1000.0f * 1000.0f) {
++            return;
++        }
++    }
++    render_kart_particles(player, playerId, screenIdx);
++}
++
+ void render_players(Camera* camera, s32 screenIdx) {
+     UNUSED s32 pad;
+     UNUSED char* sp3C[8] = {
+@@ -393,15 +433,15 @@ void render_players(Camera* camera, s32 screenIdx) {
+ 
+     // Old call which results in out of sync kart textures
+     // load_kart_texture_and_render_kart_particle_on_screen_one();
+-    render_kart_particles(gPlayerOne, PLAYER_ONE, screenIdx);
+-    render_kart_particles(gPlayerTwo, PLAYER_TWO, screenIdx);
+-    render_kart_particles(gPlayerThree, PLAYER_THREE, screenIdx);
+-    render_kart_particles(gPlayerFour, PLAYER_FOUR, screenIdx);
++    render_kart_particles_in_view(camera, gPlayerOne, PLAYER_ONE, screenIdx);
++    render_kart_particles_in_view(camera, gPlayerTwo, PLAYER_TWO, screenIdx);
++    render_kart_particles_in_view(camera, gPlayerThree, PLAYER_THREE, screenIdx);
++    render_kart_particles_in_view(camera, gPlayerFour, PLAYER_FOUR, screenIdx);
+     if (gActiveScreenMode != SCREEN_MODE_3P_4P_SPLITSCREEN) {
+-        render_kart_particles(gPlayerFive, PLAYER_FIVE, screenIdx);
+-        render_kart_particles(gPlayerSix, PLAYER_SIX, screenIdx);
+-        render_kart_particles(gPlayerSeven, PLAYER_SEVEN, screenIdx);
+-        render_kart_particles(gPlayerEight, PLAYER_EIGHT, screenIdx);
++        render_kart_particles_in_view(camera, gPlayerFive, PLAYER_FIVE, screenIdx);
++        render_kart_particles_in_view(camera, gPlayerSix, PLAYER_SIX, screenIdx);
++        render_kart_particles_in_view(camera, gPlayerSeven, PLAYER_SEVEN, screenIdx);
++        render_kart_particles_in_view(camera, gPlayerEight, PLAYER_EIGHT, screenIdx);
+     }
+     gPlayersToRenderCount = 0;
+ }
 -- 
 2.43.0
 
