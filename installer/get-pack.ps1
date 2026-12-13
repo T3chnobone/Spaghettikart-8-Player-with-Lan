@@ -15,11 +15,12 @@ $ProgressPreference = "SilentlyContinue"
 $mods = Join-Path $InstallDir "mods"
 New-Item -ItemType Directory -Force -Path $mods | Out-Null
 
-# Same rule as the game: "sk-4k" / "...reloaded...4k..." is 4K, other
+# Same rule as the game: "sk-lite" is LITE, "sk-4k" / "...reloaded...4k..." is 4K, other
 # "sk-hd" / "...reloaded..." files are HD.
 function Get-Kind([string]$name) {
     $n = $name.ToLowerInvariant()
     $reloaded = $n.Contains("reloaded")
+    if ($n.Contains("sk-lite") -or ($reloaded -and $n.Contains("lite"))) { return "lite" }
     if ($n.Contains("sk-4k") -or ($reloaded -and $n.Contains("4k"))) { return "4k" }
     if ($n.Contains("sk-hd") -or $reloaded) { return "hd" }
     return ""
