@@ -5,8 +5,9 @@
   Up/Down, A picks a profile (or CREATE PROFILE / REMOVE PROFILE), B carries on
   with the profile shown as IN USE. Then the main menu.
 - Press START (or A) on a controller to join. Up to 8 players.
-- Each player gets a small pad in their colour along the bottom of the screen,
-  player 1 on the right: blue, red, orange, green, purple, pink, turquoise, brown.
+- Each player gets a small pad in their colour in the bottom right, in two rows
+  of four: players 1-4 along the bottom and 5-8 above them, player 1 (and 5) on
+  the right: blue, red, orange, green, purple, pink, turquoise, brown.
 - Under the pad is the player's profile name. While the arrows show, Left/Right
   picks a profile; press START again to settle it and the arrows go away.
   (Player 1, who drives the menus, uses C-Left / C-Right to pick again.)
