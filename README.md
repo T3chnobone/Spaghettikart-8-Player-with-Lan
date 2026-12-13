@@ -10,7 +10,7 @@ An unofficial build of [SpaghettiKart](https://github.com/HarbourMasters/Spaghet
 - **New DATA page**: a carousel of all 16 tracks with a big track picture, the record and best lap, flashing arrows and the top times.
 - **Split-screen HUD like the original game** for 2 and 3-4 players, a pointer and name tag over every other player's kart, and every player can zoom their own camera.
 - **Pause for everyone**: the main player gets the full pause menu, anyone else can retire on their own.
-- **VIDEO SETTINGS in the game's Options**: resolution, GRAPHICS (REGULAR, HD or 4K texture pack), anti-aliasing, full screen, span monitors, VSync and renderer.
+- **VIDEO SETTINGS in the game's Options**: resolution, GRAPHICS (REGULAR, LITE, HD or 4K texture pack), anti-aliasing, full screen, span monitors, VSync and renderer.
 - **The setup downloads GhostlyDark's MK64 Reloaded HD and 4K texture packs** (optional).
 - **Button pictures** on every on-screen hint, in Mario's colours.
 - Widescreen backgrounds on the menus, and lots of fixes.
@@ -46,7 +46,9 @@ Windows may warn that the app is from an unknown publisher because the build isn
 
 ### HD textures (optional)
 
-The game looks much sharper with the **MK64 Reloaded** texture packs by GhostlyDark. The setup downloads both the HD (1080p, 424 MB) and 4K (1.15 GB) packs into the `mods` folder unless you untick them. Choose between them in **Options > VIDEO SETTINGS > GRAPHICS**: REGULAR (no pack), HD or 4K. The game restarts to apply the change.
+The game looks much sharper with the **MK64 Reloaded** texture packs by GhostlyDark. The setup downloads both the HD (1080p, 424 MB) and 4K (1.15 GB) packs into the `mods` folder unless you untick them. Choose between them in **Options > VIDEO SETTINGS > GRAPHICS**: REGULAR (no pack), LITE, HD or 4K. The game restarts to apply the change.
+
+**LITE** is the HD pack shrunk to half size (2x the original textures, about 180 MB). It uses a quarter of HD's texture memory, so pick it if split screen with 4 or more players slows down. The setup makes it on your PC from the HD pack (tick **LITE textures**). To make it by hand, put the HD pack in `mods` and run `powershell -ExecutionPolicy Bypass -File make-lite-pack.ps1 -InstallDir "<game folder>"` from the repo's `installer` folder.
 
 To add them by hand instead:
 
