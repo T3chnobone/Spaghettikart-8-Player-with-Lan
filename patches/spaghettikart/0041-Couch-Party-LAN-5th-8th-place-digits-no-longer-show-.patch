@@ -1,0 +1,85 @@
+From 83c4014ea14b96fcd5d7ab83711ebe11434cd7bb Mon Sep 17 00:00:00 2001
+From: T3chnobone <98963290+T3chnobone@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 14:50:47 +0000
+Subject: [PATCH] Couch Party / LAN: 5th-8th place digits no longer show part
+ of the "th"
+
+The 5th-8th place number is cut out of the 1P "5th".."8th" picture. The
+widths were measured on the ROM pictures, but in the MK64 Reloaded HD and
+4K art the "th" sits up to 3.5 texels further left, so a sliver of the "t"
+showed next to the 5 and the 6 (and a hair next to the 8).
+
+The "th" only fills the lower half of the picture, so each digit is now
+drawn as two strips: the top as wide as the digit, the bottom cut just
+before the "t". The widths fit both the ROM and the HD art.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Qq7B1uEygBmu2uRz4Gzd1B
+---
+ src/render_objects.c | 43 +++++++++++++++++++++++--------------------
+ 1 file changed, 23 insertions(+), 20 deletions(-)
+
+diff --git a/src/render_objects.c b/src/render_objects.c
+index 583df9a60..de13c8690 100644
+--- a/src/render_objects.c
++++ b/src/render_objects.c
+@@ -2500,25 +2500,26 @@ void func_8004E998(s32 playerId) {
+ // Couch Party / LAN views: the place as a plain number in the bottom left, like
+ // the 4-player VS race. The ROM only has those numbers for 1-4, so 5-8 use the
+ // digit from the 1P "5th".."8th" pictures (the digit part only, same colours).
+-// The digit of "5th".."8th" is the left part of the 128x64 picture, up to
+-// where "th" starts: 57, 59, 53 and 57 pixels (measured on the US ROM).
+-static Vtx sPlaceDigitVtx[4][4] = {
+-    { { { { -28, -32, 0 }, 0, { 0, 0 }, { 255, 255, 255, 255 } } },
+-      { { { 28, -32, 0 }, 0, { 56 << 6, 0 }, { 255, 255, 255, 255 } } },
+-      { { { 28, 31, 0 }, 0, { 56 << 6, 63 << 6 }, { 255, 255, 255, 255 } } },
+-      { { { -28, 31, 0 }, 0, { 0, 63 << 6 }, { 255, 255, 255, 255 } } } },
+-    { { { { -29, -32, 0 }, 0, { 0, 0 }, { 255, 255, 255, 255 } } },
+-      { { { 29, -32, 0 }, 0, { 58 << 6, 0 }, { 255, 255, 255, 255 } } },
+-      { { { 29, 31, 0 }, 0, { 58 << 6, 63 << 6 }, { 255, 255, 255, 255 } } },
+-      { { { -29, 31, 0 }, 0, { 0, 63 << 6 }, { 255, 255, 255, 255 } } } },
+-    { { { { -26, -32, 0 }, 0, { 0, 0 }, { 255, 255, 255, 255 } } },
+-      { { { 26, -32, 0 }, 0, { 52 << 6, 0 }, { 255, 255, 255, 255 } } },
+-      { { { 26, 31, 0 }, 0, { 52 << 6, 63 << 6 }, { 255, 255, 255, 255 } } },
+-      { { { -26, 31, 0 }, 0, { 0, 63 << 6 }, { 255, 255, 255, 255 } } } },
+-    { { { { -28, -32, 0 }, 0, { 0, 0 }, { 255, 255, 255, 255 } } },
+-      { { { 28, -32, 0 }, 0, { 56 << 6, 0 }, { 255, 255, 255, 255 } } },
+-      { { { 28, 31, 0 }, 0, { 56 << 6, 63 << 6 }, { 255, 255, 255, 255 } } },
+-      { { { -28, 31, 0 }, 0, { 0, 63 << 6 }, { 255, 255, 255, 255 } } } },
++// The digit of "5th".."8th" is the left part of the 128x64 picture. The "th"
++// only sits in the lower half, so each digit is drawn as two strips: the top
++// (rows 0-29) as wide as the digit, the bottom (rows 30-63) cut before the "t".
++// Widths in texels, measured on the US ROM pictures and on the MK64 Reloaded
++// HD art, whose "th" sits up to 3.5 texels further left (it showed a sliver of
++// the "t" next to the 5 and the 6).
++#define PLACE_TEXEL(n) ((s16) ((n) * 64))
++#define PLACE_DIGIT_STRIP(left, w, uw, y0, y1)                                                                  \
++    { { { left, y0, 0 }, 0, { 0, PLACE_TEXEL((y0) + 32) }, { 255, 255, 255, 255 } } },                            \
++    { { { (left) + (w), y0, 0 }, 0, { PLACE_TEXEL(uw), PLACE_TEXEL((y0) + 32) }, { 255, 255, 255, 255 } } },      \
++    { { { (left) + (w), y1, 0 }, 0, { PLACE_TEXEL(uw), PLACE_TEXEL((y1) + 32) }, { 255, 255, 255, 255 } } },      \
++    { { { left, y1, 0 }, 0, { 0, PLACE_TEXEL((y1) + 32) }, { 255, 255, 255, 255 } } }
++// left edge, top width, bottom width (texels; the bottom strip's x is rounded)
++#define PLACE_DIGIT(left, top, bottom)                                                                          \
++    { PLACE_DIGIT_STRIP(left, top, top, -32, -2), PLACE_DIGIT_STRIP(left, (s32) ((bottom) + 0.5f), bottom, -2, 31) }
++static Vtx sPlaceDigitVtx[4][8] = {
++    PLACE_DIGIT(-28, 56, 53.5f), // 5: ROM "t" at 57, HD "t" at 53.75
++    PLACE_DIGIT(-27, 55, 55),    // 6: ROM "t" at 59, HD "t" at 55.5
++    PLACE_DIGIT(-26, 52.5f, 52.5f), // 7: ROM "t" at 53, HD "t" at 53.75
++    PLACE_DIGIT(-28, 56, 55.5f), // 8: ROM "t" at 57, HD "t" at 56
+ };
+ 
+ void render_view_place_number(s32 playerId) {
+@@ -2544,7 +2545,9 @@ void render_view_place_number(s32 playerId) {
+         gSPDisplayList(gDisplayListHead++, D_0D007A60);
+         func_8004B414(0xFF, D_800E55F8[rank], 0, 0xFF);
+         func_80044DA0((u8*) common_texture_hud_place[rank], 0x80, 0x40);
+-        gSPVertex(gDisplayListHead++, (uintptr_t) sPlaceDigitVtx[rank - 4], 4, 0);
++        gSPVertex(gDisplayListHead++, (uintptr_t) &sPlaceDigitVtx[rank - 4][0], 4, 0);
++        gSPDisplayList(gDisplayListHead++, common_rectangle_display);
++        gSPVertex(gDisplayListHead++, (uintptr_t) &sPlaceDigitVtx[rank - 4][4], 4, 0);
+         gSPDisplayList(gDisplayListHead++, common_rectangle_display);
+         gSPTexture(gDisplayListHead++, 0x0001, 0x0001, 0, G_TX_RENDERTILE, G_OFF);
+     }
+-- 
+2.43.0
+
