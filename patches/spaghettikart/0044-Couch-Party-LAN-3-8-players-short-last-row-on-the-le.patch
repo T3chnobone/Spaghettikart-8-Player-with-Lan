@@ -1,0 +1,129 @@
+From c230a9bd09fd12aa09192f0e5488daeae3fcad88 Mon Sep 17 00:00:00 2001
+From: x <x@x>
+Date: Sun, 13 Dec 2026 15:15:15 +0000
+Subject: [PATCH] Couch Party / LAN / 3-8 players: short last row on the left,
+ race progress bar in the spare cell
+
+A short last row of views (3, 5, 7 players, or 8 in three rows) now starts
+at the left instead of being centred, so the unused space is one whole
+cell on the right. The race progress bar goes across the middle of that
+cell instead of along the line between the rows, with the course map at
+the cell's right end. Layouts with no spare cell (4, 6, 8 in two rows)
+keep the full-width bar on the middle line.
+---
+ libultraship                          |  2 +-
+ src/port/localplay/ViewLayout.cpp     |  5 ++-
+ src/port/localplay/localplay_render.c | 54 ++++++++++++++++++++++++++-
+ 3 files changed, 58 insertions(+), 3 deletions(-)
+
+diff --git a/libultraship b/libultraship
+index c7afa041d..97bacb9fd 160000
+--- a/libultraship
++++ b/libultraship
+@@ -1 +1 @@
+-Subproject commit c7afa041d3429716d86221d5021576de21578462
++Subproject commit 97bacb9fd00589b35865d1fb24ddfc707e0c379a
+diff --git a/src/port/localplay/ViewLayout.cpp b/src/port/localplay/ViewLayout.cpp
+index 36aa0a046..5ccedfcff 100644
+--- a/src/port/localplay/ViewLayout.cpp
++++ b/src/port/localplay/ViewLayout.cpp
+@@ -131,7 +131,10 @@ std::vector<Rect> LayoutViews(int count, const MonitorRect& window, const std::v
+             int row = i / cols;
+             int col = i % cols;
+             int inRow = std::min(cols, here - row * cols);
+-            float rowOffset = (cols - inRow) * cw * 0.5f; // centre a short last row
++            // A short last row starts at the left, so the spare cells are one
++            // block on the right (the course map and the race progress bar).
++            float rowOffset = 0.0f;
++            (void) inRow;
+             Rect r;
+             r.x = (mx + rowOffset + col * cw) / W;
+             r.y = (my + row * ch) / H;
+diff --git a/src/port/localplay/localplay_render.c b/src/port/localplay/localplay_render.c
+index 2c6d784f6..69c355089 100644
+--- a/src/port/localplay/localplay_render.c
++++ b/src/port/localplay/localplay_render.c
+@@ -222,6 +222,28 @@ static bool spare_cell_map(s32 count) {
+     return (count > 2) && (gModeSelection != BATTLE) && (gHUDDisable == 0) && (gIsHUDVisible != 0) && !gDemoMode;
+ }
+ 
++// The first spare grid cell (3, 5, 7 or 8-in-3-rows views), in N64 screen
++// units that may reach past the 4:3 edges. False if every cell has a view.
++static bool spare_cell_box(s32 count, const LPRect* view, s32* left, s32* top, s32* right, s32* bottom) {
++    float fx[8], fy[8];
++    float wide = SCREEN_HEIGHT * OTRGetAspectRatio();
++    float x0 = (SCREEN_WIDTH - wide) * 0.5f;
++
++    if (localplay_empty_cells(count, fx, fy, 8) <= 0) {
++        return false;
++    }
++    *left = (s32) (x0 + (fx[0] - view->w * 0.5f) * wide + 0.5f);
++    *right = (s32) (x0 + (fx[0] + view->w * 0.5f) * wide + 0.5f);
++    *top = (s32) ((fy[0] - view->h * 0.5f) * SCREEN_HEIGHT + 0.5f);
++    *bottom = (s32) ((fy[0] + view->h * 0.5f) * SCREEN_HEIGHT + 0.5f);
++    return (*right - *left) > 32;
++}
++
++// With the progress bar in the spare cell, the course map sits at the cell's
++// right end and the bar runs along the rest.
++static bool sMapAtCellRight = false;
++static float sCellHalfW = 0.0f;
++
+ static void render_spare_cell_map(s32 count) {
+     float fx[8], fy[8];
+     s32 n = localplay_empty_cells(count, fx, fy, 8);
+@@ -236,7 +258,12 @@ static void render_spare_cell_map(s32 count) {
+     gSPDisplayList(gDisplayListHead++, D_0D0076F8);
+     gSPClearGeometryMode(gDisplayListHead++, G_ZBUFFER);
+     for (i = 0; i < n; i++) {
+-        CM_GetProps()->Minimap.Pos[0].X = (s32) (SCREEN_WIDTH - wide + fx[i] * wide);
++        float x = fx[i];
++        if (sMapAtCellRight && (i == 0)) {
++            // The cell's right end, minus half the map and a small margin.
++            x = fx[i] + sCellHalfW - (CM_GetProps()->Minimap.Width * 0.5f + 6.0f) / wide;
++        }
++        CM_GetProps()->Minimap.Pos[0].X = (s32) (SCREEN_WIDTH - wide + x * wide);
+         CM_GetProps()->Minimap.Pos[0].Y = (s32) (fy[i] * SCREEN_HEIGHT);
+         func_8004EE54(0);
+         set_minimap_finishline_position(0);
+@@ -304,6 +331,30 @@ static void render_split_progress(s32 count, const LPRect* rects) {
+     func_80057C60();
+     gSPDisplayList(gDisplayListHead++, D_0D0076F8);
+     gSPClearGeometryMode(gDisplayListHead++, G_ZBUFFER);
++    sMapAtCellRight = false;
++    if (count >= 3) {
++        s32 cl, ct, cr, cb;
++        if (spare_cell_box(count, &rects[0], &cl, &ct, &cr, &cb)) {
++            // A spare cell: the bar goes there (not along the middle line),
++            // across the cell's middle, left of the course map.
++            s32 mapW = spare_cell_map(count) ? CM_GetProps()->Minimap.Width : 0;
++            s32 left = cl + 12;
++            s32 length = (cr - 12 - (mapW > 0 ? mapW + 10 : 0)) - left;
++
++            if (length >= 48) {
++                sMapAtCellRight = (mapW > 0);
++                sCellHalfW = rects[0].w * 0.5f;
++            } else {
++                length = (cr - 12) - left; // too narrow beside the map: the whole cell
++            }
++            y = (ct + cb) / 2;
++            gDisplayListHead = draw_box_screen(gDisplayListHead, left, y - 2, left + length, y + 2, 0, 0, 0, 160);
++            gDisplayListHead =
++                draw_box_screen(gDisplayListHead, left, y - 1, left + length, y + 1, 230, 230, 230, 220);
++            render_split_progress_bar_span(y, left, length);
++            return;
++        }
++    }
+     if (count == 2) {
+         // The track: a thin dark line with a light core, start to finish.
+         gDisplayListHead = draw_box(gDisplayListHead, 0x20, y - 2, 0x20 + 260, y + 2, 0, 0, 0, 160);
+@@ -571,5 +622,6 @@ void localplay_render_views(void) {
+     if (spare_cell_map(count)) {
+         render_spare_cell_map(count);
+     }
++    sMapAtCellRight = false;
+     player_test_render();
+ }
+-- 
+2.43.0
+
