@@ -1,0 +1,2316 @@
+     4d !This program cannot be run in DOS mode.
+    19f `.rdata
+    1c7 @.data
+    1f0 .idata
+    23f @.reloc
+    6f6 }2hdiQ
+    eff }2hdiQ
+   31a1 D$.f=$
+   3431 D$,f;D$$
+   48fa f9->+Y
+   5436 f9=>+Y
+   5599 f9=>+Y
+   6dec 8Hlu	f
+   6ea8 8]lu	f
+   7e84 f9nnt	
+   8aaf @l<	t><
+   963a H4]_^[
+   9815 L$()L$
+   c1cb t:]_^[
+   c246 t6]_^[
+   c331 tM< |I<
+   c33f t0< t,
+  10b10 Xd]_^[
+  11c1a D$,]_^[
+  121b9 tj~$~K
+  1352c =PAGEt
+  13533 =SAMPt
+  1353a =OBJTtO
+  1378e =CARSu2
+  13965 =PAGEt	=OBJTt
+  13edc SVWU}'
+  14caa 8Xj~L3
+  166c2 8Xj~`3
+  1924e D$ Q@hP
+  1bdd2 @ 9p u
+  1edb7 f9/~Hj
+  203bb F<f9F>w)
+  20c14 F<Ph89G
+  20cbe VH]_^[
+  22576 RRRRPh
+  23105 f9=>+Y
+  231ed f95>+Y
+  23a01 									
+  23a0b 									
+  23a15 									
+  23a1f 									
+  23a29 																			
+  23a3d 									
+  23a47 									
+  23a51 									
+  24a28 9D$,|"u2
+  2530d SVWU~%
+  26987 L$(jdh
+  26a0c L$(jdh
+  283f2  !"####'$$$$$%&&&
+  2a6db 														
+  2bcdc D$0PQj
+  2c6f2 @SVWUf
+  2e57c T$ f9}
+  320e1 D$0]_^[
+  3325a HmVWU3
+  3507b Bl<	u"
+  3dbfd T$(VWUPQ
+  3df40 S,]_^[
+  3e40f L$$RPVQ
+  3f733 111111111
+  3f73d 111111111
+  3f747 111111111
+  3f751 111111111
+  3f75b 111111111
+  3f765 1111111111111111111
+  3f779 111111111	1111111111111111
+  3f797 1111111111111111111
+  3f7be  !"#$%&'()*+,111111111111111111111111111-1111111111111111111.1111111111111111111/11111111111111111110
+  3f975 																			
+  3f989 																			
+  3f99d 																													
+  3f9bb 																			
+  3f9cf 									
+  3f9d9 																			
+  3f9ed 									
+  3f9f7 									
+  3fc3a """"""""
+  3fc64 """"""
+  3fc6b """""""""
+  402af SVWUPh
+  430d9 Pt]_^[
+  43483 D$$RVPWj
+  4365a =DUPLt
+  43661 =SAMPt
+  45f97 =SAVEuV
+  4602d SAVEPW
+  4a6d9 f9HBt	
+  4ad40 @D9pDu
+  4c1ac WWhp!G
+  4c1d2 FP]_^[
+  4c96d FN]_^[
+  4cc28 FRf9FPr
+  4d067 FLVjP3
+  4d2ba FPdfHf
+  4d4db FLf9FPu
+  4d81d j2j2h@"G
+  4dc47 AzWf@Uf
+  4de78 nL2f)FN
+  4dfbd Nt]_^[
+  4dfd7 A~Wf@Uf
+  4e9de ~riuVf
+  4ea3b ~rFu^f
+  4ec37 A|Wf@Uf
+  4efe1 Z\f9~Lu
+  4eff8 Nv]_^[
+  521c2 @SVWUf
+  524a7 PfBjdj
+  52a67 Pj(j(h
+  52c22 Pjdjdh
+  52d0e Pj<j<h
+  52dac Pjdjdh
+  53b41 N89N|tGf
+  54843 SVWUf3
+  56165 L$|9Q|
+  561c9 L$|9Ax
+  57347 qNWfNUf
+  573aa Y@f9qP
+  5e2f4 L$$Ph`
+  5e4d2 4SVWU3
+  5e5cb D$0j0PV
+  62d06 .9|$(u
+  635bc D$ ]_^[
+  63717 SVWUt3
+  63857 SVWUt3
+  639ec D$ PWVU
+  63ee8 D$(]_^[
+  6428c \$$SRQP
+  642a8 l$$URQP
+  6446c T$ PQRj 
+  644b7 T$ PQRj0
+  6454a T$ PQRj 
+  648f2 DSVWUh
+  65568 t.;t$$t(
+  65b28 T$ ]_^[
+  65fac VC20XC00U
+  66f14 L$ Qh 
+  67734 D$(;T$,}
+  67a16 PPPPPPPP
+  67bff 9|$,u	
+  67c55 L$0SVPj
+  680aa SVWUuL
+  68189 L$ VPQj
+  688f8 T$<PQR
+  68952 L$XPWQ
+  689fc D$$]_^[
+  68bf3 D$C@u.
+  68e5a KK<5|7;
+  691c3 u	H]_^[
+  697fa SVWUu&j
+  698a3 L$8WUSPQ
+  698d0 9D$Lu	
+  69a39 T$LPQUSj
+  69a7f L$LSPVWj
+  6a8de =@.com
+  6a92f ?GetCurrentThread
+  6a944 SetThreadAffinityMask
+  6a95c GetCurrentProcess
+  6a970 GetProcessAffinityMask
+  6a988 KERNEL32
+  6a9b8 (null)
+  6a9f9 ``````
+  6aa01 ppxxxx
+  6aa1c runtime error 
+  6aa30 TLOSS error
+  6aa40 SING error
+  6aa50 DOMAIN error
+  6aa67 - not enough space for lowio initialization
+  6aa9f - not enough space for stdio initialization
+  6aad7 - pure virtual function call
+  6aaff - not enough space for _onexit/atexit table
+  6ab37 - unable to open console device
+  6ab63 - unexpected heap error
+  6ab87 - unexpected multithread lock error
+  6abb7 - not enough space for thread data
+  6abde abnormal program termination
+  6ac07 - not enough space for environment
+  6ac33 - not enough space for arguments
+  6ac5f - floating point not loaded
+  6ac80 Microsoft Visual C++ Runtime Library
+  6acac Runtime Error!
+  6acbc Program: 
+  6accc <program name unknown>
+  6ace8 SunMonTueWedThuFriSat
+  6ad00 JanFebMarAprMayJunJulAugSepOctNovDec
+  6ad34 GetLastActivePopup
+  6ad48 GetActiveWindow
+  6ad58 MessageBoxA
+  6ad64 user32.dll
+  6ad70 1#QNAN
+  6ad88 1#SNAN
+  6ae38 FGIJKFLMPQRTUSHOVWXNFFHIJMPQRTURTUSGLNOSKFFHIKMNOPRQJLQSFFFFFGFFILHFOTGKUMPQJNFFFFFFFGIJKFLMPQRTUSFFFFFFFFTMOZLOYWYIRKHXNPJQRTFFLJSROIHTPGUMQVFFFFFFLJFKQOPHGWTNSXFFFFFFFFFF
+  6aee5 FFFFFFFFFF
+  6aef2 FFFFFFFFFFFFFFFF
+  6af0c FFFFFFFFF
+  6af16 FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+  6af59 FFFFFFFFFFFFFFFFFFFF
+  6af6e FFFFFFFFFF
+  6af82 FFFFFF
+  6b0f7 `%d   %d,%d,%d
+  6b108 CHEMICAL
+  6b111 WARFARE
+  6b11c CRASH AND
+  6b12c BRAKE-FAST
+  6b140 SCHOOL
+  6b150 DUNES OF
+  6b159 HAZARD
+  6b160 PERIODIC
+  6b17c WIPEUP
+  6b184 LEARNING
+  6b18d CURVES
+  6b194 FAST FOOD
+  6b1a5 BLASTER
+  6b1b0 BIO-HAZARD
+  6b1c1 TRIANGLE
+  6b1cc SPLASH
+  6b1d3 'N DASH
+  6b1dc HAIR OF
+  6b1e4 THE DOG
+  6b1ec MUST TRY
+  6b1f5 HARDER
+  6b208 BUCKET
+  6b20f AND SPEED
+  6b21c FORMULA X
+  6b24c TEXT BOOK
+  6b256 MANOEUVER
+  6b260 THE MAIN
+  6b269 COURSE
+  6b270 BEACHED
+  6b278 BUGGIES
+  6b280 INTERESTING
+  6b28c VOYAGE
+  6b29a ON CUE
+  6b2a4 TOAD RAGE
+  6b2b0 BREAKFAST
+  6b2ba AT CHERRY'S
+  6b2c8 TRUCKER'S
+  6b2d8 BAGUETTE
+  6b2e1 BALANCE
+  6b2ec BIKINI
+  6b2f3 BLAZER
+  6b2fc PULLING
+  6b311 'N ROLL
+  6b31c BEWARE OF
+  6b326 THE DOG
+  6b330 CEREAL
+  6b337 KILLER
+  6b340 CALCULATOR
+  6b350 VINDALOO
+  6b359 DRIVE-THRU
+  6b364 PEBBLE
+  6b370 STINKY
+  6b380 SWERVE
+  6b38c DESTRUCTION
+  6b398 DIRTBOX
+  6b3a0 CHEESEY
+  6b764 NO GAMES FOUND
+  6b774 WAITING
+  6b78c GAME TYPE
+  6b7ab %s SINGLE RACE
+  6b7bf %s TOURNAMENT
+  6b7cd %s: 1ST TO %d WINS
+  6b7e4 BATTLE
+  6b7ec SPRINT
+  6b7f4 PLAYERS      RANK
+  6b80c MAXIMUM PLAYERS
+  6b81c CURRENT PLAYERS
+  6b82c STATUS
+  6b834 SEARCHING NETWORK
+  6b858 USE POWER-UPS?
+  6b870 SELECT TOURNAMENT GROUP
+  6b888 SELECT GAME TYPE
+  6b89c TOURNAMENT
+  6b8a8 SINGLE RACE
+  6b8b4 SELECT GAME MODE
+  6b8cc CHOOSE CHARACTER
+  6b8e0 RACING
+  6b8e8 WAITING
+  6b928 EXTREME
+  6b93c RATTLER
+  6b944 BEAMER
+  6b94c GT RACER
+  6b958 CONEMASTERS
+  6b964 HOT ROD
+  6b96c JAM JAR
+  6b974 BARBARIAN
+  6b980 DUMPER
+  6b988 PEACE WAGON
+  6b9a4 WILLYS
+  6b9b8 SUPER SNAIL
+  6b9c4 EMERGENCY
+  6b9d4 NIGHT BOAT
+  6b9ec TESTER ROADSTER
+  6b9fc SPEEDBOAT
+  6ba08 HOVERCRAFT
+  6ba14 60S F1
+  6ba1c SURF WAGON
+  6ba28 FLYING WEDGE
+  6ba38 LOCUST
+  6ba40 DUNE BUGGY
+  6bae0 MM3 NETWORK
+  6baec Initialised!!!
+  6bafc TIME TRIAL
+  6bb07 TOURNAMENT
+  6bb14 TIME TRIAL
+  6bb1f CHALLENGE
+  6bb2c CHALLENGE
+  6bb38 HEAD TO
+  6bb48 SELECT TOURNAMENT
+  6bc54     %d pt
+  6beb0 streams\driv\english\lesson5.smk
+  6bed4 streams\driv\english\lesson4.smk
+  6bef8 streams\driv\english\lesson3.smk
+  6bf1c streams\driv\english\lesson2.smk
+  6bf40 streams\driv\english\lesson1.smk
+  6bf64 levels\front\frontend.tbs
+  6bf80 levels\school\school.tbs
+  6bf9c levels\rest\rest.tbs
+  6bfb4 levels\beach\beach.tbs
+  6bfcc levels\cherry\cherry.tbs
+  6bfe8 levels\lab\lab.tbs
+  6bffc levels\pool\pool.tbs
+  6c014 levels\garden\garden.tbs
+  6c030 levels\breaky\breaky.tbs
+  6c04c levels\cars.bin
+  6c05c levels\front\prerace.bin
+  6c078 levels\front\frontend.bin
+  6c094 levels\school\school6.bin
+  6c0b0 levels\school\school5.bin
+  6c0cc levels\school\school4.bin
+  6c0e8 levels\school\school3.bin
+  6c104 levels\school\school2.bin
+  6c120 levels\school\school1.bin
+  6c13c levels\rest\rest5.bin
+  6c154 levels\rest\rest4.bin
+  6c16c levels\rest\rest3.bin
+  6c184 levels\rest\rest2.bin
+  6c19c levels\rest\rest1.bin
+  6c1b4 levels\beach\beach6.bin
+  6c1cc levels\beach\beach5.bin
+  6c1e4 levels\beach\beach4.bin
+  6c1fc levels\beach\beach3.bin
+  6c214 levels\beach\beach2.bin
+  6c22c levels\beach\beach1.bin
+  6c244 levels\cherry\cherry5.bin
+  6c260 levels\cherry\cherry4.bin
+  6c27c levels\cherry\cherry3.bin
+  6c298 levels\cherry\cherry2.bin
+  6c2b4 levels\cherry\cherry1.bin
+  6c2d0 levels\lab\lab7.bin
+  6c2e4 levels\lab\lab6.bin
+  6c2f8 levels\lab\lab5.bin
+  6c30c levels\lab\lab4.bin
+  6c320 levels\lab\lab3.bin
+  6c334 levels\lab\lab2.bin
+  6c348 levels\lab\lab1.bin
+  6c35c levels\pool\pool5.bin
+  6c374 levels\pool\pool4.bin
+  6c38c levels\pool\pool3.bin
+  6c3a4 levels\pool\pool2.bin
+  6c3bc levels\pool\pool1.bin
+  6c3d4 levels\garden\garden7.bin
+  6c3f0 levels\garden\garden6.bin
+  6c40c levels\garden\garden5.bin
+  6c428 levels\garden\garden4.bin
+  6c444 levels\garden\garden3.bin
+  6c460 levels\garden\garden2.bin
+  6c47c levels\garden\garden1.bin
+  6c498 levels\breaky\breaky7.bin
+  6c4b4 levels\breaky\breaky6.bin
+  6c4d0 levels\breaky\breaky5.bin
+  6c4ec levels\breaky\breaky4.bin
+  6c508 levels\breaky\breaky3.bin
+  6c524 levels\breaky\breaky2.bin
+  6c540 levels\breaky\breaky1.bin
+  6c7b8 Software\Toolbox Design\Micro Machines V3
+  6c7e4 opened file - %s
+  6c7f8 opened file - %s 
+  6c80c cached file - %s
+  6c820 levels\cached.bin
+  6c834 cdscache.smk
+  6c970 SELECT
+  6c980 RACE ANOTHER
+  6c98d HEAD-TO-HEAD
+  6c99a TOURNAMENT?
+  6c9a8 RACE ANOTHER
+  6c9b5 TIME-TRIAL CHALLENGE?
+  6c9cc RACE THE
+  6c9d5 CHALLENGE
+  6c9df AGAIN?
+  6c9e8 RACE ANOTHER
+  6c9f5 TIME-TRIAL TOURNAMENT?
+  6ca0c RACE ANOTHER
+  6ca19 TOURNAMENT?
+  6ca28 RACE ANOTHER
+  6ca35 KNOCKOUT TOURNAMENT?
+  6ca4c RACE ANOTHER
+  6ca59 COURSE?
+  6ca64 LEVEL %d
+  6ca70 CONGRATULATIONS %s!!!
+  6ca89 HEAD-TO-HEAD
+  6ca96 COMPLETED
+  6caa0 TIME-TRIAL CHALLENGE
+  6cab5 COMPLETED
+  6cac1 CHALLENGE
+  6cacb COMPLETED
+  6cad8 CONGRATULATIONS!!!
+  6caec KNOCKOUT
+  6caf5 CHAMPION
+  6cb03 COMPLETED
+  6cb18 WINNER
+  6cb20 WINNERS
+  6cb28 LOSE A LIFE
+  6cb34 %s'S COLLECTION
+  6cb44 %s - %s %d
+  6cb60 NEXT RACE
+  6cb6c SELECT NEXT
+  6cb78 GROUP TO RACE
+  6cb88 NUMBER OF LIVES
+  6cb9e REMAINING:
+  6cbac LOSER:
+  6cbbc RACE RESULTS
+  6cbcc BAD LUCK!
+  6cbd8 A NEW RECORD!
+  6cbe8 YOUR TIME:
+  6cbf4 TARGET TIME:
+  6cc04 CURRENT STANDINGS
+  6cc18 1ST TO %d WINS
+  6cc2c WINS %d 
+  6cc38 PTS %d
+  6cfb8 HOST GAME
+  6cfc4 ENTER SESSION NAME
+  6cfd8 BI$#3"2(VVF+:*(
+  6cfec 4 2-ZLA(E%$
+  6cff8 ZdP5;* 
+  6d000 hn_:B/
+  6d020 `\D0D'%
+  6d048 VaH.7'!
+  6d050 dkZ4@,
+  6d058 <[A)3$(
+  6d060 `hU5:)!
+  6d06e <(>HA#(
+  6d076 /(<A--4
+  6d088 fm[4>1
+  6d090 lra;>3
+  6d0a0 []P,@, 
+  6d0c0 @N<#.",
+  6d0d0 <N-(& :
+  6d0e0 PQ>$B",
+  6d100 RO<2;3
+  6d110 HG-(8&2
+  6d130 FI2(.#.
+  6d140 Z\<->*!
+  6d150 jhC+O'
+  6d15e 8(:> "6
+  6d16e B(BF*"<
+  6d178 FF7(.!0
+  6d180 Z\F2>)!
+  6d188 PV2,2$0
+  6d190 `eK2@*$
+  6d198 dn_9:2
+  6d1a0 nsc<>4
+  6d1a8 dgK5B0
+  6d1b0 loU7F2
+  6d1b8 ZdK3<.!
+  6d1c0 fmV8B1
+  6d3f0 PRESS ANY KEY
+  6d400 DEMO MODE
+  6d420 MICRO3
+  6d430 WHATEVER
+  6d43c SATRIANI
+  6d448 PATRICK
+  6d478 D:\prog\micro_sdk\comm.c
+  6d494 Test Session
+  6d4a4 total download time = %d
+  6d4c0 Retrying block %d
+  6d4d4 Player %d time out with (%d,%d) server was (%d,%d)
+  6d508 Player %d timed out from time out
+  6d52c DirectPlay Error %s in file %s at line %d
+  6d55c DPERR_NOTREGISTERED
+  6d570 DPERR_ALREADYREGISTERED
+  6d588 DPERR_SERVICEPROVIDERLOADED
+  6d5a4 DPERR_NOTLOBBIED
+  6d5b8 DPERR_UNKNOWNAPPLICATION
+  6d5d4 DPERR_NOSERVICEPROVIDER
+  6d5ec DPERR_INVALIDINTERFACE
+  6d604 DPERR_APPNOTSTARTED
+  6d618 DPERR_CANTCREATEPROCESS
+  6d630 DPERR_BUFFERTOOLARGE
+  6d648 DPERR_CONNECTING
+  6d65c DPERR_INVALIDPASSWORD
+  6d674 DPERR_NONEWPLAYERS
+  6d688 DPERR_UNINITIALIZED
+  6d69c DPERR_SESSIONLOST
+  6d6b0 DPERR_PLAYERLOST
+  6d6c4 DPERR_CANNOTCREATESERVER
+  6d6e0 DPERR_NOINTERFACE
+  6d6f4 DPERR_USERCANCEL
+  6d708 DPERR_BUSY
+  6d714 DPERR_UNSUPPORTED
+  6d728 DPERR_UNAVAILABLE
+  6d73c DPERR_TIMEOUT
+  6d74c DPERR_SENDTOOBIG
+  6d760 DPERR_NOSESSIONS
+  6d774 DPERR_NOPLAYERS
+  6d784 DPERR_NONAMESERVERFOUND
+  6d79c DPERR_NOMESSAGES
+  6d7b0 DPERR_OUTOFMEMORY
+  6d7c4 DPERR_NOCONNECTION
+  6d7d8 DPERR_NOCAPS
+  6d7e8 DPERR_INVALIDGROUP
+  6d7fc DPERR_INVALIDPLAYER
+  6d810 DPERR_INVALIDPARAMS
+  6d824 DPERR_INVALIDOBJECT
+  6d838 DPERR_INVALIDFLAGS
+  6d84c DPERR_GENERIC
+  6d85c DPERR_EXCEPTION
+  6d86c DPERR_CAPSNOTAVAILABLEYET
+  6d888 DPERR_CANTCREATESESSION
+  6d8a0 DPERR_CANTCREATEPLAYER
+  6d8b8 DPERR_CANTCREATEGROUP
+  6d8d0 DPERR_CANTADDPLAYER
+  6d8e4 DPERR_BUFFERTOOSMALL
+  6d8fc DPERR_ACTIVEPLAYERS
+  6d910 DPERR_ACCESSDENIED
+  6d924 DPERR_ALREADYINITIALIZED
+  6d990 TO WIN GROUP
+  6d9a0 COME FIRST
+  6d9ac TURBO START!!!
+  6dcd7 	"	'	,	1	7	<	A	F	K	P	U	Z	_	e	j	o	t	y	~	
+  6e46b 	!	)	2	:	B	K	S	\	d	m	u	}	
+  6e76d  ' G g 
+  6e77d !+!M!n!
+  6e7b5 %+%S%|%
+  6e7c1 %!&K&v&
+  6e7cd &#'O'{'
+  6e8f5 azbqcldlerf|g
+  6ea77 	*	8	F	T	a	o	}	
+  6edd0 TIME TRIAL
+  6ede4 TEST DRIVE
+  6edf8 3 LAPS
+  6f098 MICROMACHINES V3 (%02d.%d.%s)
+  6f0b8 File does not exist on card (port %d, slot %d)
+  6f0e8 %s%02X%02X%02X%02X
+  6f0fc BESLES-00016
+  6f10c SAVING
+  6f114 LOADING
+  6f11c *** ERROR writing to memory card!
+  6f140 CANCEL
+  6f14d CHARACTER
+  6f170 RACES 
+  6f190 %d SLOTS FREE
+  6f1a0 LOAD ALL
+  6f1ac NO MMV3 SAVE GAMES FOUND!
+  6f1c8       %s
+  6f1d4 3LIVES
+  6f1dc CATLIVES
+  6f1e8 CONFETTI
+  6f1f4 WINTERY
+  6f200 GIMMEALL
+  6f20c NOTANKS
+  6f214 TANKS4ME
+  6f264 ENTER NEW NAME...
+  6f298 KNOCKOUT
+  6f2a4 DRIVING
+  6f2ac SCHOOL
+  6f2b4 TIME TRIAL
+  6f2bf SINGLE RACE
+  6f2cc %d PLAYER
+  6f2e4 SELECT CONTROLLER
+  6f2f8 PLAYER %d PRESS FIRE
+  6f310 PRESS FIRE
+  6f31c %s PRESS FIRE
+  6f32c %s PLAYER %d PRESS FIRE
+  6f4bc NO RECORD TIME
+  6f4d8 PLAYER %d
+  6f4e7 MATCH %d
+  6f4f0 ????????
+  6f4fc %d PLAYER SHARE
+  6f50c %d PLAYER TOURNAMENT
+  6f521 1ST TO %d WINS
+  6f534 %d PLAYER TEAMS TOURNAMENT
+  6f54f 1ST TO %d WINS
+  6f564 %d PLAYER SINGLE RACE
+  6f57c %d PLAYER TEAMS SINGLE RACE
+  6f598 TEST DRIVE
+  6f5a3 %d LAP RECORD:
+  6f5b8 TT CHALLENGE
+  6f5c8 %d LAP TARGET
+  6f5e0 %d PLAYER TT TOURNAMENT
+  6f5f8 1ST TO %d WINS
+  6f60a %d LAP
+  6f611 RECORD:
+  6f61c %d PLAYER TT SINGLE RACE
+  6f635 %d LAP RECORD:
+  6f648 CHALLENGE
+  6f658 HEAD-TO-HEAD
+  6f668 %d PLAYER KEEPSIES
+  6f67c KNOCKOUT QUARTER-FINALS
+  6f694 KNOCKOUT SEMI-FINALS
+  6f6ac LOADING, PLEASE WAIT...
+  6f6d9 %s (%d)
+  6f6fc SELECT
+  6f703 COURSE
+  6f70c %d LAP RECORD:
+  6f7bc bogus event ,%d,%d,%d
+  6f7d4 Playing sample %d,%d
+  6f7f0 WEAPON
+  6f7f7 SELECTION
+  6f840 %02lu.%02u.%02u
+  6f850 --.--.--
+  6f8a0 Micro Machines V3
+  6f8c8 Background Task
+  6f8d8 AppAccel
+  6f8e4 AppIcon
+  6fa98 DirectDraw Error %s
+  6faac in file %s at line %d
+  6fac4 Unknown Error %xd
+  6fad8 DDERR_NOTINITIALIZED
+  6faf0 DDERR_NOTPAGELOCKED
+  6fb04 DDERR_CANTPAGEUNLOCK
+  6fb1c DDERR_CANTPAGELOCK
+  6fb30 DDERR_DCALREADYCREATED
+  6fb48 DDERR_INVALIDSURFACETYPE
+  6fb64 DDERR_NOMIPMAPHW
+  6fb78 DDERR_UNSUPPORTEDMODE
+  6fb90 DDERR_NOTPALETTIZED
+  6fba4 DDERR_IMPLICITLYCREATED
+  6fbbc DDERR_WRONGMODE
+  6fbcc DDERR_NODC
+  6fbd8 DDERR_CANTCREATEDC
+  6fbec DDERR_NOTLOCKED
+  6fbfc DDERR_CANTDUPLICATE
+  6fc10 DDERR_NOTFLIPPABLE
+  6fc24 DDERR_EXCLUSIVEMODEALREADYSET
+  6fc44 DDERR_NOTAOVERLAYSURFACE
+  6fc60 DDERR_INVALIDPOSITION
+  6fc78 DDERR_NOOVERLAYDEST
+  6fc8c DDERR_OVERLAYNOTVISIBLE
+  6fca4 DDERR_NODDROPSHW
+  6fcb8 DDERR_NOBLTHW
+  6fcc8 DDERR_BLTFASTCANTCLIP
+  6fce0 DDERR_NOPALETTEHW
+  6fcf4 DDERR_NOPALETTEATTACHED
+  6fd0c DDERR_HWNDALREADYSET
+  6fd24 DDERR_HWNDSUBCLASSED
+  6fd3c DDERR_NOHWND
+  6fd4c DDERR_NOCLIPPERATTACHED
+  6fd64 DDERR_CLIPPERISUSINGHWND
+  6fd80 DDERR_REGIONTOOSMALL
+  6fd98 DDERR_NOEMULATION
+  6fdac DDERR_PRIMARYSURFACEALREADYEXISTS
+  6fdd0 DDERR_NODIRECTDRAWHW
+  6fde8 DDERR_DIRECTDRAWALREADYCREATED
+  6fe08 DDERR_INVALIDDIRECTDRAWGUID
+  6fe24 DDERR_XALIGN
+  6fe34 DDERR_WASSTILLDRAWING
+  6fe4c DDERR_VERTICALBLANKINPROGRESS
+  6fe6c DDERR_UNSUPPORTEDMASK
+  6fe84 DDERR_UNSUPPORTEDFORMAT
+  6fe9c DDERR_UNSUPPORTED
+  6feb0 DDERR_TOOBIGWIDTH
+  6fec4 DDERR_TOOBIGSIZE
+  6fed8 DDERR_TOOBIGHEIGHT
+  6feec DDERR_SURFACENOTATTACHED
+  6ff08 DDERR_SURFACELOST
+  6ff1c DDERR_SURFACEISOBSCURED
+  6ff34 DDERR_CANTLOCKSURFACE
+  6ff4c DDERR_SURFACEBUSY
+  6ff60 DDERR_SURFACEALREADYDEPENDENT
+  6ff80 DDERR_SURFACEALREADYATTACHED
+  6ffa0 DDERR_COLORKEYNOTSET
+  6ffb8 DDERR_PALETTEBUSY
+  6ffcc DDERR_OVERLAYCOLORKEYONLYONEACTIVE
+  6fff0 DDERR_OVERLAYCANTCLIP
+  70008 DDERR_OUTOFVIDEOMEMORY
+  70020 DDERR_OUTOFMEMORY
+  70034 DDERR_OUTOFCAPS
+  70044 DDERR_NOZOVERLAYHW
+  70058 DDERR_NOZBUFFERHW
+  7006c DDERR_NOVSYNCHW
+  7007c DDERR_NOTEXTUREHW
+  70090 DDERR_NOT8BITCOLOR
+  700a4 DDERR_NOT4BITCOLORINDEX
+  700bc DDERR_NOT4BITCOLOR
+  700d0 DDERR_NOSTRETCHHW
+  700e4 DDERR_NOROTATIONHW
+  700f8 DDERR_NORASTEROPHW
+  7010c DDERR_NOOVERLAYHW
+  70120 DDERR_NOTFOUND
+  70130 DDERR_NOMIRRORHW
+  70144 DDERR_NOGDI
+  70150 DDERR_NOFLIPHW
+  70160 DDERR_NOEXCLUSIVEMODE
+  70178 DDERR_NODIRECTDRAWSUPPORT
+  70194 DDERR_NOCOLORKEYHW
+  701a8 DDERR_NOCOLORKEY
+  701bc DDERR_NOCOOPERATIVELEVELSET
+  701d8 DDERR_NOCOLORCONVHW
+  701ec DDERR_NOCLIPLIST
+  70200 DDERR_NOALPHAHW
+  70210 DDERR_NO3D
+  7021c DDERR_LOCKEDSURFACES
+  70234 DDERR_INVALIDRECT
+  70248 DDERR_INVALIDPIXELFORMAT
+  70264 DDERR_INVALIDPARAMS
+  70278 DDERR_INVALIDOBJECT
+  7028c DDERR_INVALIDMODE
+  702a0 DDERR_INVALIDCLIPLIST
+  702b8 DDERR_INVALIDCAPS
+  702cc DDERR_INCOMPATIBLEPRIMARY
+  702e8 DDERR_HEIGHTALIGN
+  702fc DDERR_GENERIC
+  7030c DDERR_EXCEPTION
+  7031c DDERR_CURRENTLYNOTAVAIL
+  70334 DDERR_CANNOTDETACHSURFACE
+  70350 DDERR_CANNOTATTACHSURFACE
+  7036c DDERR_ALREADYINITIALIZED
+  70388 DirectSound Error %s
+  7039d in file %s at line %d
+  703b4 Unknown Error
+  703c4 DSERR_UNINITIALIZED
+  703d8 DSERR_OTHERAPPHASPRIO
+  703f0 DSERR_BUFFERLOST
+  70404 DSERR_NOAGGREGATION
+  70418 DSERR_ALREADYINITIALIZED
+  70434 DSERR_NODRIVER
+  70444 DSERR_UNSUPPORTED
+  70458 DSERR_BADFORMAT
+  70468 DSERR_OUTOFMEMORY
+  7047c DSERR_PRIOLEVELNEEDED
+  70494 DSERR_GENERIC
+  704a4 DSERR_INVALIDCALL
+  704b8 DSERR_INVALIDPARAM
+  704cc DSERR_CONTROLUNAVAIL
+  704e4 DSERR_ALLOCATED
+  704f4 Direct3D Error %s
+  70506 in file %s at line %d
+  70520 D3DERR_SCENE_END_FAILED
+  70538 D3DERR_SCENE_BEGIN_FAILED
+  70554 D3DERR_SCENE_NOT_IN_SCENE
+  70570 D3DERR_SCENE_IN_SCENE
+  70588 D3DERR_LIGHT_SET_FAILED
+  705a0 D3DERR_MATERIAL_GETDATA_FAILED
+  705c0 D3DERR_MATERIAL_SETDATA_FAILED
+  705e0 D3DERR_MATERIAL_DESTROY_FAILED
+  70600 D3DERR_MATERIAL_CREATE_FAILED
+  70620 D3DERR_SETVIEWPORTDATA_FAILED
+  70640 D3DERR_MATRIX_GETDATA_FAILED
+  70660 D3DERR_MATRIX_SETDATA_FAILED
+  70680 D3DERR_MATRIX_DESTROY_FAILED
+  706a0 D3DERR_MATRIX_CREATE_FAILED
+  706bc D3DERR_TEXTURE_GETSURF_FAILED
+  706dc D3DERR_TEXTURE_NOT_LOCKED
+  706f8 D3DERR_TEXTURE_LOCKED
+  70710 D3DERR_TEXTURE_SWAP_FAILED
+  7072c D3DERR_TEXTURE_LOAD_FAILED
+  70748 D3DERR_TEXTURE_UNLOCK_FAILED
+  70768 D3DERR_TEXTURE_LOCK_FAILED
+  70784 D3DERR_TEXTURE_DESTROY_FAILED
+  707a4 D3DERR_TEXTURE_CREATE_FAILED
+  707c4 D3DERR_TEXTURE_NO_SUPPORT
+  707e0 D3DERR_EXECUTE_CLIPPED_FAILED
+  70800 D3DERR_EXECUTE_FAILED
+  70818 D3DERR_EXECUTE_NOT_LOCKED
+  70834 D3DERR_EXECUTE_LOCKED
+  7084c D3DERR_EXECUTE_UNLOCK_FAILED
+  7086c D3DERR_EXECUTE_LOCK_FAILED
+  70888 D3DERR_EXECUTE_DESTROY_FAILED
+  708a8 D3DERR_EXECUTE_CREATE_FAILED
+  708c8 D3DERR_BADMINORVERSION
+  708e0 D3DERR_BADMAJORVERSION
+  708f8 Direct Input Error %s
+  7090e in file %s at line %d
+  70928 DIERR_NOTACQUIRED
+  7093c DIERR_ACQUIRED
+  7094c DIERR_INPUTLOST
+  7095c DIERR_OTHERAPPHASPRIO
+  70974 DIERR_NOAGGREGATION
+  70988 DIERR_ALREADYINITIALIZED
+  709a4 DIERR_NOTINITIALIZED
+  709bc DIERR_UNSUPPORTED
+  709d0 DIERR_OUTOFMEMORY
+  709e4 DIERR_GENERIC
+  709f4 DIERR_NOINTERFACE
+  70a08 DIERR_INVALIDPARAM
+  70a1c DIERR_OBJECTNOTFOUND
+  70a34 DIERR_DEVICENOTREG
+  70a48 DIERR_BADDRIVERVER
+  70a5c DIERR_BETADIRECTINPUTVERSION
+  70a7c DIERR_OLDDIRECTINPUTVERSION
+  70a98 DI_POLLEDDEVICE
+  70aa8 DI_NOTATTACHED
+  70ab8 %d - Okay
+  70ac4 %d - not enough buttons
+  70ae0 %d - not present
+  70af4 Driver supports %d joysticks
+  70b14 Config
+  70b1c D:\prog\micro_sdk\directx.cpp
+  70b40 HARDWARE
+  70b4c hardware
+  70b58 Hardware
+  70bb8 savetest.bin
+  70c64 PAUSED
+  70c6c micro.exe
+  70de8 UPDATING
+  70df1 CHARACTERS
+  70dfc UPDATING CHARACTERS,
+  70e11 PLEASE WAIT...
+  70e20 REMOVING ALL CHARACTERS,
+  70e39 PLEASE WAIT...
+  70e50 PLEASE REPLACE
+  70e5f YOUR MEMORY CARD
+  70e70 IN MEMORY CARD
+  70e7f SLOT %d.
+  70e88 UPDATE SAVED CHARACTERS?
+  71238            
+  71244                  
+  71256            
+  71262                  
+  71274            
+  71280                  
+  71292            
+  7129e                  
+  712b0            
+  712bc                  
+  712ce            
+  712da                  
+  712ec            
+  712f8                  
+  7130a            +                 
+  71328            
+  71334                  
+  71346            
+  71352                  
+  71364            
+  71370                  
+  7138e                  
+  713a9   d                 
+  713be         
+  713ca         [
+  713dc         
+  713fa         
+  71418            
+  71490     EFGHIJ 
+  714cc      2  34 
+  714e0          
+  71556  PQRS 
+  715e0  ABCDTec
+  7161c      1  {
+  71652            b[
+  7168e            
+  716ac        [
+  716ca        
+  716d6       
+  716e8        
+  716f4       
+  71706        {
+  7170f } *                 
+  71724            
+  71730                  
+  71742            
+  7174e                  
+  71760            
+  7176c                  
+  7177e            
+  7178a                  
+  7179c            
+  717a8                  
+  717ba            
+  717c6                  
+  717d8            
+  717e4                  
+  717f6            
+  71802                  
+  71814            
+  71820                  
+  71993 #^<>~![
+  71e68 NO CD PRESENT
+  71e78 %d CONTROLLERS ARE REQUIRED
+  71e94 NO DONGLE DETECTED
+  71eac SELECT
+  71eb3 VEHICLE
+  71ebc VEHICLE
+  71ec4 COLLECTION
+  71ed0 YOU CANNOT RACE
+  71ee0 CARS AGAINST BOATS.
+  71ef5 PLEASE CHOOSE AGAIN!
+  71f0c NO VEHICLES
+  71f40 TOP SPEED
+  71f4c ACCELERATION
+  71f64 HANDLING
+  71f98 PLAYER
+  71fa8 KEEPSIES
+  71fba PLAYER
+  72038 CHOOSE NUMBER OF PLAYERS
+  72090 SELECT NUMBER
+  7209e OF LAPS TO RACE
+  720e4 playing phrase - %d
+  720fd  no rules in firing set 
+  72128 VEHICLE COLLECTION
+  7213c TEST DRIVE
+  72148 TIME TRIAL
+  72154 TIME TRIAL CHALLENGE
+  7216c HEAD-TO-HEAD
+  7217c RANDOM SELECTION
+  72190 HEAVY METAL
+  7219c BUMPS 'N JUMPS
+  721ac WET 'N WILD
+  721b8 ROOKIES
+  721c0 SPEEDY CIRCUITS
+  721d0 LIFE ON THE EDGE
+  721e4 ROCK HARD
+  721f0 MASTERS
+  721f8 ADVANCED
+  72204 DIFFICULT
+  72210 TRICKY
+  72218 BEGINNERS
+  72244 KNOCKOUT WINNER
+  72254 KNOCKOUT FINAL
+  72264 BONNIE
+  7227c DWAYNE
+  72284 CHERRY
+  7228c WALTER
+  72294 JETHRO
+  7229c SPIDER
+  722a4 GREENS
+  722ac YELLOWS
+  73020 										
+  73048 ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.!<@^
+  733c7 #$%&'+
+  733f4 ((@P#(02&L
+  733ff #(22K2-022F
+  7343e F>*>,2@<
+  7344e (2Z<#((2F>*>,2
+  734a1 7(F<_#(0(
+  734c6 02dK(7(<*K#A2
+  734d4 2<(00-<d#(((< 
+  73b58 win.smk
+  73b60 streams\credits.smk
+  73b74 streams\mma3_c.smk
+  73b88 streams\mma2_c.smk
+  73b9c streams\mma1_c.smk
+  73bb0 streams\chery\5.smk
+  73bc4 streams\bon\6.smk
+  73bd8 streams\chen\6.smk
+  73bec streams\jade\6.smk
+  73c00 streams\dwane\6.smk
+  73c14 streams\chery\6.smk
+  73c28 streams\wal\6.smk
+  73c3c streams\jet\6.smk
+  73c50 streams\spi\6.smk
+  73c64 streams\bon\4.smk
+  73c78 streams\chen\4.smk
+  73c8c streams\jade\4.smk
+  73ca0 streams\dwane\4.smk
+  73cb4 streams\chery\4.smk
+  73cc8 streams\wal\4.smk
+  73cdc streams\jet\4.smk
+  73cf0 streams\spi\4.smk
+  73d04 streams\bon\3b3.smk
+  73d18 streams\chen\3b3.smk
+  73d30 streams\jade\3b3.smk
+  73d48 streams\dwane\3b3.smk
+  73d60 streams\chery\3b3.smk
+  73d78 streams\wal\3b3.smk
+  73d8c streams\jet\3b3.smk
+  73da0 streams\spi\3b3.smk
+  73db4 streams\bon\3b2.smk
+  73dc8 streams\chen\3b2.smk
+  73de0 streams\jade\3b2.smk
+  73df8 streams\dwane\3b2.smk
+  73e10 streams\chery\3b2.smk
+  73e28 streams\wal\3b2.smk
+  73e3c streams\jet\3b2.smk
+  73e50 streams\spi\3b2.smk
+  73e64 streams\bon\3b1.smk
+  73e78 streams\chen\3b1.smk
+  73e90 streams\jade\3b1.smk
+  73ea8 streams\dwane\3b1.smk
+  73ec0 streams\chery\3b1.smk
+  73ed8 streams\wal\3b1.smk
+  73eec streams\jet\3b1.smk
+  73f00 streams\spi\3b1.smk
+  73f14 streams\bon\3a3.smk
+  73f28 streams\chen\3a3.smk
+  73f40 streams\jade\3a3.smk
+  73f58 streams\dwane\3a3.smk
+  73f70 streams\chery\3a3.smk
+  73f88 streams\wal\3a3.smk
+  73f9c streams\jet\3a3.smk
+  73fb0 streams\spi\3a3.smk
+  73fc4 streams\bon\3a2.smk
+  73fd8 streams\chen\3a2.smk
+  73ff0 streams\jade\3a2.smk
+  74008 streams\dwane\3a2.smk
+  74020 streams\chery\3a2.smk
+  74038 streams\wal\3a2.smk
+  7404c streams\jet\3a2.smk
+  74060 streams\spi\3a2.smk
+  74074 streams\bon\3a1.smk
+  74088 streams\chen\3a1.smk
+  740a0 streams\jade\3a1.smk
+  740b8 streams\dwane\3a1.smk
+  740d0 streams\chery\3a1.smk
+  740e8 streams\wal\3a1.smk
+  740fc streams\jet\3a1.smk
+  74110 streams\spi\3a1.smk
+  74124 streams\bon\2.smk
+  74138 streams\chen\2.smk
+  7414c streams\jade\2.smk
+  74160 streams\dwane\2.smk
+  74174 streams\chery\2.smk
+  74188 streams\wal\2.smk
+  7419c streams\jet\2.smk
+  741b0 streams\spi\2.smk
+  741c4 streams\bon\1.smk
+  741d8 streams\chen\1.smk
+  741ec streams\jade\1.smk
+  74200 streams\dwane\1.smk
+  74214 streams\chery\1.smk
+  74228 streams\wal\1.smk
+  7423c streams\jet\1.smk
+  74250 streams\spi\1.smk
+  74440 finished stream changed palettes %d
+  74468 NONAME
+  74474 NETWORK
+  7447c NO CONNECTION'S AVAILABLE
+  74498 SELECT CONNECTION
+  744b0 TCP/IP
+  744b8 ENTER NAME
+  744c4 REMOVE ALL CHARACTERS?
+  7875f 	|	v	o	i	b	\	U	O	I	C	<	6	0	*	$	
+  788fb 	|	v	o	i	b	\	U	O	I	C	<	6	0	*	$	
+  791b4 \TUNES\GOVER.MID
+  791c8 \TUNES\WINGROU.MID
+  791dc \TUNES\UNFAVOU.MID
+  791f0 \TUNES\PRIZE.MID
+  79204 \TUNES\LOSTLIFE.MID
+  79218 \TUNES\FAVOUR.MID
+  7922c \TUNES\TOWN.MID
+  7923c \TUNES\TTSHT.MID
+  79250 \TUNES\TTRES.MID
+  79264 \TUNES\TTLONG.MID
+  79278 \TUNES\TDSHT.MID
+  7928c \TUNES\TDRES.MID
+  792a0 \TUNES\TDLONG.MID
+  792b4 \TUNES\KPSHT.MID
+  792c8 \TUNES\KPRES.MID
+  792dc \TUNES\KPLONG.MID
+  792f0 \TUNES\H2HSHT.MID
+  79304 \TUNES\H2HRES.MID
+  79318 \TUNES\H2HLONG.MID
+  7932c \TUNES\CHSHT.MID
+  79340 \TUNES\CHRES.MID
+  79354 \TUNES\CHLONG.MID
+  7942c cdaudio
+  79434 sequencer
+  79464 CHOOSE A
+  7946d CHARACTER
+  79478 PLAYER %d OF %d
+  79488 LOAD CHARACTER
+  79498 SAVE CHARACTER?
+  794a8 NO ROOM!!!
+  794b4 REMOVE A
+  794bd CHARACTER
+  794c8 PLAYER
+  794cf RECORDS
+  794d8 SELECT RECORDS TO VIEW
+  7a8ea SetFileAttributesA
+  7a900 DeleteFileA
+  7a90e GetLastError
+  7a91e CopyFileA
+  7a932 FindClose
+  7a93e FindFirstFileA
+  7a94e KERNEL32.dll
+  7a95e SystemParametersInfoA
+  7a976 UpdateWindow
+  7a986 ShowWindow
+  7a994 CreateWindowExA
+  7a9a6 LoadAcceleratorsA
+  7a9ba RegisterClassA
+  7a9cc LoadIconA
+  7a9d8 WaitMessage
+  7a9e6 DispatchMessageA
+  7a9fa TranslateMessage
+  7aa0e TranslateAcceleratorA
+  7aa26 PeekMessageA
+  7aa36 RedrawWindow
+  7aa46 DrawMenuBar
+  7aa54 DefWindowProcA
+  7aa66 CheckMenuItem
+  7aa76 GetMenu
+  7aa80 PostMessageA
+  7aa90 SetCursor
+  7aa9c SetWindowPos
+  7aaac AdjustWindowRectEx
+  7aac2 SetRect
+  7aacc GetSystemMetrics
+  7aae0 IsIconic
+  7aaec PostQuitMessage
+  7aafe ClientToScreen
+  7ab10 GetClientRect
+  7ab1e USER32.dll
+  7ab2c GetStockObject
+  7ab3c GDI32.dll
+  7ab48 RegQueryValueExA
+  7ab5c RegOpenKeyExA
+  7ab6a ADVAPI32.dll
+  7ab7a CoCreateInstance
+  7ab8e CoInitialize
+  7ab9e CoUninitialize
+  7abae ole32.dll
+  7abba timeGetTime
+  7abc8 joyGetDevCapsA
+  7abda joyGetNumDevs
+  7abea joyGetPosEx
+  7abf8 mciSendCommandA
+  7ac0a auxSetVolume
+  7ac1a waveOutSetVolume
+  7ac2e waveOutGetVolume
+  7ac42 waveOutGetDevCapsA
+  7ac58 waveOutGetNumDevs
+  7ac6c auxGetVolume
+  7ac7c auxGetDevCapsA
+  7ac8e auxGetNumDevs
+  7ac9c WINMM.dll
+  7aca8 DirectSoundCreate
+  7acba DSOUND.dll
+  7acc8 DirectInputCreateA
+  7acdc DINPUT.dll
+  7ace8 DPLAYX.dll
+  7acf4 smackw32.DLL
+  7ad04 DirectDrawCreate
+  7ad18 DirectDrawEnumerateA
+  7ad2e DDRAW.dll
+  7ad3a ExitProcess
+  7ad48 TerminateProcess
+  7ad5c GetCurrentProcess
+  7ad70 HeapAlloc
+  7ad7c HeapFree
+  7ad88 CloseHandle
+  7ad96 GetFileType
+  7ada4 CreateFileA
+  7adb2 FileTimeToSystemTime
+  7adca FileTimeToLocalFileTime
+  7ade4 GetDriveTypeA
+  7adf4 ReadFile
+  7ae00 SetFilePointer
+  7ae12 WriteFile
+  7ae1e GetModuleHandleA
+  7ae32 GetStartupInfoA
+  7ae44 GetCommandLineA
+  7ae56 GetVersion
+  7ae64 GetProcAddress
+  7ae76 HeapCreate
+  7ae84 SetEndOfFile
+  7ae94 SetHandleCount
+  7aea6 GetStdHandle
+  7aeb6 SetStdHandle
+  7aec6 GetFullPathNameA
+  7aeda GetCurrentDirectoryA
+  7aef2 RtlUnwind
+  7aefe UnhandledExceptionFilter
+  7af1a GetModuleFileNameA
+  7af30 FreeEnvironmentStringsA
+  7af4a MultiByteToWideChar
+  7af60 GetEnvironmentStrings
+  7af78 FreeEnvironmentStringsW
+  7af92 GetEnvironmentStringsW
+  7afac WideCharToMultiByte
+  7afc2 GetCPInfo
+  7afce GetACP
+  7afd8 GetOEMCP
+  7afe4 GetTimeZoneInformation
+  7affe LCMapStringA
+  7b00e LCMapStringW
+  7b01e LoadLibraryA
+  7b02e GetStringTypeA
+  7b040 GetStringTypeW
+  7b052 FlushFileBuffers
+  7b066 CompareStringA
+  7b078 CompareStringW
+  7b08a SetEnvironmentVariableA
+  7b0a4 HeapReAlloc
+  7b80f 0(070F0h0
+  7b839 1!1*151?1E1K1R1f1l1r1w1
+  7b871 2$2+262@2M2W2`2i2
+  7b897 3&3+313:3@3i3w3
+  7b8bb 4.4I4Y4w4
+  7b8df 5G5Q5[5e5o5{5
+  7b8f9 6M6]6g6
+  7b913 697G7M7W7a7j7q7
+  7b92d 7	8&8,8<8A8J8O8X8j8o8t8
+  7b967 9 9%959<9B9W9_9h9
+  7b995 :':1:::C:J:S:]:i:n:t:}:
+  7b9c1 ;&;/;4;:;C;I;[;c;k;w;
+  7b9e9 <;<D<L<R<[<b<l<
+  7ba1f ="=1=9=>=X=^=l=r=z=
+  7ba51 >/>=>F>S>Y>d>o>u>
+  7ba7d ?)?4?:?E?S?Y?d?
+  7bab1 0*000>0G0Z0`0q0w0
+  7badd 1%1\1b1}1
+  7bafd 2#2-242:2@2G2L2R2]2c2j2p2v2|2
+  7bb29 333=3K3U3r3
+  7bb47 3R4Y4c4h4w4
+  7bb69 5#51575<5B5I5b5j5u5{5
+  7bb93 6%6J6R6Y6r6x6
+  7bbbb 7%7,7<7B7G7M7U7[7a7f7k7q7w7|7
+  7bbf9 8"8)848;8B8V8]8p8w8}8
+  7bc21 9$9,92989>9J9Q9h9v9
+  7bc49 :(:/:T:\:j:
+  7bc71 ;=;J;P;W;j;t;
+  7bc8d <$<4<;<D<O<c<k<v<{<
+  7bcb5 =!=I=P=]=c=
+  7bcd7 >->4>=>G>N>W>e>q>{>
+  7bd03 ?*?:?I?X?d?k?w?
+  7bd39 0#01090C0L0U0p0z0
+  7bd5b 1>1E1U1\1k1r1
+  7bd87 2*212>2E2Q2X2d2k2w2~2
+  7bdbd 3"3-343@3G3N3U3^3g3s3z3
+  7bde9 4"4.4J4S4i4u4
+  7be0f 5#525E5S5_5j5o5
+  7be2b 6"6(6/6R6]6b6y6
+  7be5b 7 7&7+71777G7M7R7X7^7l7r7}7
+  7be87 8*8f8o8
+  7be95 :7:U:s:
+  7bea3 :	;';E;k;
+  7beb5 <9<W<v=
+  7bed7 ?A?^?}?
+  7beec M0U0\0i0
+  7befd 0&1B1P1d1j1
+  7bf13 1&2,2o2
+  7bf29 3#3/3<3T3k3v3{3
+  7bf49 4/484Y4`4j4
+  7bf65 6*6=6N6u6|6
+  7bf9f ;2;;;E;O;w;
+  7bfb9 < <1<6<;<@<J<a<t<
+  7bfcf <	=&=B=h=m=r=
+  7bff5 >1>7>=>F>Z>
+  7c00f ?)?-?2?E?J?O?i?n?
+  7c03b 0$080?0S0]0q0{0
+  7c05d 1 10171G1N1^1e1x1
+  7c081 2*252B2F2[2t2
+  7c0ad 3!3+30363f3s3w3}3
+  7c0d1 4!42474e4y4
+  7c0f1 5J5O5\5t5
+  7c113 6"6+61666;6M6R6a6f6p6{6
+  7c137 7.7;7Q7`7t7
+  7c153 8*8;8O8T8k8p8
+  7c179 9#919A9L9Y9f9s9
+  7c1a1 :!:0:5:A:O:]:k:|:
+  7c1cf ;7;=;J;[;h;{;
+  7c1f3 < <+<?<D<S<X<d<u<z<
+  7c215 =$=1=D=L=a=f=u=z=
+  7c243 >'>9>@>I>^>k>x>
+  7c269 ?*?6?I?Q?W?^?u?
+  7c28d 0(090@0G0X0l0s0~0
+  7c2ad 1&10181A1F1^1n1y1
+  7c2d9 212R2^2j2
+  7c2eb 3#3.3>3B3T3~3
+  7c307 44494S4e4t4~4
+  7c32b 5"5,5T5X5\5`5d5h5l5p5
+  7c35f 6$6)676\6w6
+  7c39d 81888C8W8d8
+  7c3bd 969I9a9g9w9|9
+  7c3e9 :$:+:0:>:M:_:i:t:
+  7c40d ;&;6;U;\;a;y;
+  7c433 <.<<<G<W<v<}<
+  7c44f =$=)=;=R=e=
+  7c46b >">,>B>b>p>
+  7c483 ?(?2?H?L?P?T?X?\?`?d?h?l?p?t?
+  7c4b9 0,0K0o0
+  7c4cd 1#121<1F1d1x1
+  7c4e9 2&272M2h2
+  7c50d 3>3E3Q3
+  7c51f 4L4V4_4x4
+  7c539 5#5/5H5U5m5{5
+  7c557 6!6F6V6w6
+  7c56f 7*797C7N7\7m7
+  7c58d 8(8>8_8o8
+  7c5b9 9"9B9f9x9
+  7c5df :#:+:2:=:L:Q:c:n:y:
+  7c613 ;$;-;4;9;@;G;Z;g;l;t;y;
+  7c665 ?*?2?N?\?j?v?
+  7c693 0,0>0B0H0S0W0a0q0u0}0
+  7c6c7 1F1L1Y1g1p1
+  7c6e7 2#272B2S2a2i2
+  7c70d 3#3(353:3T3e3s3{3
+  7c73f 4#4*424;4S4c4h4
+  7c777 6"6'6;6L6h6m6t6z6
+  7c7a3 :2:@:N:Z:`:
+  7c7c5 <(<L<U<[<b<g<m<u<
+  7c7d7 <(?9?f?r?x?
+  7c7ff 0 0$0(0,00040B0^0i0t0
+  7c81f 0"1-1D1Q1e1y1
+  7c839 1!222=2V2
+  7c853 4+40454Y4e4u4
+  7c87b 5!5-5C5U5o5y5
+  7c89d 676H6T6
+  7c8b7 7)767J7V7j7w7
+  7c8d7 818L8U8i8r8
+  7c8eb 9C9P9b9q9}9
+  7c905 :&:+:}:
+  7c91d ;&;A;Q;e;l;q;
+  7c941 ; <*<A<K<b<i<y<
+  7c965 =$=8=L=`=d=h=l=p=t=x=
+  7c987 >!>&>:>G>
+  7c99d ?!?=?j?
+  7c9b4 Q0\0p0v0
+  7c9c5 1V1g1o1
+  7c9e9 2&2+252R2`2l2
+  7ca0d 3*3B3n3y3
+  7ca21 4Q5^5f5
+  7ca5d ;$;1;~;
+  7cabb 0(0.080=0C0I0O0d0x0
+  7cb23 3#3+31363;3A3F3L3R3\3a3g3q3
+  7cb51 4)434_4
+  7cb6b 5*5<5O5V5
+  7cb87 6*6G6U6z6
+  7cbcb 8$8,82868<8@8F8Z8b8k8s8{8
+  7cbf1 9&9A9H9
+  7cc0d :%:1:C:L:l:w:
+  7cc21 :0;G;\;
+  7cc43 <+<0<<<B<a<{<
+  7cc79 =#=)=/=8=>=D=R=X=d=j=w=}=
+  7cccd 4-4?4J4s4
+  7ccf1 677U7[7_7e7z7
+  7cd07 7"848:8r8
+  7cd33 :":(:,:2:<:F:J:Z:_:i:n:
+  7cd65 ;";+;9;
+  7cd93 0"0&030A0N0v0{0
+  7cdb3 1"1(1/1
+  7cde3 4 4$4F435@5p5}5
+  7cdfb 6(646D6X6
+  7ce0b 7$7G7g7
+  7ce33 ;2;<;F;K;`;|;
+  7ce55 =&=c=z=
+  7ce6b >/>7>>>j>w>
+  7ce8b 0$0:0E0Q0[0a0j0t0
+  7cea1 0*1?1F1R1z1
+  7cec7 3-3K3e3w3
+  7ced7 324?4e4r4
+  7ceef 6;7b7n7v7
+  7cf37 ;(<4<6=B=U=Z=_=e=q=
+  7cf63 > >V>z>
+  7cf8b 0L1W1`1
+  7cf9d 2:2P2[2
+  7cfc9 6[7l7y7
+  7cff5 1#1M1R1W1a1g1o1t1~1
+  7d00f 3-3C3L3;4P4Y4c4i4y4
+  7d043 7G7T7o7|7
+  7d05f 8)80898>8C8O8Y8
+  7d089 >,?0?4?8?<?@?
+  7d0a5 1B1O1|1
+  7d0d1 2$2*20272>2E2L2R2X2^2d2k2z2
+  7d10b 343N3X3]3
+  7d115 5"7W7d7m7
+  7d12f 9H9P9}9
+  7d147 9P:]:b:u:|:
+  7d15d :D;Q;^;
+  7d1b3 5;5A5V5d5j5
+  7d1d1 5{6>7U7c7p7
+  7d1e5 7	9!979
+  7d1f5 :1:L:k:
+  7d203 ;*;?;Q;
+  7d213 </<O<x<
+  7d21f <T=X=\=`=d=h=
+  7d24b >!>&>/>5>F>`>u>
+  7d26d ?2?L?T?^?m?t?
+  7d29f 0U0i0s0
+  7d2cb 4.464X4m4
+  7d317 9?9K9s9{9
+  7d335 :(;2;<;W;`;
+  7d34b <$<:<S<g<w<
+  7d35f =(=/=6=<=B=O=Z=
+  7d377 >1>C>V>a>f>u>~>
+  7d3ab 0j1p1|1
+  7d3bf 2?2f2y2
+  7d3e1 4'4R4a4
+  7d3f1 525S5\5
+  7d411 646Q6X6^6l6z6
+  7d43b 7$7*71767=7H7M7T7Y7c7u7
+  7d463 8;8G8S8_8q8y8
+  7d493 ;-;9;O;b;l;
+  7d4a3 <(<4<H<M<]<i<
+  7d4d3 =$=*=4=:={=
+  7d4f1 >#>)>.>3>9>?>E>J>P>b>p>
+  7d513 ?.?Q?[?q?z?
+  7d549 0 0$0(0,000B0U0Z0_0e0v0{0
+  7d581 1$1*161C1H1b1h1y1
+  7d5cd 5*5G5T5m5x5
+  7d5e9 626A6G6P6r6
+  7d609 7+7<7E7N7o7
+  7d623 878N8S8k8z8
+  7d63d 9!9&9A9d9h9l9p9
+  7d667 :D:b:l:v:
+  7d689 :	;!;6;=;B;U;
+  7d6a5 <!<P<]<i<r<
+  7d6bf =!=(=6===M=`=x=}=
+  7d6ef ?'?5?D?P?\?
+  7d717 0 0$0>0O0f0
+  7d73f 1*111=1W1^1n1u1
+  7d765 2 2$2(2S2
+  7d773 3#3D3S3]3q3{3
+  7d793 434G4S4b4
+  7d7ab 5:5I5W5`5e5m5|5
+  7d7d1 6"6S6]6f6y6
+  7d7e9 707G7_7p7t7x7|7
+  7d825 9(9/9I9d9
+  7d847 :$:::a:{:
+  7d863 ;";.;T;_;f;
+  7d885 <;<F<Z<_<e<k<{<
+  7d8ab ='=/=S=b=
+  7d8bf >">6>@>c>
+  7d8d9 ?)?;?R?j?
+  7d901 0$0;0V0b0o0|0
+  7d939 0/1j1w1
+  7d963 2"2(2-2
+  7d977 3*343R3X3_3g3n3x3
+  7d991 4.444I4P4U4b4j4z4
+  7d9a9 5 5$5(5,5054585<5@5D5H5L5
+  7d9d1 6'6;6E6Q6V6h6o6
+  7d9e1 6'7.787A7R7Y7u7
+  7da1f 838@8E8U8Z8a8h8o8v8}8
+  7da4d 9,9094989<9@9D9H9L9P9T9X9x9
+  7da79 :!:0:=:I:S:i:
+  7da9b ;(;7;@;N;S;a;f;};
+  7dac9 < <$<B<L<f<m<r<y<
+  7dae7 < =*=;=F=T=^=
+  7dafd >A>m>z>
+  7db1f ?"?;?E?N?U?]?h?
+  7db41 0'0D0L0Z0d0w0
+  7db61 1"1.1M1Y1g1z1
+  7db87 2&272A2
+  7dba3 3+3O3`3m3
+  7dbc9 4$4)4.444:4?4H4O4T4^4c4{4
+  7dbef 565\5`5d5h5l5
+  7dc09 6#6-636:6E6K6R6b6h6
+  7dc1f 7"7?7M7S7d7|7
+  7dc37 848J8X8r8w8
+  7dc4b 8.939T9t9
+  7dc67 :#:):/:::M:Z:g:}:
+  7dc93 <6<R<v<|<
+  7dca3 <	=&=9=L=_=
+  7dcbd >#>>>J>d>s>
+  7dcd7 ?"?4?9?E?j?p?|?
+  7dd13 0%0+060D0S0a0h0o0w0
+  7dd39 1$1=1G1L1]1g1w1
+  7dd53 2,2A2]2y2
+  7dd85 3$333G3L3[3`3k3}3
+  7dd9d 4)434=4G4c4t4
+  7ddb1 4A5T5X5\5`5d5h5l5p5t5x5
+  7ddd7 6+6B6_6r6
+  7dded 7A7T7w7
+  7ddff 828R8r8
+  7de11 9,9C9]9s9
+  7de27 :2:A:b:j:r:x:
+  7de4b <$<><]<p<
+  7de6f =(=K=_=q=
+  7de93 >&>A>T>Z>_>l>q>
+  7dea7 >7?X?m?
+  7dec1 0>0W0n0
+  7dedb 1!1C1Y1z1
+  7deed 2$2>2V2`2g2q2
+  7df0f 3/3:3J3R3d3p3
+  7df4d 5,515q5
+  7df57 6)6<6A6P6U6_6r6w6
+  7df75 6k7p7z7
+  7df8b 8E8J8Q8f8k8r8
+  7dfb5 :D:K:r:y:
+  7dfc5 ;B;Q;W;\;k;y;
+  7dfe1 <"<'<7<?<S<[<p<v<{<
+  7dfff =A=T=`=
+  7e01d ?,?0?4?8?D?H?L?P?T?X?\?`?d?
+  7e055 0'030:0O0U0]0i0
+  7e075 1?1L1S1e1
+  7e087 2 2$222>2Y2l2t2
+  7e0ab 3"3.373L3s3
+  7e0c1 4X4e4w4
+  7e0cf 4+585T5j5
+  7e0e1 596F6W6_6
+  7e0f3 7+71767<7c7i7
+  7e113 8$8)8>8S8f8
+  7e135 9,92979=9D9]9
+  7e15b :*;6;D;P;^;j;{;
+  7e1a4 ,0?0R0
+  7e1b1 111G1Z1
+  7e1f1 5"5>5H5_5x5
+  7e225 607D7U7b7q7z7
+  7e239 8 838=8k8
+  7e247 929J9g9l9q9w9{9
+  7e289 ="=/=@=F=M=S=Y=_=g=o=
+  7e2c1 >$>C>K>e>x>
+  7e2df >0?=?I?N?a?l?q?z?
+  7e33d 4%4/464@4F4M4V4a4j4u4
+  7e37d 7/7p7|7
+  7e38f 7	8B8^8k8
+  7e3a5 9'9V9f9
+  7e3c1 :#:2:@:Q:X:b:g:y:
+  7e3f1 ;8;>;E;J;Q;V;\;a;q;w;
+  7e427 <!<-<6<A<J<O<W<\<b<g<l<q<v<
+  7e469 =1=>=D=V=_=h=p=y=~=
+  7e493 >&>3>C>
+  7e4cf 3'313L3\3c3o3
+  7e4eb 4&484>4D4I4N4T4e4o4
+  7e507 5$5-565@5G5N5T5Y5j5t5{5
+  7e52d 6K6S6Y6g6
+  7e545 7'7K7e7k7p7}7
+  7e55b 8#838A8S8b8p8}8
+  7e57f 9-929?9D9]9p9~9
+  7e5ab :#:0:5:M:a:f:t:x:|:
+  7e5cd ;-;;;Y;v;
+  7e5e5 <9<B<Q<\<d<
+  7e5fd =&=J=Z=p=
+  7e611 >7>T>X>\>`>d>h>l>p>t>x>|>
+  7e63d ? ?<?C?P?W?b?m?
+  7e669 0"0:0N0Y0
+  7e67f 1$1(1,1014181<1@1D1H1L1P1T1X1\1v1
+  7e6b9 2!2/2B2I2U2d2s2
+  7e6d9 3(3/3O3\3f3
+  7e6f1 454E4[4k4
+  7e709 505<5E5U5r5
+  7e725 696J6U6[6e6j6p6w6
+  7e74b 7+7S7}7
+  7e765 8 828=8C8d8p8z8
+  7e78f 9%9,939G9L9W9g9u9
+  7e7cd ;';4;>;E;U;[;r;|;
+  7e7f5 <%<><G<b<q<|<
+  7e813 =-=2=G=U=b=
+  7e82d >">2>=>B>N>Y>l>r>|>
+  7e851 >U?i?s?z?
+  7e871 0$020?0V0c0m0z0
+  7e893 161C1M1^1t1
+  7e8b7 242@2G2Z2p2
+  7e8d3 3'343I3[3a3o3y3
+  7e8f3 474I4Y4i4y4
+  7e917 5%5,585J5O5T5_5v5}5
+  7e933 6;6G6L6u6
+  7e947 7A7N7u7{7
+  7e96f : :$:(:,:0:N:`:l:
+  7e98b ;%;<;K;];
+  7e99f ;!<6<R<^<o<w<
+  7e9c5 =#=B=U=[=c=h=o=
+  7ea2b 5'5X5_5:6^6
+  7ea61 8E8g8r8
+  7ea93 9 9$9l:
+  7ea9f <?<F<M<
+  7eab3 ?$???T?Y?s?x?
+  7eacd 0+010>0H0
+  7eadb 1M1Y1g1
+  7eae7 202j2v2
+  7eaf5 2&3K3Q3e3p3u3|3
+  7eb13 3$4+424c4l4
+  7eb29 5 5'5.555<5a5
+  7eb4d 6 626D6N6a6i6r6
+  7eb63 7!72888T8d8i8|8
+  7eb8f 9"9-919A9J9P9W9]9d9j9p9v9|9
+  7ebc3 :4:I:l:r:
+  7ebdd ;';=;D;V;~;
+  7ebfb <'<,<@<T<]<b<i<
+  7ec1d =.=6=?=M=b=x=
+  7ec47 >2>`>h>m>s>x>
+  7ec6f ?"?'?-?3?D?J?O?d?
+  7eca3 0!0(02080C0P0U0`0f0q0}0
+  7ecd3 1"1.131S1|1
+  7ecf3 1$2@2G2\2r2y2
+  7ed07 3+363A3J3S3\3f3m3s3z3
+  7ed31 4*4;4J4P4^4e4
+  7ed47 5)5K5V5
+  7ed5d 6#6-686H6[6b6
+  7ed79 7@7T7_7p7z7
+  7ed93 8#8/898B8T8e8m8z8
+  7edb5 9#9D9^9
+  7edcf :':,:4:M:
+  7edeb ;/;<;F;L;R;[;h;v;
+  7ee0d <&<0<5<<<Y<u<|<
+  7ee2f =E=R=\=g=t=~=
+  7ee63 ?7?=?R?Y?f?~?
+  7eeab 4"4,464@4J4T4^4h4r4|4
+  7eedf 5#5*51585?5F5M5T5[5b5i5p5w5~5
+  7ef2b 7"7-72777D7T7Y7c7o7
+  7ef51 8M8p8v8
+  7ef61 9N9U9x9
+  7ef7f :7:F:Z:z:
+  7efa1 ;,<3<V<]<}<
+  7efc3 =3=S=i=
+  7efd5 =G>P>V>
+  7efe1 ?*?U?j?{?
+  7effc *070A0i0p0
+  7f03d 3&373B3J3Q3Y3_3i3o3u3}3
+  7f081 7'7.7C7Z7i7
+  7f0a7 9R9i9r9
+  7f0c1 :#:*:4:I:a:h:r:
+  7f11d 0"0H0_0j0
+  7f12b 001R1c1u1
+  7f13b 242G2^2k2}2
+  7f159 3.3e3v3
+  7f16d 394I4T4\4p4y455
+  7f197 82878g8
+  7f1a5 9C9I9q9w9
+  7f1bb ;';9;J;
+  7f1e3 >D?b?i?{?
+  7f203 1%151W1]1f1
+  7f215 1%252L2R2m2v2
+  7f233 4@4R4q4
+  7f25d 8D8J8T8r8
+  7f27f ;#;);/;8;A;K;
+  7f291 <!<'<1<8<B<X<c<n<t<
+  7f2bb =#=U=\=g=q={=
+  7f2e7 >$>*>4>z>
+  7f305 ?.?3?=?C?M?
+  7f329 0!0+0C0J0T0Y0^0
+  7f345 0$1)1/191D1W1\1k1p1v1
+  7f365 112D2I2S2Z2`2
+  7f37f 2#3-393L3Q3[3b3h3
+  7f39d 4*4/4>4C4I4
+  7f3b9 4&505:5F5V5[5h5r5|5
+  7f3d9 6Q6]6p6u6{6
+  7f40b 8)858E8J8W8a8k8
+  7f443 :(:-:3:=:G:
+  7f45d ;$;7;<;B;L;V;
+  7f477 ;8<D<N<X<l<v<
+  7f495 =^=j=}=
+  7f4af >">i>u>
+  7f4cd ? ?$?(?,?0?4?8?<?@?D?H?L?P?T?X?\?`?d?h?l?p?t?x?|?
+  7f523 0#0-0?0F0V0\0f0p0y0
+  7f551 1?1G1R1]1b1h1s1~1
+  7f581 2#2-24282<2@2D2H2L2P2T2X2\2`2d2h2l2p2t2x2|2
+  7f607 6$626P6V6
+  7f613 6/7t7y7~7
+  7f62f 8;8G8L8d8r8w8
+  7f64d 9'90999R9e9t9x9|9
+  7f683 :":):3:=:D:N:X:`:d:h:l:p:t:x:
+  7f6a1 <"<.<7<@<I<R<Z<a<j<q<y<
+  7f6dd ='=0=9=E=N=W=`=i=r=y=
+  7f717 >#>,>5>>>G>P>X>_>h>q>}>
+  7f753 ?'?0?7?@?I?P?Y?b?i?r?{?
+  7f797 0&0.050>0F0M0V0^0e0n0v0}0
+  7f7d5 1 1'10191@1I1Q1X1`1f1l1r1y1
+  7f813 2%2.272@2I2R2[2d2m2v2
+  7f849 3!3*32393B3J3Q3Z3b3i3r3z3
+  7f889 4"4)424:4A4J4R4^4g4p4y4
+  7f8c3 5 5)525;5D5M5V5_5k5t5}5
+  7f8ff 6'60696B6K6T6]6f6o6x6
+  7f939 7%7.777@7H7T7`7i7r7{7
+  7f973 8!8)80878>8S8\8e8n8~8
+  7f9ab 9&9/989?9H9Q9Z9c9l9u9~9
+  7f9e7 :&:3:9:@:I:Q:X:a:i:p:y:
+  7fa21 ;+;;;@;_;};
+  7fa39 <,<><E<h<
+  7fa69 ?%?7?>?a?
+  7fa87 0$0I0W0i0p0
+  7faa1 182=2B2r2y2
+  7fac7 3#3)3-353;3@3H3R3^3r3y3
+  7fafd 4 4%4*404
+  7fb37 ;";(;/;4;N;y;~;
+  7fb59 <&<0<:<_<d<
+  7fb79 ="=+=6=F=K=[=q=z=
+  7fbd1 1 131>1_1w1
+  7fbeb 2V2n2~2
+  7fbfd 3!3*383g3
+  7fc23 5-5S5i5q5
+  7fc4b 6%666D6Q6_6m6t6
+  7fc6d 7#7/747@7E7V7[7b7n7s7
+  7fc91 80868B8U8j8p8
+  7fcad 9&9,9I9l9
+  7fcd1 < <$<(<,<0<4<8<<<@<D<H<b<
+  7fd19 > >$>(>,>V>
+  7fd7b 0h1l1p1t1x1|1
+  7fdaf 4,444-575G5V5^5r5
+  7fdcd 7H8U8_8
+  7fde9 :	:4:H:N:Y:
+  7fdf7 ;%=.=>=
+  7fe0b >8?X?i?
+  7fe51 949H9N9Y9
+  7fe93 4:4F4T4
+  7fedf 9 9$9(9,909F9_9
+  7fef3 97:B:G:T:k:
+  7ff21 <%<9<@<T<^<n<u<
+  7ff3d =#=-=O=
+  7ff67 >2>O>`>g>n>
+  7ff85 ? ?-?M?Z?i?
+  7ffa7 0 010@0I0Z0d0z0
+  7ffc7 1!1(151<1h1l1p1t1x1|1
+  7fff5 2%232A2N2t2
+  8000f 3+383I3b3i3
+  80027 4!4>4I4\4q4
+  80043 5E5L5T5s5x5
+  8005d 6)666@6K6R6Z6n6
+  80081 7)737@7M7W7d7q7w7}7
+  8009b 8B8L8e8q8z8
+  800b9 9#999p9
+  800d3 ;2;9;E;};
+  800e5 <*</<<<D<I<S<c<
+  800fb =#=*=7=>=
+  80111 =$>0>7>D>K>y>
+  8012f ?&?,?3?F?Q?]?h?l?p?t?x?|?
+  80167 0!0+030<0R0h0l0p0t0x0|0
+  8018f 1"1+111D1Q1a1n1y1
+  801b1 2#2E2Z2i2r2
+  801df 3 3$3(343K3y3
+  80201 4 4$4(4,40444D4R4_4
+  8021f 4$595D5M5c5j5p5
+  80241 6/6H6Y6g6w6~6
+  80265 7O7r7w7
+  80283 8)888=8B8O8T8b8l8
+  802b5 9 9<9@9D9H9t9
+  802d9 :0:6:H:^:n:~:
+  802fb ;%;5;^;v;
+  80321 <#<(<5<:<u<{<
+  80339 <	=0=9=C=Z=a=
+  80351 >1>=>F>L>c>y>
+  8036d ?.?G?M?d?s?|?
+  80398 "0'0Z0k0r0
+  803b1 1%1.181E1
+  803d1 2+202?2M2V2^2m2x2
+  803ef 3.4H4i4
+  803fd 5'6.6W6
+  8040d 737Q7k7
+  80443 :.:9:>:H:a:g:u:{:
+  80465 ; <'<W<l<
+  8047b ="=H=e=u=|=
+  80497 >)>F>[>p>
+  804ad ???O?g?y?
+  804c8 %050H0
+  804d9 1'181B1Q1b1s1
+  804f7 2,2<2W2d2n2}2
+  80515 3S3h3l3p3t3x3
+  8053d 4!414S4e4
+  80553 5+5:5C5P5Z5m5z5
+  80571 6@6Z6o6u6
+  8058b 7#7.7;7D7K7\7p7w7~7
+  805b3 8<8@8D8H8e8w8
+  805db 9"969=9M9W9\9b9k9y9
+  80607 :::@:F:L:Q:W:\:a:f:k:
+  80633 ;';1;<;G;L;R;`;k;p;v;~;
+  80667 <&<,<4<:<@<K<Q<Y<_<e<k<p<v<
+  80693 =E=R=h=
+  806af >.>>>T>r>w>
+  806d9 ?J?R?b?r?
+  806f9 0(0.0:0W0g0m0x0
+  80727 181d1}1
+  80737 2B2g2~2
+  80753 3)3:3L3V3i3~3
+  80791 6(6<6F6\6c6v6~6
+  807b1 7E7P7T7X7\7
+  807c1 828J8U8i8n8
+  807e5 :4:`:d:h:l:p:t:x:|:
+  80809 ;";';3;C;Y;m;w;
+  80825 ; <*<A<K<e<l<
+  8084b =+=J=l=r=x=~=
+  80865 >D>I>N>\>x>
+  8087b ?8?T?z?
+  8089d 030L0h0
+  808c3 1#1-151<1D1I1P1X1k1s1x1
+  808e9 2"2)20252;2L2U2Z2h2q2~2
+  80911 2(3I3N3U3m3
+  8091f 3 4v4{4
+  8092b 4#5b5s5z5
+  8093b 5E6R6Y6t6~6
+  8095b 7.7B7k7y7
+  8096f 8!8'8<8F8L8P8T8X8q8
+  809a5 9'9,91989<9@9D9H9f9s9
+  809d3 :F:W:e:n:{:
+  809f3 ;!;9;M;d;
+  80a11 =8=P=W=b=
+  80a25 >'>2>R>g>
+  80a48 >0C0N0e0
+  80a57 1$1+1D1[1t1
+  80a6b 1!222K2g2
+  80a83 3*373E3x3|3
+  80a9f 4#4(494E4a4
+  80abf 555<5F5f5k5
+  80ad7 6"6'6:6K6P6u6
+  80af5 7*7:7J7Z7i7
+  80b13 8(8-8>8
+  80b23 9'94999S9
+  80b33 :4:<:Q:^:
+  80b4b ;U<g<r<|<
+  80b61 =%=1===
+  80b6b =7>D>I>d>
+  80b81 ?7?I?h?x?
+  80bab 1(141;1G1V1c1
+  80bbd 2<2B2G2a2u2
+  80bdd 3N3^3c3
+  80bf9 4 4T4k4}4
+  80c15 5*5>5L5`5y5
+  80c2b 6.6K6_6t6
+  80c43 707=7M7S7_7j7
+  80c5d 808O8f8m8
+  80c77 9&9.9<9P9n9w9
+  80caf ;$;-;K;T;r;x;
+  80cd3 <,<9<D<P<U<i<q<
+  80cfd = =$=(=,=0=4=8=<=@=D=H=b=i=p=y=
+  80d27 >2>K>d>}>
+  80d47 ?-?c?s?
+  80d6b 0Z0d0r0
+  80d87 1(1-161;1A1O1^1c1n1
+  80db5 2"2'212E2J2T2
+  80de3 3%383=3T3`3e3}3
+  80e07 4/494>4P4_4d4v4{4
+  80e2b 5*575<5N5S5d5n5s5
+  80e57 6%646B6\6`6d6h6l6
+  80e93 707?7I7u7
+  80ea9 8 8'8,8C8O8V8
+  80ec9 94999M9U9u9z9
+  80ee7 9):D:W:\:~:
+  80f0b ; ;$;(;,;0;V;g;n;|;
+  80f31 <4<@<E<M<^<n<~<
+  80f51 =)=<=L=R=w=
+  80f6b >9>P>V>g>s>
+  80f85 ?+?@?U?c?m?s?
+  80fb0 	0'020F0W0t0x0|0
+  80fdd 1"121?1I1Z1k1q1w1|1
+  81001 2$222?2J2k2q2|2
+  8101f 3"3;3W3s3
+  8103f 4*4I4N4U4e4x4
+  81061 5%5>5K5a5}5
+  8107b 6*676B6a6g6r6
+  81099 797_7d7
+  810bd 7(858E8a8~8
+  810e1 90999L9U9h9q9
+  8110b :9:?:M:R:d:q:
+  81125 ;);J;W;r;
+  8113b <$<E<R<m<
+  81151 = =-=B=G=R=
+  8117b > >$>(>,>0>4>8>c>i>o>x>
+  8119b ?)?4?I?V?q?
+  811bb 0'0.0I0S0f0m0
+  811e1 1/161F1M1]1d1w1~1
+  81207 242N2S2c2v2
+  81225 3(3<3B3S3a3f3k3p3x3~3
+  81255 4 4'4.454<4R4b4
+  8126d 445;5B5Y5
+  8127d 6"757Y7
+  812a3 ;@;Y;|;
+  812b5 <+<;<T<[<~<
+  812d3 =4=8=<=@=D=H=L=P=T=X=\=`=d=h=l=p=t=x=|=
+  81309 >(>9>J>Q>W>e>m>u>~>
+  8132f ? ?*?<?E?M?S?^?k?q?|?
+  8135d 0$0P0k0
+  81375 1/1@1N1^1i1x1
+  81391 2)2@2Q2V2f2l2y2
+  813b1 3/3<3L3U3b3j3
+  813cf 4$4;4L4Q4a4g4s4z4
+  813ef 5"5/5C5I5e5k5z5
+  8140f 6 6;6A6X6a6y6
+  8142f 7'787F7L7e7r7
+  8144d 8#8K8P8W8q8
+  8146d 9-9=9M9`9j9z9
+  8148d :/:<:T:^:n:
+  814ad ;!;1;B;R;f;l;y;
+  814cf <(<=<P<`<d<h<l<p<t<x<|<
+  81507 =&=U=`=
+  8152d ?#?D?y?
+  81553 000N0^0
+  81565 1,1=1F1U1`1p1u1
+  8158d 2)20292B2X2
+  815b7 3#3,353<3N3U3^3f3o3y3
+  815e7 444:4C4K4T4_4f4r4
+  81615 5$5=5D5Y5q5z5
+  81631 6:6C6M6b6
+  81655 9*9i9z9
+  81667 :):A:F:W:q:v:
+  81687 ;1;6;K;l;
+  816ad =2=X=\=`=d=h=l=p=t=x=
+  816c5 >3>K>X>b>{>
+  8170b 1O1Y1p1y1
+  81725 3!4/4G4
+  8172f 516n7|7
+  81749 >$>->U>\>k>s>~>
+  8175b ?P?c?n?~?
+  8177f 061@1n1
+  8178b 2.3;3D3
+  81793 3B4N4W4
+  817a3 536j6}6
+  817bf 7(7.777>7E7K7f7l7w7
+  817df 7 8&8,828G8N8
+  81803 9W9\9a9j9x9~9
+  81825 :1:7:A:G:T:
+  8183f <I<X<i<o<H=T=^=q=
+  81875 ?.?C?O?V?y?
+  81891 030<0p0
+  818c9 2!212E2[2
+  818db 3@3P3V3i3
+  818f7 4!4<4L4_4k4~4
+  81911 5)565e5t5
+  81935 6.6>6P6`6n6t6
+  81955 7#7.7S7^7
+  81979 8*8U8_8x8
+  8199d ;%;1;8;?;
+  819ab >A>H>M>W>a>k>u>
+  819db ?)?3?=?G?Q?[?e?o?y?
+  81a15 0#0-070A0K0U0_0i0s0}0
+  81a49 1'111;1E1O1Y1c1m1w1~1
+  81a81 2D2H2L2P2T2`2d2h2l2p2t2x2|2
+  81aeb 3 3$3L4
+  81b13 4$5L5P5T5X5\5`5d5h5l5p5)606I6S6]6g6q6{6
+  81b5f 7%7,737:7A7H7O7V7]7
+  81bad 8 8$8(8,80848
+  81bf7 ;%;*;4;<;D;T;];g;
+  81c29 =+=0=F=R=Y=o=y=
+  81c49 >D>P>Y>i>|>
+  81c67 ?$?.?A?M?R?n?y?~?
+  81c91 0*040F0}0
+  81ca9 1)1>1Q1_1z1
+  81cbb 2 272F2M2b2z2
+  81cd3 3*313C3P3`3
+  81ce3 4'4D4g4
+  81d13 6#676[6r6
+  81d35 :&:/:?:H:X:a:q:
+  81d5d ;$;*;;;X;g;q;{;
+  81d85 <!<'<6<;<B<U<e<r<w<|<
+  81db1 =&=1=;=F=L=t=
+  81dcf =->F>L>_>d>
+  81de5 ?K?b?v?
+  81e07 0+0=0Q0]0s0
+  81e1b 0P1d1o1u1
+  81e35 272U2[2a2
+  81e5f 4/4>4a4m4s4
+  81e85 5'565A5L5S5e5q5w5
+  81ea1 6"6,626I6S6^6t6
+  81ebd 6"767D7Z7h7~7
+  81edb 828@8V8d8z8
+  81ef7 909<9T9`9x9
+  81f15 :":-:;:R:[:h:s:
+  81f35 ;';1;7;=;C;S;g;
+  81f4f ;!<[<d<t<
+  81f6d =-===e=p=
+  81f83 >%>+>W>y>
+  81f99 ?M?]?d?w?
+  81fb7 0B0P0Z0m0y0
+  81fcf 1!181x1
+  81fdf 2/2P2~2
+  81ff7 303<3r3
+  82009 304C4x4
+  82019 425N5\5
+  82029 6)6/6?6E6]6c6l6{6
+  82051 7%7C7I7R7a7g7m7z7
+  82077 8.8F8O8c8i8~8
+  82097 9#9)9N9g9
+  820b7 :&:/:8:@:I:R:Z:c:r:w:|:
+  820ef ;-;2;7;<;A;S;`;x;
+  82113 <"<-<;<J<W<d<o<}<
+  82135 =D?W?b?i?}?
+  8214c &0=0e0
+  82153 1!1E1l1z1
+  82171 2$3P3]3f3
+  82189 454Q4d4q4z4
+  821a3 5-5H5N5~5
+  821b9 5(6B6X6l6
+  821d1 7"747E7Q7]7
+  821e5 9D;H;L;P;T;X;\;
+  821fb <^<d<k<
+  82221 3d5h5l5p5t5x5|5
+  822d5 1J2Z2z2
+  822fd 5 5$5(5,5054585<5@5D5H5L5P5T5X5\5+8;8H8
+  82329 :,:3:S:
+  8233f ;1;S;|;
+  8234d <F<Y<l<
+  82388 $0)0.0H0c0
+  823ad 3*3O3f3
+  823c3 444B4\4
+  823e5 5$5*5/5A5F5L5Q5c5h5n5s5
+  8240d 6!696P6j6t6
+  82435 7,7074787<7@7D7a7q7
+  82463 888=8[8b8
+  82473 9&9-9M9U9n9
+  8249b :(:1:>:b:l:
+  824c5 ;/;9;C;[;r;{;
+  824e1 <$<)<4<><Q<W<\<k<
+  82505 =1=[=n=
+  82521 >3>i>r>
+  82539 ?!?+?>?M?Y?h?x?
+  82567 0:0D0O0^0i0t0~0
+  82585 1$1B1L1`1k1
+  825a3 2&2N2X2d2
+  825bd 30393V3[3e3n3
+  825d9 4&4/494E4^4h4{4
+  8260b 5)515;5G5O5[5e5k5~5
+  82639 6&6,636=6I6\6e6p6{6
+  82661 7(737B7H7X7b7g7q7
+  82687 828F8O8f8z8
+  8269b 9#9.989I9g9
+  826bb 9 :6:@:J:W:a:k:s:}:
+  826df ;";';4;L;U;`;|;
+  826fb < <1<e<
+  8270d =/>6>>>S>Y>_>w>
+  82750 "0-070C0N0c0n0
+  82783 6@6W6{7
+  82797 ?!?S?i?
+  827b5 0'020>0I0
+  827f3 4,4A4R4
+  827ff 555B5[5k5
+  82809 6"656V6m6
+  8281f 838=8Q8[8o8v8
+  82841 9Q9a9g9
+  8285f :&:Y:a:o:{:
+  8287f :$;4;m;w;
+  82897 <#<C<I<N<V<]<f<n<
+  828b1 =#=1=6=H=L=P=T=X=\=`=d=r=
+  828e1 >$>7>H>M>Y>g>x>~>
+  82909 ?#?1???M?^?d?s?x?
+  82935 0,010D0H0L0P0T0c0
+  8294d 2 2$2(2,2024282<2@2D2H2L2P2T2X2\2`2d2h2l2p2t2x2|2
+  829a5 4 4$4(4,4044484<4@4D4H4L4P4T4X4\4`4d4F8
+  829d7 8#919R9[9d9h9l9p9t9x9|9
+  82a1d :%:7:B:
+  82a29 :X;q;};
+  82a33 ;)<\<x<}<
+  82a53 >*>!?4?@?N?i?v?
+  82a74 E0L0^0
+  82a83 0E1L1^1
+  82a8d 2'2j2F3W3`3
+  82aad 526W6\6
+  82acf 9V:l:q:T;e;v;};
+  82aed ;4<O<l<\=o=v=
+  82b13 ?7?D?U?\?v?}?
+  82b3d 1'1<1C1V1b1i1
+  82b57 3$353F3M3T3`3o3
+  82b71 5&5/5<5B5
+  82b7b 6!6&6+6<6
+  82b97 8L9Z9f9m9
+  82ba5 9I:S:Y:`:
+  82bc1 >I?a?h?s?
+  82bdc 	050B0T0[0
+  82c1b 8*:6:C:
+  82c29 ;$;K;Y;
+  82c51 1$212C2P2Z2h2r2
+  82c6d 3&3J3Y3|3
+  82c85 444[4h4
+  82ca1 6"6.6C6
+  82cc3 8^8f8n8t9
+  82cef >)>9>>>D>P>U>e>
+  82d13 ?!?&?/?Z?h?r?
+  82d33 080B0u0
+  82d53 1_1g1x1
+  82d6b 2)22282>2[2f2
+  82d83 3<3N3^3p3
+  82d9b 4	4%4>4c4
+  82db3 5!5,5F5N5T5^5
+  82dc9 8+8]8u8|8
+  82de1 9'989<9@9D9H9L9!;|;
+  82e03 < <%</<9<><s<|<
+  82e29 =8=>=s=y=
+  82e47 >#>(>->=>B>h>
+  82e5f ? ?9?Q?v?
+  82e85 1'1@1X1_1m1t1
+  82ea9 2"212D2T2]2h2n2w2
+  82ecb 4E4K4\4v4{4
+  82eef 5/565I5P5_5j5v5
+  82f0d 6/696H6Y6j6
+  82f4b 7#8*8:8G8`8|8
+  82f61 9"9I9a9}9
+  82f79 :0:L:h:
+  82f99 ;.;J;f;
+  82fad < <-<@<\<x<
+  82fc3 =3=9=B=L=R=\=c=x=~=
+  82fe9 >C>W>p>
+  83005 ?"?,?<?L?V?a?k?
+  8302f 0+0G0c0
+  8303d 0	1&1:1V1t1
+  83059 2"2(292]2j2
+  83085 3%3L3P3T3X3\3u3
+  830a7 4*474K4U4r4}4
+  830bd 5%5M5X5^5m5
+  830db 6 666;6O6T6c6h6w6|6
+  830ff 6%777C7H7M7R7W7\7a7n7s7
+  8312f 9'929C9W9b9
+  8315d ;";,;6;<;[;`;
+  83191 384<4@4D4H4L4s4
+  831d3 =V>p>t>x>|>
+  8322c /0=0v0
+  8323b 1-1X1i1s1
+  83253 2P2Y2_2x2
+  83289 5&6I6P6[6p6
+  832b1 8"8)898@8P8W8h8}8
+  832d9 9)92989I9N9^9g9o9
+  832fd :-:8:?:H:T:`:d:h:l:
+  8331d ;$;*;F;L;_;{;
+  83331 ;	<#<9<F<Z<j<
+  83349 =-=3=9=@=H=d=y=
+  83365 >E>V>b>q>
+  8337d ?!?+?0?@?D?H?L?P?T?X?\?`?d?h?l?p?t?x?
+  833c1 050:0M0R0a0f0w0|0
+  833e1 1$1-1G1R1
+  833fb 2*2>2D2L2Z2i2x2
+  8343d 5g5t5z5
+  8344f 6*6>6L6W6c6
+  8346d 7$797N7V7r7
+  8348f 8#8*8K8\8u8
+  834bd 9 9&9+919D9W9]9n9
+  8350b 3T4f4l4
+  8351d 5*505F5N5]5f5o5u5}5
+  8354f 6%6.666;6D6J6S6r6
+  83567 647=7g7
+  83573 939?9D9
+  83585 :E:J:\:b:g:
+  835a1 <-=<=F=M=
+  835c3 >V>o>x>
+  835fd 0>0H0]0d0
+  8361b 2!2(2/2A2S2e2t2x2|2
+  8363b 3!313G3e3u3
+  8364b 3#404>4L4]4j4}4
+  83667 4A5G5M5U5]5h5m5r5
+  83687 6$676A6a6j6y6
+  836a1 7	8+8F8Z8~8
+  836df >#>+>;>B>H>N>Z>_>g>l>t>~>
+  83725 0"0q0y0
+  8373b 2A2^2k2
+  8375d 4@4L4T4q4
+  8378b 5/535C5X5\5l5
+  837b7 6#60686<6@6D6H6W6h6
+  837d9 7)757]7e7w7~7
+  837f5 8E8f8s8
+  83809 959D9I9m9|9
+  83821 :":C:R:W:
+  83837 ;	;G;V;[;|;
+  83851 ;0<?<D<l<w<
+  83875 >G>T>j>y>~>
+  8388b ?.?N?S?n?
+  838a8 60R0[0u0
+  838b5 0R1X1s1x1
+  838df 3,343B3M3y3~3
+  838f7 3	4*4@4_4g4z4
+  83921 6:6i6q6
+  83945 8:8M8y8
+  83959 939?9L9Q9
+  83971 :-:;:@:_:
+  83987 ;%;l;y;
+  83995 <6<;<@<g<p<
+  839b1 =5=D=I=Z=`=u=~=
+  839d1 >!>/>^>d>
+  839e1 >a?f?s?y?
+  83a01 0?0G0V0\0i0r0
+  83a1d 0 1%1*1_1d1
+  83a3f 3$31363g3s3
+  83a59 4F4b4k4
+  83a69 4H5N5[5f5|5
+  83a81 6#696T6
+  83a8f 767B7U7^7
+  83aa1 8#848>8U8[8h8q8z8
+  83ac5 9'959K9V9[9|9
+  83ae5 :':2:8:?:L:V:]:v:
+  83b07 ;D;o;~;
+  83b1b <&<B<K<e<
+  83b41 >0>5>A>h>t>
+  83b4f ?"?(?W?]?
+  83b6d 0#0R0X0
+  83b7f 1*1;1A1N1W1a1
+  83bad 3)383E3K3h3m3
+  83bc5 4<4K4P4u4
+  83be5 5W6q6~6
+  83bf1 6m7s7}7
+  83bfb 8'8T8^8
+  83c25 9)939=9G9Q9[9e9o9y9
+  83c5d :%:1:<:F:M:T:[:b:i:r:y:
+  83c9d ;%;+;2;>;C;H;M;R;X;^;c;j;
+  83cbf ;"<+<c<p<u<
+  83cef >->I>q>{>
+  83d19 ?#?7?W?t?
+  83d3f 2#2U2i2w2
+  83d77 5'5@5\5n5
+  83d9b 6%727T7k7
+  83db1 8"8A8W8`8
+  83dc1 9,9=9D9W9j9x9|9
+  83de3 ;-<@<R<g<
+  83e01 =.=5=F=O=[=a=k=p=
+  83e2b >$>+>1>7>E>
+  83e43 ?,?;?O?]?l?t?|?
+  83e6f 0"0)020>0Q0f0q0~0
+  83e95 13181R1\1s1}1
+  83ead 112=2C2W2d2v2
+  83ed9 4 4%474r4
+  83f03 6/6D6N6_6t6
+  83f19 6?7d7h7l7p7t7x7|7
+  83f47 8"8'8:8?8K8P8d8i8t8
+  83f77 9)9@9D9H9L9P9T9q9
+  83f9f :*:C:J:a:m:
+  83fc3 ;&;7;@;H;\;c;n;t;{;
+  83fef <(<6<A<H<O<V<]<d<k<s<
+  8401d ="=)=/=5=<=t=}=
+  84049 ?$?*?=?O?W?d?h?l?p?t?x?|?
+  840a5 3034383<3@3D3H3L3P3u3{3
+  840d5 4#4/464F4Y4e4p4y4
+  840ff 5*626<6R6`6e6
+  8411b 8 8*8<8u8
+  84153 :*:H:O:
+  8416d <&<D<V<l<
+  841af >'>1>A>Q>[>g>q>
+  841cf ?G?M?k?~?
+  841f1 0%010A0S0d0y0
+  84215 1 1'12191Q1_1q1
+  84239 2!2=2E2f2
+  84257 3!3,313L3S3
+  84275 3"4/4E4Q4\4b4
+  8429d 5$5,565U5f5u5
+  842b9 6:6F6[6l6p6t6x6|6
+  842e7 7(7/7?7F7V7`7w7
+  84305 8 8<8c8j8q8x8~8
+  84329 9"949?9M9S9_9u9
+  84345 :":E:K:
+  84355 ;&;R;m;
+  84367 </<I<N<U<
+  8437f <#=8=J=T=l=w=
+  843a1 >(>5>E>O>q>y>
+  843c1 ?,?K?Q?
+  843dd 0.050H0R0_0e0
+  843fb 171f1l1s1z1
+  8440f 2%232O2X2c2h2r2x2
+  84439 3!3D3H3L3P3T3X3\3`3d3h3l3p3
+  84461 3&4B4^4
+  84477 4,5>5R5Z5h5
+  8448f 6 6I6X6g6l6q6~6
+  844b7 7"71767C7I7S7s7
+  844d9 7"8<8P8\8e8n8
+  844fb 9&93989I9N9_9d9u9z9
+  84525 : :$:(:,:0:N:Y:e:l:{:
+  84543 :<;A;P;X;l;|;
+  84561 <%<-<8<E<K<\<l<r<
+  84589 =!=-=4=A=H=
+  8459f >9>C>Z>d>q>
+  845bb ?;?W?f?|?
+  845f9 10151:1D1\1f1m1
+  84625 2,2H2M2X2v2{2
+  84647 3+303a3j3s3
+  84669 4&474?4S4Y4c4t4|4
+  84691 515:5Q5Z5q5z5
+  846b1 626E6O6W6]6r6
+  846d9 717:7R7\7M9
+  846f1 : :0:@:P:`:p:
+  84711 ; ;0;@;P;`;p;
+  84731 < <0<@<P<`<p<
+  84751 = =0=@=P=`=p=
+  84771 > >0>@>P>`>p>
+  84791 ? ?0?@?P?`?p?
+  847bb 0 000@0P0`0p0
+  847db 1 101@1P1`1p1
+  847fb 2 202@2P2`2p2
+  8481b 3 303@3P3`3p3
+  8483b 4 404@4P4`4p4
+  8485b 5 505@5P5`5p5
+  8487b 6 606@6P6`6p6
+  8489b 7 707@7P7`7p7
+  848bb 8 808@8P8`8p8
+  848db 9 909@9P9`9p9
+  84903 :b:s:z:
+  84921 :;;b;f;l;p;v;z;
+  8497b 1 1$1(1
+  84989 1R2k2q2
+  849a9 4&5k5{5
+  849e1 :G:Q:l:
+  849f3 ;:<D<o<y<
+  84a01 <\>a>x>}>
+  84a57 3R4_4{4
+  84a63 5i5r5|5
+  84a73 6"6?6M6
+  84a8d 9^9e9?:F:x:
+  84ab0 `1d1h1l1p1t1x1|1
+  84aed 2 2$2(2,202
+  84afb 3D4M4}4
+  84b0b 5"5F5Z5
+  84b1f 6<6I6z6
+  84b2b 6!7B7N7
+  84b3f 8(8H8X8y8
+  84b55 9'9-9:9L9X9]9t9
+  84b75 :4:U:^:g:p:y:
+  84bad >B?L?X?a?l?z?
+  84bdb 152?2O2U2[2c2m2s2
+  84bff 3;3H3Q3a3k3
+  84c2b 6E7O7`7l7x7
+  84c3b 8$858E8R8
+  84c49 8$989F9T9
+  84c5f :1:;:I:Q:X:v:{:
+  84c7f ;";);H;L;P;T;X;t;
+  84ca7 =#=I=V=
+  84cb3 =$>Y>x>
+  84ccd 1?1U1t1
+  84cf1 9 9$9y9
+  84d11 ; ;1;G<Z<
+  84d31 > >)>6>=>L>S>\>d>j>s>
+  84d5b >%?I?m?
+  84d75 01080A0L0[0i0
+  84d9f 1%1.1;1P1[1d1m1v1
+  84dc3 2'21292A2I2\2d2l2t2
+  84df1 4'414;4C4O4Y4`4
+  84e17 6B7Q7Z7y7
+  84e2d 8!8`8z8
+  84e45 ;4;G;m;~;
+  84e5b <%<-<6<><C<K<P<b<l<
+  84e7f =:=Q=h=
+  84ec9 6 6$6(6,6064686<6@6D6H6L6
+  84ef9 7?8D8y8~8
+  84f15 ;!<><N<{<
+  84f31 =6>@>Y>
+  84f65 4C4J4T4^4
+  84f81 6M7Y7`7n7t7
+  84fd3 606D6X6l6
+  84feb 7 747H7\7p7
+  85005 8$888L8`8t8
+  8501f 9(9@9L9P9T9X9\9X<\<`<d<h<l<p<t<x<|<
+  8509f 8 8$8(8,8084888<8@8D8H8L8P8T8X8\8`8d8h8l8p8t8x8|8
+  8511f 9 9$9(9,9094989@9D9H9L9P9
+  85140 $4(40444<4@4H4L4
+  85179 3 3$3,30383<3D3H3P3T3\3`3h3p3x3
+  851f7 : :$:(:,:0:4:8:<:@:D:p?t?x?|?
+  85230 024282<2@2D2
+  85297 5 5$5(5,5054585<5@5D5H5L5P5T5X5\5`5d5h5l5p5t5x5|5
+  85317 6 6$6(6,6064686
+  8535d 5@6D6H6L6P6T6X6\6L7P7T7h7x7|7
