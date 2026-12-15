@@ -1,4 +1,4 @@
-From 811e5197a9b6e2a2580249d52335c8c522f63a3b Mon Sep 17 00:00:00 2001
+From 60b083afd4d782df33b2cfcee97f35a320022e78 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 15 Dec 2026 15:08:57 +0000
 Subject: [PATCH] Pad-Hub: join players from other games, share the lobby,
@@ -18,9 +18,9 @@ when it runs, and works as before when it doesn't.
   ring lighting the player number (5-8 light two quadrants). Built in; files in
   textures/ with the same names replace them.
 ---
- src/port/padhub/PadHub.cpp           |  212 +
+ src/port/padhub/PadHub.cpp           |  230 +
  src/port/padhub/padhub.h             |   51 +
- src/port/padhub/padhub_client.cpp    |  405 ++
+ src/port/padhub/padhub_client.cpp    |  408 ++
  src/port/padhub/padhub_client.h      |   91 +
  src/port/padhub/padhub_icons.inc     | 7739 ++++++++++++++++++++++++++
  src/port/padhub/padhub_json.cpp      |  248 +
@@ -28,7 +28,7 @@ when it runs, and works as before when it doesn't.
  src/port/profiles/Profiles.cpp       |  170 +-
  src/port/textures/CustomTextures.cpp |   37 +-
  src/port/textures/custom_textures.h  |   18 +
- 10 files changed, 9012 insertions(+), 4 deletions(-)
+ 10 files changed, 9033 insertions(+), 4 deletions(-)
  create mode 100644 src/port/padhub/PadHub.cpp
  create mode 100644 src/port/padhub/padhub.h
  create mode 100644 src/port/padhub/padhub_client.cpp
@@ -39,10 +39,10 @@ when it runs, and works as before when it doesn't.
 
 diff --git a/src/port/padhub/PadHub.cpp b/src/port/padhub/PadHub.cpp
 new file mode 100644
-index 000000000..bfbe04bf8
+index 000000000..49628b7fc
 --- /dev/null
 +++ b/src/port/padhub/PadHub.cpp
-@@ -0,0 +1,212 @@
+@@ -0,0 +1,230 @@
 +#include "padhub.h"
 +#include "padhub_client.h"
 +
@@ -177,21 +177,39 @@ index 000000000..bfbe04bf8
 +    if (lobby == nullptr) {
 +        return false;
 +    }
-+    for (const auto& e : lobby->a) {
-+        if (e.str("app") == "Spaghettikart") {
-+            continue;
++    // A running game's lobby first, then the last lobby Pad-Hub kept from a game
++    // that has closed (this game's own included, so a restart keeps the players).
++    for (int pass = 0; pass < 2; pass++) {
++        for (const auto& e : lobby->a) {
++            const Json* k = e.get("kept");
++            bool kept = k != nullptr && k->t == Json::Bool && k->b;
++            if (kept != (pass == 1) || (!kept && e.str("app") == "Spaghettikart")) {
++                continue;
++            }
++            bool match = (!pad.path.empty() && e.str("path") == pad.path) ||
++                         (!pad.serial.empty() && e.str("serial") == pad.serial) ||
++                         (!padId.empty() && e.str("pad") == padId);
++            if (!match) {
++                continue;
++            }
++            int n = (int) e.num("player", -1);
++            if (n < 1) {
++                return false;
++            }
++            *player = n;
++            // This game's name for them: the People page link, else the entry's profile.
++            *profile = e.str("profile");
++            std::string person = e.str("person");
++            if (const Json* people = sClient.State().get("people"); people != nullptr && !person.empty()) {
++                for (const auto& pp : people->a) {
++                    const Json* pr = pp.get("profiles");
++                    if (pp.str("name") == person && pr != nullptr && pr->has("Spaghettikart")) {
++                        *profile = pr->str("Spaghettikart");
++                    }
++                }
++            }
++            return true;
 +        }
-+        bool match = (!pad.path.empty() && e.str("path") == pad.path) || (!padId.empty() && e.str("pad") == padId);
-+        if (!match) {
-+            continue;
-+        }
-+        int n = (int) e.num("player", -1);
-+        if (n < 1) {
-+            return false;
-+        }
-+        *player = n;
-+        *profile = sClient.ProfileFor(pad.path.c_str(), pad.serial.c_str());
-+        return true;
 +    }
 +    return false;
 +}
@@ -314,10 +332,10 @@ index 000000000..8e4f7d384
 +} // namespace PadHub
 diff --git a/src/port/padhub/padhub_client.cpp b/src/port/padhub/padhub_client.cpp
 new file mode 100644
-index 000000000..44fc5dce9
+index 000000000..b2da06bda
 --- /dev/null
 +++ b/src/port/padhub/padhub_client.cpp
-@@ -0,0 +1,405 @@
+@@ -0,0 +1,408 @@
 +#include "padhub_client.h"
 +#include <chrono>
 +#include <string.h>
@@ -531,12 +549,15 @@ index 000000000..44fc5dce9
 +		for ( auto &p : pads->a )
 +			if ( ( sdlPath && *sdlPath && p.str( "path" ) == sdlPath ) || ( serial && *serial && p.str( "serial" ) == serial ) )
 +				padId = p.str( "pad" );
-+	for ( auto &e : lobby->a )
-+	{
-+		if ( e.str( "app" ) == m_app ) continue;
-+		bool match = ( sdlPath && *sdlPath && e.str( "path" ) == sdlPath ) || ( !padId.empty() && e.str( "pad" ) == padId );
-+		if ( match ) return &e;
-+	}
++	// A running game's entry first, then a closed game's kept last lobby.
++	for ( int pass = 0; pass < 2; ++pass )
++		for ( auto &e : lobby->a )
++		{
++			bool kept = e.get( "kept" ) && e.get( "kept" )->t == Json::Bool && e.get( "kept" )->b;
++			if ( kept != ( pass == 1 ) || ( !kept && e.str( "app" ) == m_app ) ) continue;
++			bool match = ( sdlPath && *sdlPath && e.str( "path" ) == sdlPath ) || ( serial && *serial && e.str( "serial" ) == serial ) || ( !padId.empty() && e.str( "pad" ) == padId );
++			if ( match ) return &e;
++		}
 +	return nullptr;
 +}
 +
