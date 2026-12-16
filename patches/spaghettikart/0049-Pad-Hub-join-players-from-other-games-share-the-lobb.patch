@@ -1,4 +1,4 @@
-From 60b083afd4d782df33b2cfcee97f35a320022e78 Mon Sep 17 00:00:00 2001
+From 6f5add93002522ed866dd5f1b2d9ea4e500c0a11 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 15 Dec 2026 15:08:57 +0000
 Subject: [PATCH] Pad-Hub: join players from other games, share the lobby,
@@ -18,17 +18,17 @@ when it runs, and works as before when it doesn't.
   ring lighting the player number (5-8 light two quadrants). Built in; files in
   textures/ with the same names replace them.
 ---
- src/port/padhub/PadHub.cpp           |  230 +
+ src/port/padhub/PadHub.cpp           |  222 +
  src/port/padhub/padhub.h             |   51 +
  src/port/padhub/padhub_client.cpp    |  408 ++
  src/port/padhub/padhub_client.h      |   91 +
  src/port/padhub/padhub_icons.inc     | 7739 ++++++++++++++++++++++++++
  src/port/padhub/padhub_json.cpp      |  248 +
  src/port/padhub/padhub_json.h        |   45 +
- src/port/profiles/Profiles.cpp       |  170 +-
+ src/port/profiles/Profiles.cpp       |  173 +-
  src/port/textures/CustomTextures.cpp |   37 +-
  src/port/textures/custom_textures.h  |   18 +
- 10 files changed, 9033 insertions(+), 4 deletions(-)
+ 10 files changed, 9028 insertions(+), 4 deletions(-)
  create mode 100644 src/port/padhub/PadHub.cpp
  create mode 100644 src/port/padhub/padhub.h
  create mode 100644 src/port/padhub/padhub_client.cpp
@@ -39,10 +39,10 @@ when it runs, and works as before when it doesn't.
 
 diff --git a/src/port/padhub/PadHub.cpp b/src/port/padhub/PadHub.cpp
 new file mode 100644
-index 000000000..49628b7fc
+index 000000000..295a2c6b7
 --- /dev/null
 +++ b/src/port/padhub/PadHub.cpp
-@@ -0,0 +1,230 @@
+@@ -0,0 +1,222 @@
 +#include "padhub.h"
 +#include "padhub_client.h"
 +
@@ -197,17 +197,9 @@ index 000000000..49628b7fc
 +                return false;
 +            }
 +            *player = n;
-+            // This game's name for them: the People page link, else the entry's profile.
-+            *profile = e.str("profile");
-+            std::string person = e.str("person");
-+            if (const Json* people = sClient.State().get("people"); people != nullptr && !person.empty()) {
-+                for (const auto& pp : people->a) {
-+                    const Json* pr = pp.get("profiles");
-+                    if (pp.str("name") == person && pr != nullptr && pr->has("Spaghettikart")) {
-+                        *profile = pr->str("Spaghettikart");
-+                    }
-+                }
-+            }
++            // Names don't travel between games: only this game's own kept lobby
++            // (after a restart) brings its profile back.
++            *profile = e.str("app") == "Spaghettikart" ? e.str("profile") : "";
 +            return true;
 +        }
 +    }
@@ -275,7 +267,7 @@ index 000000000..49628b7fc
 +} // namespace PadHub
 diff --git a/src/port/padhub/padhub.h b/src/port/padhub/padhub.h
 new file mode 100644
-index 000000000..8e4f7d384
+index 000000000..ece5e39d0
 --- /dev/null
 +++ b/src/port/padhub/padhub.h
 @@ -0,0 +1,51 @@
@@ -310,8 +302,8 @@ index 000000000..8e4f7d384
 +// The light bar colour Pad-Hub reports for a pad. False if it doesn't know one.
 +bool LedColor(const std::string& path, unsigned char rgb[3]);
 +
-+// Another game's lobby entry for this pad: its player number (1 = player 1) and
-+// the name to use here (the People page link, else the other game's profile).
++// Another game's lobby entry for this pad: its player number (1 = player 1).
++// profile is only set from this game's own kept lobby; other games' names are not used.
 +bool OtherGamePlayer(const PadInfo& pad, int* player, std::string* profile);
 +
 +struct LobbyPlayer {
@@ -8892,7 +8884,7 @@ index 000000000..97729636c
 +	bool operator!=( const Json &other ) const { return !( *this == other ); }
 +};
 diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
-index f79ac5e03..be236989d 100644
+index f79ac5e03..773f20d3e 100644
 --- a/src/port/profiles/Profiles.cpp
 +++ b/src/port/profiles/Profiles.cpp
 @@ -25,6 +25,7 @@
@@ -8903,7 +8895,7 @@ index f79ac5e03..be236989d 100644
  #ifdef _WIN32
  #ifndef NOMINMAX
  #define NOMINMAX
-@@ -329,6 +330,98 @@ void CycleProfile(Slot& s, int step) {
+@@ -329,6 +330,101 @@ void CycleProfile(Slot& s, int step) {
      play_sound2(SOUND_MENU_CURSOR_MOVE);
  }
  
@@ -8913,8 +8905,8 @@ index f79ac5e03..be236989d 100644
 +// isn't pulled straight back in. Keyed by pad, player number and name.
 +std::vector<std::string> sHubJoined;
 +
-+// Players another game (e.g. GoldenEye) has in its lobby join here too: in the
-+// same place when it's free, with the name Pad-Hub links to them.
++// Players another game (e.g. GoldenEye) has in its lobby join here too, in the
++// same place when it's free. Names aren't taken from other games.
 +void HubAutoJoin() {
 +    if (!PadHub::Connected()) {
 +        return;
@@ -8954,12 +8946,20 @@ index f79ac5e03..be236989d 100644
 +        Slot& s = sSlots[k];
 +        s = Slot{};
 +        s.port = port;
-+        s.profile = name.empty() ? sLastProfileForPort[port] : AddProfile(name);
++        // Only this game's own names come back; otherwise the port's last profile,
++        // with the arrows up to pick one like a normal join.
++        int found = -1;
++        for (int i = 0; i < ProfileCount() && !name.empty(); i++) {
++            if (ProfileName(i) == name) {
++                found = i;
++            }
++        }
++        s.profile = found >= 0 ? found : sLastProfileForPort[port];
 +        if (s.profile < 0 || s.profile >= ProfileCount()) {
 +            s.profile = 0;
 +        }
 +        sLastProfileForPort[port] = s.profile;
-+        s.choosing = false;
++        s.choosing = found < 0 && ProfileCount() > 1;
 +        s.waitRelease = true;
 +        s.joinTimer = 12;
 +        play_sound2(SOUND_MENU_SELECT);
@@ -8990,11 +8990,6 @@ index f79ac5e03..be236989d 100644
 +        return;
 +    }
 +    PadHub::PublishLobby(lobby);
-+    std::vector<std::string> names;
-+    for (int i = 1; i < ProfileCount(); i++) {
-+        names.push_back(ProfileName(i));
-+    }
-+    PadHub::PublishProfiles(names);
 +    int menu = MenuSlot();
 +    PadHub::PublishMenu(menu >= 0 ? menu + 1 : -1);
 +}
@@ -9002,7 +8997,7 @@ index f79ac5e03..be236989d 100644
  // Deletes a profile (never PLAYER); joined players on it go back to PLAYER.
  void DeleteProfile(int index) {
      LoadProfiles();
-@@ -1056,6 +1149,9 @@ void MainMenuInput(OSContPad* pads) {
+@@ -1056,6 +1152,9 @@ void MainMenuInput(OSContPad* pads) {
          }
      }
      sWasOnMain = true;
@@ -9012,7 +9007,7 @@ index f79ac5e03..be236989d 100644
      if (sKb.doneTimer > 0) {
          sKb.doneTimer--;
      }
-@@ -1259,6 +1355,7 @@ extern "C" bool roster_filter_pads(OSContPad* pads) {
+@@ -1259,6 +1358,7 @@ extern "C" bool roster_filter_pads(OSContPad* pads) {
          }
      }
      ReadEdges(pads);
@@ -9020,7 +9015,7 @@ index f79ac5e03..be236989d 100644
      // LAN netplay: every PC's pads arrive in player order; not ours to touch.
      if (Netplay::Get().GetRole() != Netplay::Role::None || couch_lan_mode()) {
          sWasOnMain = false;
-@@ -1332,6 +1429,74 @@ void DrawPad(int x, int y, int w, int h, const u8* c, int alpha) {
+@@ -1332,6 +1432,74 @@ void DrawPad(int x, int y, int w, int h, const u8* c, int alpha) {
      Box(bx - 3, cy, bx - 1, cy + 2, 250, 250, 250, alpha);
  }
  
@@ -9095,7 +9090,7 @@ index f79ac5e03..be236989d 100644
  // A small solid triangle, pointing left (dir -1) or right (dir 1).
  void Arrow(int x, int y, int dir, int r, int g, int b, int a) {
      for (int i = 0; i < 4; i++) {
-@@ -1378,7 +1543,10 @@ extern "C" void roster_render_main_menu(void) {
+@@ -1378,7 +1546,10 @@ extern "C" void roster_render_main_menu(void) {
              continue;
          }
          int grow = s.joinTimer; // pops in

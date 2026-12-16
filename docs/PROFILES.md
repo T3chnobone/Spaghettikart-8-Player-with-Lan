@@ -35,12 +35,13 @@ running the game connects to it by itself; without it nothing changes.
   2 top right, 3 bottom left, 4 bottom right; 5 the top half, 6 the right half,
   7 the bottom half, 8 the left half. (The real pad's ring is lit by Windows.)
 - Players another game has in its Pad-Hub lobby (for example GoldenEye) join the
-  main menu by themselves, in the same player number when it's free, with the
-  name Pad-Hub's People page links to them (the profile is made if it's new).
+  main menu by themselves, in the same player number when it's free. Names don't
+  come across from other games: each player picks their profile with the arrows,
+  like a normal join (after restarting this game, players get their own profile back).
   Pad-Hub keeps a game's last lobby after it closes, so this works when you quit
-  one game and then start this one (and when you restart this one).
-- The game tells Pad-Hub who has joined, their profile and colour, its profile
-  names (for the People page) and who drives the menus.
+  one game and then start this one.
+- The game tells Pad-Hub who has joined, their profile and colour, and who drives
+  the menus.
 
 ## Game modes
 - GRAND PRIX: 1 to 8 players. With 2 players the screen is always split top
