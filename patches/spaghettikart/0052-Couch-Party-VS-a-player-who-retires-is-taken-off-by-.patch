@@ -1,0 +1,508 @@
+From 7be8ea2147f34a5fd6416fa619951d8459bbdc33 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 14:50:19 +0000
+Subject: [PATCH] Couch Party VS: a player who retires is taken off by Lakitu,
+ their screen goes black and they leave the lobby
+
+- RETIRE: the player's Lakitu fishes the kart off the course (as when they
+  fall off); once it has faded away the kart is gone for good and their
+  view is plain black (the race isn't drawn under it any more, and no
+  records list).
+- They're placed last and the race doesn't wait for them (unchanged), and
+  the race music keeps playing for everyone else (func_800CA118 used to
+  stop it).
+- VS: whoever retired leaves the party and the main menu's lobby (and
+  Pad-Hub's) as the race is left: RACE AGAIN / COURSE CHANGE / DRIVER
+  CHANGE go on without them; with fewer than 2 players left it's back to
+  the main menu.
+- Fixes found while hunting a crash after a retire: look_behind_toggle read
+  gControllers past the end for 5-8 player races; the main menu's OK
+  button read before its table when coming back from a race.
+- The log now records each retire, and an uncaught exception's message
+  is written to the log before the game closes.
+---
+ src/code_80005FD0.c                      |  7 +-
+ src/menu_items.c                         |  4 +-
+ src/port/Game.cpp                        | 16 ++++
+ src/port/Game.h                          |  3 +
+ src/port/couch/CouchParty.cpp            | 93 ++++++++++++++++++++++++
+ src/port/couch/couch.h                   |  9 +++
+ src/port/leaderboard/LeaderboardGame.cpp | 26 +------
+ src/port/localplay/localplay_render.c    | 14 +++-
+ src/port/profiles/Profiles.cpp           | 13 ++++
+ src/port/profiles/profiles.h             |  3 +
+ src/racing/race_logic.c                  | 51 ++++++++++++-
+ src/render_objects.c                     |  2 +-
+ src/render_player.c                      |  4 +-
+ 13 files changed, 208 insertions(+), 37 deletions(-)
+
+diff --git a/src/code_80005FD0.c b/src/code_80005FD0.c
+index 4acbb8e30..9220ea7c8 100644
+--- a/src/code_80005FD0.c
++++ b/src/code_80005FD0.c
+@@ -6640,16 +6640,19 @@ void func_80019C50(s32 arg0) {
+ 
+ void look_behind_toggle(s32 cameraIdx) {
+     static bool lookBehindActive[NUM_CAMERAS] = {0};
+-    bool pressed = gControllers[cameraIdx].button & L_CBUTTONS; // button held
++    bool pressed;
+     ScreenContext* screenCtx = NULL;
+ 
+     if (CVarGetInteger("gLookBehind", false) == false) {
+         return;
+     }
+ 
+-    if (cameras[cameraIdx].playerId < 0 || cameras[cameraIdx].playerId >= 4) {
++    // Only the first 4 controllers and players (5-8 player races have more cameras).
++    if ((cameraIdx < 0) || (cameraIdx >= 4) || cameras[cameraIdx].playerId < 0 ||
++        cameras[cameraIdx].playerId >= 4) {
+         return;
+     }
++    pressed = gControllers[cameraIdx].button & L_CBUTTONS; // button held
+ 
+     // Get the screen context
+     screenCtx = &gScreenContexts[cameras[cameraIdx].playerId];
+diff --git a/src/menu_items.c b/src/menu_items.c
+index 457751c80..76b95c2f4 100644
+--- a/src/menu_items.c
++++ b/src/menu_items.c
+@@ -10829,7 +10829,9 @@ void update_ok_menu_item(MenuItem* arg0) {
+             var_v0 = -1;
+             break;
+         case MENU_ITEM_UI_OK:
+-            var_v0 = D_800F0CA0[gMainMenuSelection - 1];
++            // Not below the table (gMainMenuSelection can be 0 for a frame
++            // coming back from a race to the main menu).
++            var_v0 = (gMainMenuSelection >= 1) ? D_800F0CA0[gMainMenuSelection - 1] : -1;
+             break;
+         case COURSE_SELECT_OK:
+             var_v0 = D_800F0CA0[gSubMenuSelection + 11];
+diff --git a/src/port/Game.cpp b/src/port/Game.cpp
+index 51329449d..95bc3eb2f 100644
+--- a/src/port/Game.cpp
++++ b/src/port/Game.cpp
+@@ -737,6 +737,17 @@ void CM_ActivateFinalLapLakitu(s32 playerId) {
+     }
+ }
+ 
++bool CM_RetireLakitu(s32 playerId) {
++    if ((gDemoMode) || (gGamestate == CREDITS_SEQUENCE)) {
++        return false;
++    }
++    if (OLakitu* lakitu = FindLakitu(playerId)) {
++        lakitu->func_800797AC(playerId); // the fishing Lakitu, which then lifts the kart
++        return true;
++    }
++    return false;
++}
++
+ void CM_ActivateReverseLakitu(s32 playerId) {
+     if ((gDemoMode) || (gGamestate == CREDITS_SEQUENCE)) {
+         return;
+@@ -1093,6 +1104,11 @@ extern "C"
+             }
+         }
+         fprintf(stderr, "\n*** Fatal error: %s ***\n", what.c_str());
++        // Into the log too, so a crash report says what happened.
++        SPDLOG_CRITICAL("Fatal error (uncaught exception): {}", what);
++        if (auto logger = spdlog::default_logger()) {
++            logger->flush();
++        }
+         MessageBoxA(nullptr, ("SpaghettiKart stopped with an error:\n\n" + what).c_str(), "SpaghettiKart",
+                     MB_OK | MB_ICONERROR | MB_TOPMOST);
+         std::abort();
+diff --git a/src/port/Game.h b/src/port/Game.h
+index 8aa8d47c1..a66284e11 100644
+--- a/src/port/Game.h
++++ b/src/port/Game.h
+@@ -72,6 +72,9 @@ void CM_ActivateFinishLakitu(s32 playerId);
+ void CM_ActivateSecondLapLakitu(s32 playerId);
+ void CM_ActivateFinalLapLakitu(s32 playerId);
+ void CM_ActivateReverseLakitu(s32 playerId);
++// Couch Party RETIRE: the player's Lakitu comes to take the kart off the
++// course (as when they fall off). False if they have no Lakitu.
++bool CM_RetireLakitu(s32 playerId);
+ 
+ void CM_DrawActors(Camera* camera);
+ void CM_DrawStaticMeshActors();
+diff --git a/src/port/couch/CouchParty.cpp b/src/port/couch/CouchParty.cpp
+index 5d0a8e513..61d761214 100644
+--- a/src/port/couch/CouchParty.cpp
++++ b/src/port/couch/CouchParty.cpp
+@@ -81,6 +81,11 @@ constexpr int kTrialTimeoutTicks = 60 * 60; // a minute after the first finish
+ // Race tracking.
+ std::vector<int> sFinishOrder;
+ std::vector<int> sRetired; // gave up from the pause menu (RETIRE)
++std::vector<int> sGone;    // retired, and Lakitu has taken their kart off the course
++std::array<int, kMaxPlayers> sRetireTicks{};
++// VS: the controller ports of players who retired. They leave the lobby (as
++// if they'd pressed B on the main menu) once the race is left.
++std::vector<int> sLeftPorts;
+ std::vector<int> sEliminated;
+ 
+ enum class Pending { None, Result };
+@@ -630,6 +635,8 @@ extern "C" void couch_on_setup_race(void) {
+     sTrialWaitTicks = 0;
+     sFinishOrder.clear();
+     sRetired.clear();
++    sGone.clear();
++    sRetireTicks.fill(0);
+     sEliminated.clear();
+     sResults = Results{};
+     sResultsReady = false;
+@@ -795,7 +802,93 @@ extern "C" bool couch_player_retired(s32 playerId) {
+ extern "C" void couch_mark_retired(s32 playerId) {
+     if (std::find(sRetired.begin(), sRetired.end(), playerId) == sRetired.end()) {
+         sRetired.push_back(playerId);
++        if (playerId >= 0 && playerId < kMaxPlayers) {
++            sRetireTicks[playerId] = 0;
++        }
++        // VS: they leave the lobby too. Not in LAN GAME (the session decides
++        // who plays) or PLAYER TEST (nobody joined).
++        if (gModeSelection == VERSUS && !sLanMode && playerId >= 0 && playerId < sCount && sPorts[playerId] >= 0 &&
++            std::find(sLeftPorts.begin(), sLeftPorts.end(), sPorts[playerId]) == sLeftPorts.end()) {
++            sLeftPorts.push_back(sPorts[playerId]);
++        }
++    }
++}
++
++extern "C" bool couch_player_gone(s32 playerId) {
++    return couch_player_retired(playerId) && std::find(sGone.begin(), sGone.end(), playerId) != sGone.end();
++}
++
++extern "C" void couch_mark_gone(s32 playerId) {
++    if (std::find(sGone.begin(), sGone.end(), playerId) == sGone.end()) {
++        sGone.push_back(playerId);
++    }
++}
++
++extern "C" s32 couch_retire_ticks(s32 playerId) {
++    if (playerId < 0 || playerId >= kMaxPlayers) {
++        return 0;
++    }
++    return ++sRetireTicks[playerId];
++}
++
++// Takes the players who retired from a VS race out of the party and the main
++// menu's lobby, as if they had left. Called as the race is left (race again,
++// change course, change drivers or quit). False if fewer than 2 players are
++// left, so the caller goes back to the main menu instead.
++extern "C" bool couch_drop_leavers(void) {
++    if (sLeftPorts.empty()) {
++        return true;
++    }
++    std::vector<int> ports = sLeftPorts;
++    sLeftPorts.clear();
++    if (!gCouchParty || sLanMode || !sCommitted) {
++        return true;
++    }
++    for (int port : ports) {
++        roster_leave_port(port); // gone from the main menu's joined pads (and Pad-Hub's lobby)
++        int k = SlotForPort(port);
++        if (k >= 0) {
++            // The character screen's slots: the players after them move up.
++            for (int i = k; i < kMaxPlayers - 1; i++) {
++                sSlotPort[i] = sSlotPort[i + 1];
++                gCharacterGridSelections[i] = gCharacterGridSelections[i + 1];
++                gCharacterGridIsSelected[i] = gCharacterGridIsSelected[i + 1];
++                gCharacterSelections[i] = gCharacterSelections[i + 1];
++            }
++            sSlotPort[kMaxPlayers - 1] = -1;
++            gCharacterGridSelections[kMaxPlayers - 1] = 0;
++            gCharacterGridIsSelected[kMaxPlayers - 1] = false;
++        }
++        int p = -1;
++        for (int i = 0; i < sCount; i++) {
++            if (sPorts[i] == port) {
++                p = i;
++                break;
++            }
++        }
++        if (p < 0) {
++            continue;
++        }
++        // The race roster: the players after them move up, with their
++        // characters, wins and places.
++        for (int i = p; i < kMaxPlayers - 1; i++) {
++            sPorts[i] = sPorts[i + 1];
++            sCharacters[i] = sCharacters[i + 1];
++            sWins[i] = sWins[i + 1];
++            sPlaces[i] = sPlaces[i + 1];
++        }
++        sPorts[kMaxPlayers - 1] = -1;
++        sCharacters[kMaxPlayers - 1] = kMaxPlayers - 1;
++        sWins[kMaxPlayers - 1] = 0;
++        sPlaces[kMaxPlayers - 1] = {};
++        sCount--;
++        SPDLOG_INFO("[Couch] the player on controller {} retired and left; {} players left", port, sCount);
++    }
++    if (sCount >= 2) {
++        StockResultsData(); // the stock 2-4 player tallies follow the new order
++        ApplyRoster();
+     }
++    return sCount >= 2;
+ }
+ 
+ extern "C" bool couch_race_all_done(bool allButOne) {
+diff --git a/src/port/couch/couch.h b/src/port/couch/couch.h
+index 05e1d808a..0fc673d5d 100644
+--- a/src/port/couch/couch.h
++++ b/src/port/couch/couch.h
+@@ -70,6 +70,15 @@ const char* couch_player_name(s32 playerId);
+ // RETIRE from the pause menu: the player's race is over and the rest go on.
+ bool couch_player_retired(s32 playerId);
+ void couch_mark_retired(s32 playerId);
++// Retired, and Lakitu has taken their kart off the course: their view is black.
++bool couch_player_gone(s32 playerId);
++void couch_mark_gone(s32 playerId);
++// Game ticks since the player retired (counts up by one each call).
++s32 couch_retire_ticks(s32 playerId);
++// VS: players who retired leave the party and the main menu's lobby, as if
++// they had left. Called as the race is left; false if fewer than 2 players
++// are left (then it's back to the main menu).
++bool couch_drop_leavers(void);
+ // Everyone (or all but one) has finished or retired.
+ bool couch_race_all_done(bool allButOne);
+ // The pause menu for this player is just RETIRE (they don't drive the menus).
+diff --git a/src/port/leaderboard/LeaderboardGame.cpp b/src/port/leaderboard/LeaderboardGame.cpp
+index 93a05218d..d439016d4 100644
+--- a/src/port/leaderboard/LeaderboardGame.cpp
++++ b/src/port/leaderboard/LeaderboardGame.cpp
+@@ -579,35 +579,13 @@ extern "C" void leaderboard_render_race(void) {
+ 
+ // 2-8 player Time Trial: once a player crosses the line, the course's best
+ // times and best lap over their own view, updated as the others finish.
+-// A retired player's view: the track's records and nothing else.
++// A retired player's view once Lakitu has taken their kart away: black.
+ static void RenderRetiredView() {
+-    std::string track = CurrentTrack();
+-    const Board* board = track.empty() ? nullptr : GetStore().Get(track);
+     gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 320, 240, 0, 0, 0, 255);
+-    TextCentered(160, 30, Printable(TrackDisplayName(track)), TEXT_GREEN, 0.85f);
+-    TextCentered(160, 48, "BEST RECORDS", TEXT_YELLOW, 0.65f);
+-    int y = 82;
+-    int shown = 0;
+-    if (board != nullptr) {
+-        for (size_t i = 0; i < board->entries.size() && shown < 5; i++, shown++, y += 18) {
+-            const Entry& e = board->entries[i];
+-            Text(42, y, std::to_string(i + 1), TEXT_GREEN, 0.75f);
+-            Text(62, y, Printable(e.name), TEXT_GREEN, 0.75f);
+-            TextRight(280, y, FormatTime(e.timeCs), TEXT_GREEN, 0.75f);
+-        }
+-    }
+-    if (shown == 0) {
+-        TextCentered(160, 120, "NO TIMES SAVED", TEXT_GREEN, 0.75f);
+-    }
+-    if (board != nullptr && board->bestLap.timeCs > 0) {
+-        Text(42, 206, "BEST LAP", TEXT_YELLOW, 0.65f);
+-        Text(130, 206, Printable(board->bestLap.name), TEXT_GREEN, 0.65f);
+-        TextRight(280, 206, FormatTime(board->bestLap.timeCs), TEXT_GREEN, 0.65f);
+-    }
+ }
+ 
+ extern "C" void leaderboard_render_view(s32 player) {
+-    if (gGamestate == RACING && couch_player_retired(player)) {
++    if (gGamestate == RACING && couch_player_gone(player)) {
+         RenderRetiredView();
+         return;
+     }
+diff --git a/src/port/localplay/localplay_render.c b/src/port/localplay/localplay_render.c
+index f7fda4117..b9009f687 100644
+--- a/src/port/localplay/localplay_render.c
++++ b/src/port/localplay/localplay_render.c
+@@ -582,10 +582,16 @@ void localplay_render_views(void) {
+         }
+ 
+         gsSPSetFB(gDisplayListHead++, fb);
+-        render_screens(screen, RENDER_SCREEN_MODE_1P_PLAYER_ONE, 0, p);
+-        func_800591B4(); // minimap and other overlays, per view
+-        render_name_tags(p);
+-        leaderboard_render_view(p); // finished: the course's best times over this view
++        if (couch_player_gone(p)) {
++            // Retired, and Lakitu has taken the kart away: a black screen,
++            // with nothing of the race drawn underneath.
++            leaderboard_render_view(p);
++        } else {
++            render_screens(screen, RENDER_SCREEN_MODE_1P_PLAYER_ONE, 0, p);
++            func_800591B4(); // minimap and other overlays, per view
++            render_name_tags(p);
++            leaderboard_render_view(p); // finished: the course's best times over this view
++        }
+         hud_split_end(p, count);
+         gsSPResetFB(gDisplayListHead++);
+         drawn[v] = 1;
+diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
+index 773f20d3e..9ade82bb3 100644
+--- a/src/port/profiles/Profiles.cpp
++++ b/src/port/profiles/Profiles.cpp
+@@ -1275,6 +1275,19 @@ void MainMenuInput(OSContPad* pads) {
+ 
+ // ------------------------------------------------------------------ C API
+ 
++extern "C" void roster_leave_port(s32 port) {
++    int k = SlotOfPort(port);
++    if (k < 0) {
++        return;
++    }
++    sSlots[k] = Slot{};
++    int menu = MenuSlot();
++    if (menu >= 0) {
++        sSlots[menu].waitRelease = true; // a new player may drive the menus: hands off first
++    }
++    SPDLOG_INFO("[Profiles] the player on controller {} left the lobby", port);
++}
++
+ extern "C" s32 roster_count(void) {
+     return JoinedCount();
+ }
+diff --git a/src/port/profiles/profiles.h b/src/port/profiles/profiles.h
+index 1576e784d..96d360e7b 100644
+--- a/src/port/profiles/profiles.h
++++ b/src/port/profiles/profiles.h
+@@ -23,6 +23,9 @@ extern "C" {
+ 
+ // Joined players, in player order (slot order, gaps closed).
+ s32 roster_count(void);
++// Whoever joined with controller `port` leaves (as if they'd pressed B on the
++// main menu). Nothing happens if nobody joined with it.
++void roster_leave_port(s32 port);
+ // Controller port of joined player `index` (0 = drives the menus), or -1.
+ s32 roster_port(s32 index);
+ // Profile name of joined player `index` ("PLAYER" if out of range).
+diff --git a/src/racing/race_logic.c b/src/racing/race_logic.c
+index 067588ec7..cf5b658b9 100644
+--- a/src/racing/race_logic.c
++++ b/src/racing/race_logic.c
+@@ -501,14 +501,25 @@ void race_retire_player(s32 i) {
+         return;
+     }
+     couch_mark_retired(i);
++    LUSLOG_INFO("[Couch] player %d retired", i + 1);
+     if (gModeSelection == BATTLE) {
+         gPlayerBalloonCount[i] = -1; // out on the next update, like losing the last balloon
+         return;
+     }
+     func_8028EEF0(i);
+-    // Off the course: not drawn, and nobody can bump into the kart.
+-    player->type |= PLAYER_CPU | PLAYER_INVISIBLE_OR_BOMB;
+-    func_800CA118((u8) i);
++    player->type |= PLAYER_CPU;
++    // Lakitu comes and takes the kart off the course, as when someone falls
++    // off; once it has faded away it's gone for good (race_retired_tick).
++    if (!(player->lakituProps & (HELD_BY_LAKITU | LAKITU_SCENE))) {
++        func_80090778(player);
++        if (!CM_RetireLakitu(i)) {
++            func_80090868(player); // no Lakitu for this player: lifted all the same
++        }
++    }
++    // Only this player's engine sounds stop. (func_800CA118 would also stop the
++    // music for everyone still racing.)
++    D_800EA0EC[i] = 1;
++    D_800E9EA4[i] = 1;
+     switch (gModeSelection) {
+         case VERSUS:
+             if (couch_race_all_done(true) && (gRaceState == RACE_IN_PROGRESS)) {
+@@ -542,10 +553,31 @@ void race_retire_player(s32 i) {
+     }
+ }
+ 
++// Couch Party: a retired player's kart is gone once Lakitu has lifted it and
++// it has faded out (or after a few seconds, whatever Lakitu was doing).
++static void race_retired_tick(void) {
++    s32 i;
++
++    for (i = 0; i < NUM_PLAYERS; i++) {
++        Player* player = &gPlayers[i];
++        if (!couch_player_retired(i) || couch_player_gone(i)) {
++            continue;
++        }
++        if (((player->lakituProps & (HELD_BY_LAKITU | LAKITU_SCENE)) && (player->unk_222 >= 2)) ||
++            (couch_retire_ticks(i) > 60 * 5)) {
++            // Off the course: not drawn, and nobody can bump into the kart.
++            player->type |= PLAYER_INVISIBLE_OR_BOMB;
++            couch_mark_gone(i);
++        }
++    }
++}
++
+ void func_8028EF28(void) {
+     s16 currentPosition;
+     s32 i;
+ 
++    race_retired_tick();
++
+     for (i = 0; i < NUM_PLAYERS; i++) {
+         Player* player = &gPlayers[i];
+ 
+@@ -1177,6 +1209,7 @@ UNUSED void func_80290314(void) {
+ 
+ // Quit
+ void func_80290338(void) {
++    couch_drop_leavers(); // VS: whoever retired leaves the lobby
+     gIsInQuitToMenuTransition = 1;
+     gQuitToMenuTransitionCounter = 5;
+     gGotoMode = MAIN_MENU_FROM_QUIT;
+@@ -1185,6 +1218,10 @@ void func_80290338(void) {
+ 
+ // Driver Change
+ void func_80290360(void) {
++    if (!couch_drop_leavers()) {
++        func_80290338(); // fewer than 2 players left: back to the main menu
++        return;
++    }
+     gIsInQuitToMenuTransition = 1;
+     gQuitToMenuTransitionCounter = 5;
+     gGotoMode = PLAYER_SELECT_MENU_FROM_QUIT;
+@@ -1193,6 +1230,10 @@ void func_80290360(void) {
+ 
+ // Course Change
+ void func_80290388(void) {
++    if (!couch_drop_leavers()) {
++        func_80290338(); // fewer than 2 players left: back to the main menu
++        return;
++    }
+     gIsInQuitToMenuTransition = 1;
+     gQuitToMenuTransitionCounter = 5;
+     gGotoMode = COURSE_SELECT_MENU_FROM_QUIT;
+@@ -1201,6 +1242,10 @@ void func_80290388(void) {
+ 
+ // Retry
+ void func_802903B0(void) {
++    if (!couch_drop_leavers()) {
++        func_80290338(); // fewer than 2 players left: back to the main menu
++        return;
++    }
+     gIsInQuitToMenuTransition = 1;
+     gQuitToMenuTransitionCounter = 5;
+     gGotoMode = RACING;
+diff --git a/src/render_objects.c b/src/render_objects.c
+index de13c8690..d4c8970bc 100644
+--- a/src/render_objects.c
++++ b/src/render_objects.c
+@@ -2699,7 +2699,7 @@ void draw_minimap_character(s32 arg0, s32 playerId, s32 characterId) {
+     s32 center = 0;
+     Player* player = &gPlayerOne[playerId];
+ 
+-    if (couch_player_retired(playerId)) {
++    if (couch_player_gone(playerId)) {
+         return; // retired: off the course, off the map
+     }
+     if (player->type & (1 << 15)) {
+diff --git a/src/render_player.c b/src/render_player.c
+index f0a1d8357..1d4a796f7 100644
+--- a/src/render_player.c
++++ b/src/render_player.c
+@@ -1702,8 +1702,8 @@ void render_player(Player* player, s8 playerId, s8 screenId) {
+     // TIME TRIAL, 2-8 players: everyone starts on the same spot, so the
+     // others' ghosts only show once they have left the start line.
+     hideGhost = couch_ghost_race() && (playerId != netrace_view_player()) && !couch_ghost_left_start(playerId);
+-    // Retired players are off the course.
+-    hideGhost = hideGhost || couch_player_retired(playerId);
++    // Retired players are off the course once Lakitu has taken them.
++    hideGhost = hideGhost || couch_player_gone(playerId);
+     if (!hideGhost && (temp_t1 == (player->unk_002 & temp_t1)) && (player->collision.surfaceDistance[2] <= 50.0f) &&
+         (player->surfaceType != ICE)) {
+         if ((player->effects & BOO_EFFECT) == BOO_EFFECT) {
+-- 
+2.43.0
+

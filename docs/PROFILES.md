@@ -100,11 +100,14 @@ running the game connects to it by itself; without it nothing changes.
 - Anyone can pause. The top of the screen, in the middle, shows whose profile
   paused the game.
 - The player who drives the main menu gets the full pause menu, including quit.
-- Everyone else gets just RETIRE: A, then A again to confirm (B says no),
-  retires and the others carry on; START or
-  B goes back to the race. A retired player's kart leaves the course (it isn't
-  drawn, can't be bumped and is off the map; in a battle their balloons go),
-  their screen shows only the track's records, and they are placed last.
+- Everyone else gets the same pause screen with CONTINUE GAME and RETIRE.
+  RETIRE ends that player's race and the others carry on. Lakitu comes and
+  lifts their kart off the course; once it has faded away it's gone (not
+  drawn, can't be bumped, off the map; in a battle their balloons go), their
+  screen goes black, and they are placed last. The race doesn't wait for them.
+- In VS, a player who retires also leaves the lobby, as if they'd left on the
+  main menu: RACE AGAIN, COURSE CHANGE and DRIVER CHANGE carry on without
+  them, and if fewer than 2 players are left it's back to the main menu.
 
 ## Button prompts
 - Every on-screen "press" hint shows a button picture: the four face buttons as
