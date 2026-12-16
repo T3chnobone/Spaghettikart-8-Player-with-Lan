@@ -9,7 +9,7 @@ An unofficial build of [SpaghettiKart](https://github.com/HarbourMasters/Spaghet
 - **Time Trial records with names**: every best time and best lap is saved under the profile that set it, and the records screens show the profile name instead of the driver. Your fastest run on each track is kept as your ghost automatically; **SAVE GHOST** saves any run, on every track (no more 2-file limit). Pick whose ghost to race on the course select.
 - **New DATA page**: a carousel of all 16 tracks with a big track picture, the record and best lap, flashing arrows and the top times.
 - **Split-screen HUD like the original game** for 2 and 3-4 players, a pointer and name tag over every other player's kart, and every player can zoom their own camera.
-- **Pause for everyone**: the main player gets the full pause menu, anyone else can retire on their own.
+- **Pause for everyone**: every player gets the same pause screen. The main player has the full menu; anyone else picks CONTINUE GAME or RETIRE (their race ends, the others go on).
 - **VIDEO SETTINGS in the game's Options**: resolution, GRAPHICS (REGULAR, HD or 4K texture pack), anti-aliasing, full screen, span monitors, VSync and renderer.
 - **The setup downloads GhostlyDark's MK64 Reloaded HD and 4K texture packs** (optional).
 - **Button pictures** on every on-screen hint, in Mario's colours.
