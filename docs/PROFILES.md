@@ -4,6 +4,9 @@
 - The player who presses START on the title screen gets SELECT PROFILE first:
   Up/Down, A picks a profile (or CREATE PROFILE / REMOVE PROFILE), B carries on
   with the profile shown as IN USE. Then the main menu.
+  The profile screens (SELECT PROFILE, CREATE PROFILE, REMOVE PROFILE) look
+  like the pause menu: the menus darkened, the choices in yellow, the chosen
+  one in rainbow colours with the pause menu's spinning cube beside it.
 - Press START (or A) on a controller to join. Up to 8 players.
 - Each player gets a small pad in their colour along the bottom of the screen,
   player 1 on the right: blue, red, orange, green, purple, pink, turquoise, brown.
