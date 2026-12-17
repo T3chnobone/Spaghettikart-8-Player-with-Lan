@@ -26,8 +26,8 @@
 ## Pad-Hub
 The game works with [Pad-Hub](https://github.com/T3chnobone/Pad-Hub). When Pad-Hub is
 running the game connects to it by itself; without it nothing changes.
-- While the game is connected, PAD HUB CONNECTED shows in the bottom left of the
-  main menu.
+- The bottom left of the main menu shows PAD HUB CONNECTED (green) or PAD HUB NOT
+  CONNECTED (red).
 - Each joined player's pad picture is Pad-Hub's picture of the pad they hold
   (Xbox 360, Xbox One, PS4 or PS5; other pads use the Xbox 360 picture), the size of
   the old pad, with the white plastic in the player's colour.
