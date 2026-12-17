@@ -1,0 +1,837 @@
+From 493633f5e2b219bef36ccf2b89766ffd3d77e733 Mon Sep 17 00:00:00 2001
+From: b <a@b>
+Date: Wed, 16 Dec 2026 19:24:08 +0000
+Subject: [PATCH] Kart pictures load before each race behind a LOADING screen
+ (replaces the background loading)
+
+With an HD texture pack each of a kart's ~1,200 pictures (every angle, tilt
+and wheel frame) is a big image read from the pack the first time it is drawn.
+Bumps, jumps and spins need pictures that haven't been drawn yet, so the race
+stalled. The earlier fix loaded those pictures in the background mid-race; it
+is removed.
+
+Now, when a race is set up, every picture of every driver in the race is
+loaded on the resource threads, in pack order (fewer seeks on a hard disk),
+while a LOADING screen shows: the word LOADING, faint, uncovered from the left
+as the pictures load. The race starts once they're all in memory. Pictures stay
+loaded, so the next race with the same drivers starts straight away.
+
+If free memory drops below 1 GB while loading (4K packs with many drivers),
+the pictures of drivers who aren't in this race are let go first; if it's
+still low, the rest load during the race as before.
+
+LAN: each PC's "still loading" note travels with its controller input, and
+every PC waits until no PC is loading, so all PCs start the race on the same
+frame.
+---
+ src/code_800029B0.c                      |   2 +
+ src/kart_dma.c                           |  99 ++++++++---
+ src/kart_dma.h                           |   3 +
+ src/main.c                               |   5 +
+ src/port/netplay/Netplay.cpp             |  24 +++
+ src/port/netplay/Netplay.h               |   3 +
+ src/port/textures/KartTexturePreload.cpp | 217 +++++++++++++++++++++++
+ src/port/textures/KartTexturePreload.h   |  42 +++++
+ src/port/textures/KartTextureStream.cpp  |  80 ---------
+ src/port/textures/KartTextureStream.h    |  26 ---
+ src/port/textures/kart_preload.c         | 114 ++++++++++++
+ 11 files changed, 486 insertions(+), 129 deletions(-)
+ create mode 100644 src/port/textures/KartTexturePreload.cpp
+ create mode 100644 src/port/textures/KartTexturePreload.h
+ delete mode 100644 src/port/textures/KartTextureStream.cpp
+ delete mode 100644 src/port/textures/KartTextureStream.h
+ create mode 100644 src/port/textures/kart_preload.c
+
+diff --git a/src/code_800029B0.c b/src/code_800029B0.c
+index 7f9830bbc..89b5a8ee8 100644
+--- a/src/code_800029B0.c
++++ b/src/code_800029B0.c
+@@ -33,6 +33,7 @@
+ #include <assets/models/tracks/moo_moo_farm/moo_moo_farm_data.h>
+ #include "port/Game.h"
+ #include "engine/CoreMath.h"
++#include "port/textures/KartTexturePreload.h"
+ 
+ extern s32 D_802BA038;
+ extern s16 D_802BA048;
+@@ -242,6 +243,7 @@ void setup_race(void) {
+     CM_CleanCameras();
+     spawn_players_and_cameras();
+     load_kart_textures();
++    kart_preload_on_setup_race(); // every driver's kart pictures, behind a LOADING screen
+     init_hud();
+     gRaceState = RACE_INIT;
+     gNumSpawnedShells = 0;
+diff --git a/src/kart_dma.c b/src/kart_dma.c
+index fc7996640..8f3aae871 100644
+--- a/src/kart_dma.c
++++ b/src/kart_dma.c
+@@ -14,7 +14,6 @@
+ #include <assets/textures/karts/wario_kart.h>
+ #include <assets/textures/karts/donkeykong_kart.h>
+ #include "render_player.h"
+-#include "port/textures/KartTextureStream.h"
+ 
+ // Seemingly the largest compressed size for a frame for a given character
+ // They seem slightly oversized too, either an alignemnt or safety thing
+@@ -584,6 +583,68 @@ u8** gKartTextureTumbles[] = {
+     gKartDKTumble,    gKartWarioTumble, gKartPeachTumble, gKartBowserTumble,
+ };
+ 
++// Every picture of each driver's kart (all angles, tilts, wheel frames and
++// spin-outs), so they can be loaded before a race (see KartTexturePreload).
++typedef struct {
++    kart_texture_t* pictures;
++    s32 count;
++    s32 wheels; // 4: each entry has a picture per wheel frame; 0: each entry is one picture (spin-outs)
++} KartPictureGroup;
++
++#define KART_PICTURE_GROUP(var, n) { var##Group##n, ARRAY_COUNT(var##Group##n), 4 }
++#define DECLARE_KART_PICTURE_GROUPS(var)                                                                        \
++    static const KartPictureGroup var##PictureGroups[] = {                                                      \
++        KART_PICTURE_GROUP(var, 0),  KART_PICTURE_GROUP(var, 1),  KART_PICTURE_GROUP(var, 2),                   \
++        KART_PICTURE_GROUP(var, 3),  KART_PICTURE_GROUP(var, 4),  KART_PICTURE_GROUP(var, 5),                   \
++        KART_PICTURE_GROUP(var, 6),  KART_PICTURE_GROUP(var, 7),  KART_PICTURE_GROUP(var, 8),                   \
++        KART_PICTURE_GROUP(var, 9),  KART_PICTURE_GROUP(var, 10), KART_PICTURE_GROUP(var, 11),                  \
++        KART_PICTURE_GROUP(var, 12), KART_PICTURE_GROUP(var, 13), KART_PICTURE_GROUP(var, 14),                  \
++        KART_PICTURE_GROUP(var, 15), KART_PICTURE_GROUP(var, 16), KART_PICTURE_GROUP(var, 17),                  \
++        { var##Tumble, ARRAY_COUNT(var##Tumble), 0 },                                                           \
++    };
++
++DECLARE_KART_PICTURE_GROUPS(gKartMario)
++DECLARE_KART_PICTURE_GROUPS(gKartLuigi)
++DECLARE_KART_PICTURE_GROUPS(gKartYoshi)
++DECLARE_KART_PICTURE_GROUPS(gKartToad)
++DECLARE_KART_PICTURE_GROUPS(gKartDK)
++DECLARE_KART_PICTURE_GROUPS(gKartWario)
++DECLARE_KART_PICTURE_GROUPS(gKartPeach)
++DECLARE_KART_PICTURE_GROUPS(gKartBowser)
++
++// Same order as gKartTextureTable0 (the character id).
++static const KartPictureGroup* const sKartPictureGroups[] = {
++    gKartMarioPictureGroups, gKartLuigiPictureGroups, gKartYoshiPictureGroups, gKartToadPictureGroups,
++    gKartDKPictureGroups,    gKartWarioPictureGroups, gKartPeachPictureGroups, gKartBowserPictureGroups,
++};
++
++s32 kart_texture_paths(s32 characterId, const char** out, s32 max) {
++    s32 n = 0;
++    if ((characterId < 0) || (characterId >= (s32) ARRAY_COUNT(sKartPictureGroups))) {
++        return 0;
++    }
++    for (s32 g = 0; g < (s32) ARRAY_COUNT(gKartMarioPictureGroups); g++) {
++        const KartPictureGroup* group = &sKartPictureGroups[characterId][g];
++        for (s32 i = 0; i < group->count; i++) {
++            if (group->wheels == 0) {
++                // A spin-out frame is one picture (the entry is its path).
++                if (n < max) {
++                    out[n] = (const char*) group->pictures[i];
++                }
++                n++;
++                continue;
++            }
++            for (s32 wheel = 0; wheel < group->wheels; wheel++) {
++                if (n < max) {
++                    out[n] = (const char*) group->pictures[i][wheel];
++                }
++                n++;
++            }
++        }
++    }
++    return n; // may repeat a picture: groups share frames
++}
++
+ u8* gKartPalettes[] = {
+     (u8*) gKartMarioPalette, (u8*) gKartLuigiPalette, (u8*) gKartYoshiPalette, (u8*) gKartToadPalette,
+     (u8*) gKartDKPalette,    (u8*) gKartWarioPalette, (u8*) gKartPeachPalette, (u8*) gKartBowserPalette,
+@@ -611,29 +672,25 @@ void load_kart_texture(Player* player, s8 playerId, s8 screenId, s8 screenId2, s
+         if (player->animFrameSelector[screenId] != 0) {
+             osInvalDCache(&gEncodedKartTexture[index][screenId2][playerId], D_800DDEB0[player->characterId]);
+             gEncodedKartTexture[index][screenId2][playerId].unk_00 =
+-                kart_texture_stream(&gEncodedKartTexture[index][screenId2][playerId], player->characterId,
+-                                (const char*) gKartTextureTable1[player->characterId][player->animGroupSelector[screenId]]
+-                                                [player->animFrameSelector[screenId]][wheelid]);
++                (const char*) gKartTextureTable1[player->characterId][player->animGroupSelector[screenId]]
++                                                [player->animFrameSelector[screenId]][wheelid];
+         } else {
+             osInvalDCache(&gEncodedKartTexture[index][screenId2][playerId], D_800DDEB0[player->characterId]);
+             gEncodedKartTexture[index][screenId2][playerId].unk_00 =
+-                kart_texture_stream(&gEncodedKartTexture[index][screenId2][playerId], player->characterId,
+-                                (const char*) gKartTextureTable0[player->characterId][player->animGroupSelector[screenId]]
+-                                                [player->animFrameSelector[screenId]][wheelid]);
++                (const char*) gKartTextureTable0[player->characterId][player->animGroupSelector[screenId]]
++                                                [player->animFrameSelector[screenId]][wheelid];
+         }
+     } else if (((temp & 0x400) == 0x400) || ((temp & 0x01000000) == 0x01000000) ||
+                ((temp & 0x02000000) == 0x02000000) || ((temp & 0x10000) == 0x10000)) {
+         osInvalDCache(&gEncodedKartTexture[index][screenId2][playerId], 0x780U);
+ // player->unk_0A8 >> 8 converts an 8.8 fixed-point animation frame to a whole number.
+         gEncodedKartTexture[index][screenId2][playerId].unk_00 =
+-            kart_texture_stream(&gEncodedKartTexture[index][screenId2][playerId], player->characterId,
+-                                (const char*) gKartTextureTumbles[player->characterId][player->unk_0A8 >> 8]);
++            (const char*) gKartTextureTumbles[player->characterId][player->unk_0A8 >> 8];
+     } else {
+         osInvalDCache(&gEncodedKartTexture[index][screenId2][playerId], D_800DDEB0[player->characterId]);
+         gEncodedKartTexture[index][screenId2][playerId].unk_00 =
+-            kart_texture_stream(&gEncodedKartTexture[index][screenId2][playerId], player->characterId,
+-                                (const char*) gKartTextureTable0[player->characterId][player->animGroupSelector[screenId]]
+-                                            [player->animFrameSelector[screenId]][wheelid]);
++            (const char*) gKartTextureTable0[player->characterId][player->animGroupSelector[screenId]]
++                                            [player->animFrameSelector[screenId]][wheelid];
+     }
+ }
+ 
+@@ -647,29 +704,25 @@ void load_kart_texture_non_blocking(Player* player, s8 arg1, s8 arg2, s8 arg3, s
+         if (player->animFrameSelector[arg2] != 0) {
+             osInvalDCache(&gEncodedKartTexture[arg4][arg3][arg1], D_800DDEB0[player->characterId]);
+             gEncodedKartTexture[arg4][arg3][arg1].unk_00 =
+-                kart_texture_stream(&gEncodedKartTexture[arg4][arg3][arg1], player->characterId,
+-                                (const char*) gKartTextureTable1[player->characterId][player->animGroupSelector[arg2]]
+-                                                [player->animFrameSelector[arg2]][wheelid]);
++                (const char*) gKartTextureTable1[player->characterId][player->animGroupSelector[arg2]]
++                                                [player->animFrameSelector[arg2]][wheelid];
+         } else {
+             osInvalDCache(&gEncodedKartTexture[arg4][arg3][arg1], D_800DDEB0[player->characterId]);
+             gEncodedKartTexture[arg4][arg3][arg1].unk_00 =
+-                kart_texture_stream(&gEncodedKartTexture[arg4][arg3][arg1], player->characterId,
+-                                (const char*) gKartTextureTable0[player->characterId][player->animGroupSelector[arg2]]
+-                                                [player->animFrameSelector[arg2]][wheelid]);
++                (const char*) gKartTextureTable0[player->characterId][player->animGroupSelector[arg2]]
++                                                [player->animFrameSelector[arg2]][wheelid];
+         }
+     } else if (((temp & 0x400) == 0x400) || ((temp & 0x01000000) == 0x01000000) ||
+                ((temp & 0x02000000) == 0x02000000) || ((temp & 0x10000) == 0x10000)) {
+         osInvalDCache(&gEncodedKartTexture[arg4][arg3][arg1], 0x780);
+ // player->unk_0A8 >> 8 converts an 8.8 fixed-point animation frame to a whole number.
+         gEncodedKartTexture[arg4][arg3][arg1].unk_00 =
+-            kart_texture_stream(&gEncodedKartTexture[arg4][arg3][arg1], player->characterId,
+-                                (const char*) gKartTextureTumbles[player->characterId][player->unk_0A8 >> 8]);
++            (const char*) gKartTextureTumbles[player->characterId][player->unk_0A8 >> 8];
+     } else {
+         osInvalDCache(&gEncodedKartTexture[arg4][arg3][arg1], D_800DDEB0[player->characterId]);
+         gEncodedKartTexture[arg4][arg3][arg1].unk_00 =
+-            kart_texture_stream(&gEncodedKartTexture[arg4][arg3][arg1], player->characterId,
+-                                (const char*) gKartTextureTable0[player->characterId][player->animGroupSelector[arg2]]
+-                                            [player->animFrameSelector[arg2]][wheelid]);
++            (const char*) gKartTextureTable0[player->characterId][player->animGroupSelector[arg2]]
++                                            [player->animFrameSelector[arg2]][wheelid];
+     }
+ }
+ 
+diff --git a/src/kart_dma.h b/src/kart_dma.h
+index 51aebda21..f9aa08e1b 100644
+--- a/src/kart_dma.h
++++ b/src/kart_dma.h
+@@ -11,6 +11,9 @@ void load_kart_texture_non_blocking(Player*, s8, s8, s8, s8);
+ void load_kart_palette(Player*, s8, s8, s8);
+ void load_player_data(Player*, s32, void*, u16);
+ void load_wheel_palette_non_blocking(Player*, const char*, void*, u16);
++// Every kart picture path of one driver (character id), for preloading. Returns
++// the count (fills at most `max`); the list can repeat a picture.
++s32 kart_texture_paths(s32 characterId, const char** out, s32 max);
+ 
+ /* This is where I'd put my static data, if I had any */
+ 
+diff --git a/src/main.c b/src/main.c
+index 79c60c4a6..c671b1720 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -47,6 +47,7 @@
+ #include "port/netplay/Netplay.h"
+ #include "engine/Matrix.h"
+ #include "engine/TrackBrowser.h"
++#include "port/textures/KartTexturePreload.h"
+ 
+ // Declarations (not in this file)
+ void func_80091B78(void);
+@@ -910,6 +911,10 @@ void game_state_handler(void) {
+ #endif
+             break;
+         case RACING:
++            // Kart pictures still loading: the LOADING screen instead of the race.
++            if (kart_preload_race_frame()) {
++                break;
++            }
+             race_logic_loop();
+             break;
+         case ENDING:
+diff --git a/src/port/netplay/Netplay.cpp b/src/port/netplay/Netplay.cpp
+index bf9e906af..637814172 100644
+--- a/src/port/netplay/Netplay.cpp
++++ b/src/port/netplay/Netplay.cpp
+@@ -19,6 +19,7 @@ extern "C" {
+ #include "port/couch/couch.h"
+ #include "port/netplay/netsync.h"
+ }
++#include "port/textures/KartTexturePreload.h"
+ 
+ namespace {
+ 
+@@ -453,6 +454,15 @@ extern "C" bool Netplay_Update(void) {
+     return started;
+ }
+ 
++namespace {
++constexpr uint32_t kLoadingBit = 1u << 30; // above the 16 controller buttons
++bool sAnyoneLoading = false;
++} // namespace
++
++extern "C" bool Netplay_AnyoneLoading(void) {
++    return sAnyoneLoading;
++}
++
+ extern "C" void Netplay_ExchangeInputs(OSContPad* pads) {
+     Session& s = Get();
+     if (!s.IsInGame()) {
+@@ -461,12 +471,26 @@ extern "C" void Netplay_ExchangeInputs(OSContPad* pads) {
+     FramePads all;
+     // This PC's players use its controller ports 1..n.
+     Pad local[kMaxPlayers];
++    // Before a race each PC loads its kart pictures; a spare input bit tells the
++    // others it's still loading, so every PC starts the race on the same frame.
++    const bool loading = kart_preload_busy();
+     for (int i = 0; i < s.LocalCount() && i < kMaxPlayers; i++) {
+         local[i] = FromOS(pads[i]);
++        if (loading) {
++            local[i].button |= kLoadingBit;
++        }
+     }
+     if (!s.ExchangeInputs(local, all)) {
++        sAnyoneLoading = false;
+         return; // session ended; this machine carries on locally
+     }
++    sAnyoneLoading = false;
++    for (int i = 0; i < kMaxPlayers; i++) {
++        if (all[i].button & kLoadingBit) {
++            sAnyoneLoading = true;
++            all[i].button &= ~kLoadingBit;
++        }
++    }
+     // Players 1-4 go through the stock controller path; 5-8 (big race) have
+     // their own storage. All 8 are left in `pads` too.
+     for (int i = 0; i < kMaxPlayers && i < MAXCONTROLLERS; i++) {
+diff --git a/src/port/netplay/Netplay.h b/src/port/netplay/Netplay.h
+index 3b66d4cb6..5e349185f 100644
+--- a/src/port/netplay/Netplay.h
++++ b/src/port/netplay/Netplay.h
+@@ -30,6 +30,9 @@ s32 Netplay_LocalFirst(void);
+ s32 Netplay_LocalCount(void);
+ // Leave the session (anyone).
+ void Netplay_EndSession(const char* reason);
++// In game: some PC was still loading its kart pictures in this frame's input
++// (every PC sees the same answer on the same frame).
++bool Netplay_AnyoneLoading(void);
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/src/port/textures/KartTexturePreload.cpp b/src/port/textures/KartTexturePreload.cpp
+new file mode 100644
+index 000000000..19cd6cd5e
+--- /dev/null
++++ b/src/port/textures/KartTexturePreload.cpp
+@@ -0,0 +1,217 @@
++#include "KartTexturePreload.h"
++
++#include <algorithm>
++#include <chrono>
++#include <cstring>
++#include <future>
++#include <memory>
++#include <string>
++#include <unordered_set>
++#include <vector>
++
++#include "ship/Context.h"
++#include "ship/resource/ResourceManager.h"
++#include "spdlog/spdlog.h"
++
++#ifdef _WIN32
++#include <windows.h>
++#else
++#include <unistd.h>
++#endif
++
++extern "C" s32 kart_texture_paths(s32 characterId, const char** out, s32 max);
++extern "C" void gfx_texture_cache_clear();
++
++namespace {
++
++constexpr int kCharacters = 8;
++constexpr size_t kInFlight = 48;              // loads queued on the resource threads at once
++constexpr uint64_t kKeepFree = 1024ull << 20; // leave this much memory free (1 GB)
++
++struct Load {
++    const char* path;
++    std::shared_future<std::shared_ptr<Ship::IResource>> future;
++};
++
++std::vector<const char*> sQueue; // pictures still to start, in pack order
++size_t sNext = 0;
++std::vector<Load> sLoading;
++size_t sTotal = 0;
++size_t sDone = 0;
++bool sActive = false;
++bool sLetGo = false;    // already let go of other drivers' pictures this race
++bool sLowMemory = false; // stopped early: the rest load during the race
++bool sPreloaded[kCharacters] = {};
++bool sInRace[kCharacters] = {};
++std::chrono::steady_clock::time_point sStarted;
++
++uint64_t FreeMemory() {
++#ifdef _WIN32
++    MEMORYSTATUSEX status = {};
++    status.dwLength = sizeof(status);
++    if (GlobalMemoryStatusEx(&status)) {
++        return status.ullAvailPhys;
++    }
++    return UINT64_MAX;
++#else
++    long pages = sysconf(_SC_AVPHYS_PAGES);
++    long size = sysconf(_SC_PAGESIZE);
++    if (pages <= 0 || size <= 0) {
++        return UINT64_MAX;
++    }
++    return (uint64_t) pages * (uint64_t) size;
++#endif
++}
++
++std::vector<const char*> Paths(int characterId) {
++    std::vector<const char*> paths(kart_texture_paths(characterId, nullptr, 0));
++    kart_texture_paths(characterId, paths.data(), (s32) paths.size());
++    // Groups share frames; load each picture once.
++    std::unordered_set<const char*> seen;
++    std::vector<const char*> unique;
++    unique.reserve(paths.size());
++    for (const char* path : paths) {
++        if (path != nullptr && seen.insert(path).second) {
++            unique.push_back(path);
++        }
++    }
++    // In name order, which is the order they sit in the pack (fewer seeks on a
++    // hard disk).
++    std::sort(unique.begin(), unique.end(), [](const char* a, const char* b) { return strcmp(a, b) < 0; });
++    return unique;
++}
++
++std::string CachePath(const char* path) {
++    // The resource cache keys pictures without the "__OTR__" marker.
++    auto* rm = Ship::Context::GetRawInstance()->GetResourceManager().get();
++    return rm->OtrSignatureCheck(path) ? std::string(path + 7) : std::string(path);
++}
++
++// Low on memory: let go of the kart pictures of drivers who aren't in this race.
++void LetGoOfOtherDrivers() {
++    sLetGo = true;
++    auto* rm = Ship::Context::GetRawInstance()->GetResourceManager().get();
++    size_t count = 0;
++    for (int c = 0; c < kCharacters; c++) {
++        if (sInRace[c]) {
++            continue;
++        }
++        for (const char* path : Paths(c)) {
++            std::string key = CachePath(path);
++            rm->UnloadResource(key);
++            rm->UnloadResource(Ship::IResource::gAltAssetPrefix + key);
++            count++;
++        }
++        sPreloaded[c] = false;
++    }
++    // The renderer keeps uploaded pictures by their memory address, which can be
++    // reused now: start its picture cache afresh.
++    gfx_texture_cache_clear();
++    SPDLOG_INFO("[KartPreload] low on memory: let go of other drivers' kart pictures ({} checked)", count);
++}
++
++} // namespace
++
++extern "C" void kart_preload_start(const s32* characterIds, s32 count) {
++    auto* ctx = Ship::Context::GetRawInstance();
++    sQueue.clear();
++    sLoading.clear();
++    sNext = sTotal = sDone = 0;
++    sActive = false;
++    sLetGo = false;
++    sLowMemory = false;
++    std::fill(std::begin(sInRace), std::end(sInRace), false);
++    if (ctx == nullptr || ctx->GetResourceManager() == nullptr) {
++        return;
++    }
++    std::string who;
++    for (s32 i = 0; i < count; i++) {
++        s32 c = characterIds[i];
++        if (c < 0 || c >= kCharacters || sInRace[c]) {
++            continue;
++        }
++        sInRace[c] = true;
++        who += std::to_string(c) + " ";
++        if (sPreloaded[c]) {
++            continue; // loaded for an earlier race and still in memory
++        }
++        for (const char* path : Paths(c)) {
++            sQueue.push_back(path);
++        }
++    }
++    sTotal = sQueue.size();
++    if (sTotal == 0) {
++        return;
++    }
++    sActive = true;
++    sStarted = std::chrono::steady_clock::now();
++    SPDLOG_INFO("[KartPreload] loading {} kart pictures (drivers {})", sTotal, who);
++    kart_preload_step();
++}
++
++extern "C" bool kart_preload_step(void) {
++    if (!sActive) {
++        return false;
++    }
++    auto* rm = Ship::Context::GetRawInstance()->GetResourceManager().get();
++
++    // Collect finished loads.
++    for (auto it = sLoading.begin(); it != sLoading.end();) {
++        if (it->future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
++            sDone++;
++            it = sLoading.erase(it);
++        } else {
++            ++it;
++        }
++    }
++
++    // Start more, while there's memory to spare.
++    while (!sLowMemory && sNext < sQueue.size() && sLoading.size() < kInFlight) {
++        if ((sNext % 16) == 0 && FreeMemory() < kKeepFree) {
++            if (!sLetGo) {
++                LetGoOfOtherDrivers();
++            }
++            if (FreeMemory() < kKeepFree) {
++                sLowMemory = true;
++                SPDLOG_WARN("[KartPreload] low on memory: {} of {} kart pictures loaded, the rest load during the race",
++                            sDone + sLoading.size(), sTotal);
++                break;
++            }
++        }
++        const char* path = sQueue[sNext++];
++        // The same lookup the renderer does (HD pack version first), so it lands in
++        // the cache entry the renderer reads.
++        sLoading.push_back({ path, rm->LoadResourceAsync(std::string(path), false, BS::pr::high) });
++    }
++
++    if (!sLoading.empty() || (!sLowMemory && sNext < sQueue.size())) {
++        return true;
++    }
++
++    // All done.
++    sActive = false;
++    if (!sLowMemory) {
++        for (int c = 0; c < kCharacters; c++) {
++            if (sInRace[c]) {
++                sPreloaded[c] = true;
++            }
++        }
++    }
++    double seconds =
++        std::chrono::duration<double>(std::chrono::steady_clock::now() - sStarted).count();
++    SPDLOG_INFO("[KartPreload] {} kart pictures loaded in {:.1f}s", sDone, seconds);
++    sQueue.clear();
++    sQueue.shrink_to_fit();
++    return false;
++}
++
++extern "C" f32 kart_preload_progress(void) {
++    if (sTotal == 0) {
++        return 1.0f;
++    }
++    return std::min(1.0f, (f32) sDone / (f32) sTotal);
++}
++
++extern "C" bool kart_preload_busy(void) {
++    return sActive;
++}
+diff --git a/src/port/textures/KartTexturePreload.h b/src/port/textures/KartTexturePreload.h
+new file mode 100644
+index 000000000..4e6b49d2a
+--- /dev/null
++++ b/src/port/textures/KartTexturePreload.h
+@@ -0,0 +1,42 @@
++#pragma once
++
++// Kart pictures are loaded before each race, behind a LOADING screen.
++//
++// Each driver's kart has over a thousand pictures (every angle, tilt and wheel
++// frame). With an HD texture pack each one is a big image, read from the pack
++// the first time it is drawn, and jumps, bumps and spins need pictures that
++// haven't been drawn yet, so loading them mid-race made the race stall. Now every
++// picture of every driver in the race is loaded first, on the resource threads,
++// and the race starts once they are all in memory.
++//
++// Pictures stay loaded for the next races. If the PC runs low on memory (4K
++// packs with many different drivers), the pictures of drivers who aren't in this
++// race are let go first; if it's still low, the rest load during the race as
++// they used to.
++
++#include <libultraship/libultraship.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// setup_race(): start loading the pictures of every driver in the race.
++void kart_preload_on_setup_race(void);
++
++// game_state_handler(), RACING: true while the race should wait (the LOADING
++// screen is drawn instead of the race this frame).
++bool kart_preload_race_frame(void);
++
++// This PC is still loading (sent to the other PCs in a LAN race, so every PC
++// starts the race on the same frame).
++bool kart_preload_busy(void);
++
++// Internal (KartTexturePreload.cpp)
++void kart_preload_start(const s32* characterIds, s32 count);
++bool kart_preload_step(void); // true while loading
++f32 kart_preload_progress(void);
++void kart_preload_draw(f32 progress); // kart_preload_screen.c
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/src/port/textures/KartTextureStream.cpp b/src/port/textures/KartTextureStream.cpp
+deleted file mode 100644
+index 2988f4c96..000000000
+--- a/src/port/textures/KartTextureStream.cpp
++++ /dev/null
+@@ -1,80 +0,0 @@
+-#include "KartTextureStream.h"
+-
+-#include <chrono>
+-#include <future>
+-#include <memory>
+-#include <string>
+-#include <unordered_map>
+-
+-#include "ship/Context.h"
+-#include "ship/resource/ResourceManager.h"
+-
+-namespace {
+-
+-enum class State { Loading, Ready };
+-
+-struct Entry {
+-    State state = State::Loading;
+-    std::shared_future<std::shared_ptr<Ship::IResource>> future;
+-};
+-
+-struct Slot {
+-    int characterId = -1;
+-    const char* lastReady = nullptr;
+-};
+-
+-// Keyed by the picture's path pointer: the paths are constant strings in the
+-// game's asset tables, so each picture has exactly one pointer.
+-std::unordered_map<const char*, Entry>& Pictures() {
+-    static auto* sPictures = new std::unordered_map<const char*, Entry>();
+-    return *sPictures;
+-}
+-
+-std::unordered_map<const void*, Slot>& Slots() {
+-    static auto* sSlots = new std::unordered_map<const void*, Slot>();
+-    return *sSlots;
+-}
+-
+-bool IsReady(const char* path) {
+-    auto& pictures = Pictures();
+-    auto it = pictures.find(path);
+-    if (it == pictures.end()) {
+-        auto* ctx = Ship::Context::GetRawInstance();
+-        if (!ctx || !ctx->GetResourceManager()) {
+-            return true; // nothing to stream with; let the renderer load it
+-        }
+-        Entry entry;
+-        // Same lookup the renderer uses (alternate/HD version first), so the
+-        // result lands in the same cache entry the renderer reads.
+-        entry.future = ctx->GetResourceManager()->LoadResourceAsync(std::string(path), false, BS::pr::high);
+-        it = pictures.emplace(path, std::move(entry)).first;
+-    }
+-    Entry& entry = it->second;
+-    if (entry.state == State::Loading && entry.future.valid() &&
+-        entry.future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+-        entry.state = State::Ready;
+-        entry.future = {};
+-    }
+-    return entry.state == State::Ready;
+-}
+-
+-} // namespace
+-
+-extern "C" const char* kart_texture_stream(const void* slot, int characterId, const char* wanted) {
+-    if (wanted == nullptr) {
+-        return wanted;
+-    }
+-    Slot& s = Slots()[slot];
+-    if (s.characterId != characterId) {
+-        // New race or another driver in this slot: never show the old driver.
+-        s.characterId = characterId;
+-        s.lastReady = nullptr;
+-    }
+-    if (IsReady(wanted) || s.lastReady == nullptr) {
+-        // Ready, or nothing of this driver drawn yet (the first picture of a race
+-        // is loaded right away, as before).
+-        s.lastReady = wanted;
+-        return wanted;
+-    }
+-    return s.lastReady;
+-}
+diff --git a/src/port/textures/KartTextureStream.h b/src/port/textures/KartTextureStream.h
+deleted file mode 100644
+index a03c138f6..000000000
+--- a/src/port/textures/KartTextureStream.h
++++ /dev/null
+@@ -1,26 +0,0 @@
+-#pragma once
+-
+-// Kart pictures with an HD texture pack: each kart has over a thousand pictures
+-// (every angle, tilt and wheel frame), and with a pack each one is a big image
+-// read from the pack the first time it's drawn. Reading one on the game thread
+-// stalls the race, which shows up when karts jump, get bumped or spin, because
+-// those use tilted pictures that haven't been drawn yet.
+-//
+-// kart_texture_stream() loads new pictures in the background instead. Until a
+-// picture is ready, the kart keeps showing the last picture it drew (for a frame
+-// or two), so the race doesn't stop.
+-
+-#ifdef __cplusplus
+-extern "C" {
+-#endif
+-
+-// slot: the kart picture slot being filled (one per player, view and buffer).
+-// characterId: the kart's character, so a slot never shows another character.
+-// wanted: the picture the game wants to draw.
+-// Returns the picture to draw now: `wanted` once it is loaded, otherwise the last
+-// ready picture of this slot.
+-const char* kart_texture_stream(const void* slot, int characterId, const char* wanted);
+-
+-#ifdef __cplusplus
+-}
+-#endif
+diff --git a/src/port/textures/kart_preload.c b/src/port/textures/kart_preload.c
+new file mode 100644
+index 000000000..ca51021cb
+--- /dev/null
++++ b/src/port/textures/kart_preload.c
+@@ -0,0 +1,114 @@
++// LOADING screen shown while the kart pictures of every driver in the race load
++// (see KartTexturePreload.h).
++
++#include <libultraship.h>
++#include <macros.h>
++#include <mk64.h>
++#include <defines.h>
++#include <common_structs.h>
++#include <assets/models/data_segment2.h>
++
++#include "main.h"
++#include "code_80057C60.h"
++#include "render_player.h"
++#include "menu_items.h"
++#include "racing/skybox_and_splitscreen.h"
++#include "engine/Matrix.h"
++#include "port/netplay/Netplay.h"
++#include "KartTexturePreload.h"
++
++// LAN race: every PC waits at least this many frames, so each PC's "still
++// loading" note has reached the others (it travels with the controller input,
++// which runs a few frames behind) before anyone can start.
++#define NET_MIN_WAIT_FRAMES 12
++
++static bool sWaiting = false;
++static s32 sWaitFrames = 0;
++
++void kart_preload_on_setup_race(void) {
++    s32 characters[NUM_PLAYERS];
++    s32 count = 0;
++
++    sWaitFrames = 0;
++    sWaiting = false;
++    if (gDemoMode == DEMO_MODE_ACTIVE) {
++        return; // the title screen's demo race: no one is playing, don't hold it up
++    }
++    for (s32 i = 0; i < NUM_PLAYERS; i++) {
++        if (gPlayers[i].type & PLAYER_EXISTS) {
++            characters[count++] = gPlayers[i].characterId;
++        }
++    }
++    kart_preload_start(characters, count);
++    sWaiting = kart_preload_busy() || Netplay_IsInGame();
++}
++
++bool kart_preload_race_frame(void) {
++    bool busy;
++
++    if (!sWaiting) {
++        return false;
++    }
++    busy = kart_preload_step();
++    if (Netplay_IsInGame()) {
++        // Start together: only once no PC says it's still loading.
++        sWaitFrames++;
++        sWaiting = (sWaitFrames < NET_MIN_WAIT_FRAMES) || busy || Netplay_AnyoneLoading();
++    } else {
++        sWaiting = busy;
++    }
++    if (!sWaiting) {
++        return false;
++    }
++    kart_preload_draw(busy ? kart_preload_progress() : 1.0f);
++    return true;
++}
++
++// The word LOADING, faint, uncovered from the left as the pictures load.
++void kart_preload_draw(f32 progress) {
++    static char sText[] = "LOADING";
++    const f32 scale = 2.0f;
++    const s32 tracking = 1;
++    const s32 centre = (SCREEN_WIDTH / 2) - 6; // the slanted letters lean right
++    s32 width;
++    s32 left;
++    s32 top = 60;
++    s32 bottom = 180;
++    s32 reveal;
++
++    // The race isn't running this frame, so nothing else empties the matrix
++    // pools: without this the text's matrices pile up each frame, and when their
++    // list grows it moves, leaving this frame's earlier letters pointing at freed
++    // memory (a crash on Windows).
++    ClearMatrixPools();
++    ClearObjectsMatrixPool();
++    gMatrixEffectCount = 0;
++    gMatrixHudCount = 0;
++
++    init_rcp();
++    gSPViewport(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(D_802B8880));
++    gDPSetScissor(gDisplayListHead++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
++    guOrtho(GetScreenMatrix(), 0.0f, SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1, 0.0f, -100.0f, 100.0f, 1.0f);
++    gSPMatrix(gDisplayListHead++, GetScreenMatrix(), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION);
++    gSPDisplayList(gDisplayListHead++, D_02007650);
++
++    // The whole word, in white.
++    gTextPrimOverride = 0xFFFFFFFF;
++    print_text1_center_mode_1(centre, 136, sText, tracking, scale, scale);
++    gTextPrimOverride = 0;
++
++    // Dim the part not loaded yet: the word shows faintly there.
++    width = (s32) ((get_string_width(sText) + (tracking * 7)) * scale);
++    left = centre - (width / 2) - 10; // a little extra for the slanted letters
++    width += 20;
++    if (progress < 0.0f) {
++        progress = 0.0f;
++    }
++    if (progress > 1.0f) {
++        progress = 1.0f;
++    }
++    reveal = left + (s32) (width * progress);
++    if (reveal < left + width) {
++        gDisplayListHead = draw_box(gDisplayListHead, reveal, top, left + width, bottom, 0, 0, 0, 200);
++    }
++}
+-- 
+2.43.0
+
