@@ -23,6 +23,28 @@
 - Joining is only on the main menu; the character select keeps the players who
   joined there (B before picking still lets a player leave).
 
+## Pad-Hub
+The game works with [Pad-Hub](https://github.com/T3chnobone/Pad-Hub). When Pad-Hub is
+running the game connects to it by itself; without it nothing changes.
+- The bottom left of the main menu shows PAD HUB CONNECTED (green) or PAD HUB NOT
+  CONNECTED (red).
+- Each joined player's pad picture is Pad-Hub's picture of the pad they hold
+  (Xbox 360, Xbox One, PS4 or PS5; other pads use the Xbox 360 picture), the size of
+  the old pad, with the white plastic in the player's colour.
+- PS4 and PS5 pads: the light bar lights in the player's colour, and the picture
+  shows it. A colour picked in Pad-Hub after that shows on the picture too.
+- Xbox 360 pads: the ring on the picture lights the player number: 1 top left,
+  2 top right, 3 bottom left, 4 bottom right; 5 the top half, 6 the right half,
+  7 the bottom half, 8 the left half. (The real pad's ring is lit by Windows.)
+- Players another game has in its Pad-Hub lobby (for example GoldenEye) join the
+  main menu by themselves, in the same player number when it's free. Names don't
+  come across from other games: each player picks their profile with the arrows,
+  like a normal join (after restarting this game, players get their own profile back).
+  Pad-Hub keeps a game's last lobby after it closes, so this works when you quit
+  one game and then start this one.
+- The game tells Pad-Hub who has joined, their profile and colour, and who drives
+  the menus.
+
 ## Game modes
 - GRAND PRIX: 1 to 8 players. With 2 players the screen is always split top
   and bottom, with the HUD placed as in the original 2-player split.
