@@ -1,4 +1,4 @@
-From 943286a0b8f5ed5c271cfb8828d61db79ca757ae Mon Sep 17 00:00:00 2001
+From 493633f5e2b219bef36ccf2b89766ffd3d77e733 Mon Sep 17 00:00:00 2001
 From: b <a@b>
 Date: Wed, 16 Dec 2026 19:24:08 +0000
 Subject: [PATCH] Kart pictures load before each race behind a LOADING screen
@@ -34,8 +34,8 @@ frame.
  src/port/textures/KartTexturePreload.h   |  42 +++++
  src/port/textures/KartTextureStream.cpp  |  80 ---------
  src/port/textures/KartTextureStream.h    |  26 ---
- src/port/textures/kart_preload.c         | 103 +++++++++++
- 11 files changed, 475 insertions(+), 129 deletions(-)
+ src/port/textures/kart_preload.c         | 114 ++++++++++++
+ 11 files changed, 486 insertions(+), 129 deletions(-)
  create mode 100644 src/port/textures/KartTexturePreload.cpp
  create mode 100644 src/port/textures/KartTexturePreload.h
  delete mode 100644 src/port/textures/KartTextureStream.cpp
@@ -714,10 +714,10 @@ index a03c138f6..000000000
 -#endif
 diff --git a/src/port/textures/kart_preload.c b/src/port/textures/kart_preload.c
 new file mode 100644
-index 000000000..5d167e985
+index 000000000..ca51021cb
 --- /dev/null
 +++ b/src/port/textures/kart_preload.c
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,114 @@
 +// LOADING screen shown while the kart pictures of every driver in the race load
 +// (see KartTexturePreload.h).
 +
@@ -729,6 +729,8 @@ index 000000000..5d167e985
 +#include <assets/models/data_segment2.h>
 +
 +#include "main.h"
++#include "code_80057C60.h"
++#include "render_player.h"
 +#include "menu_items.h"
 +#include "racing/skybox_and_splitscreen.h"
 +#include "engine/Matrix.h"
@@ -793,6 +795,15 @@ index 000000000..5d167e985
 +    s32 top = 60;
 +    s32 bottom = 180;
 +    s32 reveal;
++
++    // The race isn't running this frame, so nothing else empties the matrix
++    // pools: without this the text's matrices pile up each frame, and when their
++    // list grows it moves, leaving this frame's earlier letters pointing at freed
++    // memory (a crash on Windows).
++    ClearMatrixPools();
++    ClearObjectsMatrixPool();
++    gMatrixEffectCount = 0;
++    gMatrixHudCount = 0;
 +
 +    init_rcp();
 +    gSPViewport(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(D_802B8880));
