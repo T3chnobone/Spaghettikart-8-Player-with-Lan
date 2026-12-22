@@ -1,0 +1,46 @@
+From 316956914c18025a284e95b4b20491f0333de42d Mon Sep 17 00:00:00 2001
+From: T3chnobone <98963290+T3chnobone@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 18:02:14 +0000
+Subject: [PATCH] Time Trial, 2-8 players: a finished player's view goes black
+
+When a player crosses the line in a 2-8 player Time Trial, their own
+view now shows FINISH!, their time, the best records and the best lap on
+a solid black background instead of over their kart driving on
+autopilot, so it is clear they have finished while the others are still
+racing. The other views are unchanged, and the results screen once
+everyone is home is unchanged.
+---
+ src/port/leaderboard/LeaderboardGame.cpp | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/src/port/leaderboard/LeaderboardGame.cpp b/src/port/leaderboard/LeaderboardGame.cpp
+index f11c87c48..18ae09343 100644
+--- a/src/port/leaderboard/LeaderboardGame.cpp
++++ b/src/port/leaderboard/LeaderboardGame.cpp
+@@ -577,8 +577,9 @@ extern "C" void leaderboard_render_race(void) {
+     }
+ }
+ 
+-// 2-8 player Time Trial: once a player crosses the line, the course's best
+-// times and best lap over their own view, updated as the others finish.
++// 2-8 player Time Trial: once a player crosses the line, their own view goes
++// black with their time, the course's best times and best lap, updated as the
++// others finish.
+ // A retired player's view once Lakitu has taken their kart away: black.
+ static void RenderRetiredView() {
+     gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 320, 240, 0, 0, 0, 255);
+@@ -601,8 +602,9 @@ extern "C" void leaderboard_render_view(s32 player) {
+     const Board* board = GetStore().Get(sLive.track);
+     bool flash = (gGlobalTimer % 20) < 10;
+ 
+-    // See-through, so this player still sees their kart driving on autopilot.
+-    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 320, 240, 0, 0, 0, 150);
++    // Solid black behind the times, so it is clear this player has finished
++    // while the others are still racing in their views.
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 320, 240, 0, 0, 0, 255);
+     TextCentered(160, 50, "FINISH!", TEXT_YELLOW, 1.0f);
+     TextCentered(160, 76, FormatTime(mine), TEXT_GREEN, 1.1f);
+ 
+-- 
+2.43.0
+
