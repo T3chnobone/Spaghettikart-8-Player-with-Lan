@@ -53,7 +53,9 @@ example `textures/texture_tkmk00/texture_menu_3p_game.png`.
 
 ## Main menu pictures and the player pad
 
-The default pictures are in this repository's `textures` folder.
+The four column pictures are built into the game (patch 0064); copies are in this
+repository's `textures` folder. Put a file with the same name in the game's
+`textures` folder to use your own instead.
 
 | File | What it is | Size in the game | Tinted? |
 |---|---|---|---|
