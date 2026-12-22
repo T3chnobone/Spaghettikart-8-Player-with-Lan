@@ -1,0 +1,924 @@
+From 3417c0a52e9b5321aa1b6437739876d48e4967ea Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 18:35:13 +0000
+Subject: [PATCH] Options: CHECK FOR UPDATES downloads, installs and restarts
+ from GitHub
+
+A new CHECK FOR UPDATES row on the options menu (where PLAYER TEST was) asks
+the repo's latest-build branch (the same place the setup installs from, no
+sign-in needed) for its version.txt. When that build is newer than this one, A
+downloads SpaghettiKart-LAN8-Windows.zip with a progress bar (B stops it), then
+a small PowerShell script waits for the game to close, copies the new files in
+and starts the game again. Settings, mods, texture packs and replaced menu
+pictures are kept as with the setup; profiles, records, ghosts and mk64.o2r are
+never in the download. Every replaced file is backed up to update-backup and
+put back if the copy fails; the steps are logged in update.log.
+
+Builds are compared by time: version.txt's date and time, or, when the folder
+has none or an older one, this exe's link time from its PE header, so an older
+build on GitHub is never offered over a newer exe copied in by hand.
+---
+ cmake/dependencies/common.cmake |   5 +
+ src/menu_items.c                |   6 +-
+ src/port/profiles/Profiles.cpp  | 144 +++++++-
+ src/port/update/Updater.cpp     | 561 ++++++++++++++++++++++++++++++++
+ src/port/update/Updater.h       |  49 +++
+ 5 files changed, 759 insertions(+), 6 deletions(-)
+ create mode 100644 src/port/update/Updater.cpp
+ create mode 100644 src/port/update/Updater.h
+
+diff --git a/cmake/dependencies/common.cmake b/cmake/dependencies/common.cmake
+index c9cedb5f8..cd9148bd4 100644
+--- a/cmake/dependencies/common.cmake
++++ b/cmake/dependencies/common.cmake
+@@ -54,6 +54,11 @@ if(WIN32)
+   target_link_libraries(${PROJECT_NAME} PRIVATE ws2_32)
+ endif()
+ 
++# Options > CHECK FOR UPDATES downloads from GitHub with URLDownloadToFile.
++if(WIN32)
++  target_link_libraries(${PROJECT_NAME} PRIVATE urlmon)
++endif()
++
+ # Torch
+ option(USE_STANDALONE "Build as a standalone executable" OFF)
+ option(BUILD_STORMLIB "Build with StormLib support" OFF)
+diff --git a/src/menu_items.c b/src/menu_items.c
+index c0203ce06..0c167869d 100644
+--- a/src/menu_items.c
++++ b/src/menu_items.c
+@@ -7738,11 +7738,15 @@ void func_800A1FB0(MenuItem* arg0) {
+                     }
+                 }
+             }
+-            // PROFILES (its page is drawn over the menus) and VIDEO SETTINGS.
++            // PROFILES (its page is drawn over the menus), VIDEO SETTINGS and
++            // CHECK FOR UPDATES.
+             set_text_color_rainbow_if_selected(roster_options_focus_row() == 1 ? 0 : 1, 0, 3);
+             print_text_mode_1(0x00000032, OPTION_ROW_Y(2), "PROFILES", 0, 0.9f, 1.0f);
+             set_text_color_rainbow_if_selected(roster_options_focus_row() == 2 ? 0 : 1, 0, 3);
+             print_text_mode_1(0x00000032, OPTION_ROW_Y(3), "VIDEO SETTINGS", 0, 0.9f, 1.0f);
++            // CHECK FOR UPDATES: download, install and restart from GitHub.
++            set_text_color_rainbow_if_selected(roster_options_focus_row() == 3 ? 0 : 1, 0, 3);
++            print_text_mode_1(0x00000032, OPTION_ROW_Y(4), "CHECK FOR UPDATES", 0, 0.9f, 1.0f);
+             if (roster_options_focus_row() != 0) {
+                 spE0.column = 0x0032;
+                 spE0.row = OPTION_ROW_Y(1 + roster_options_focus_row());
+diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
+index 11e72df06..50041282f 100644
+--- a/src/port/profiles/Profiles.cpp
++++ b/src/port/profiles/Profiles.cpp
+@@ -26,6 +26,7 @@
+ #include "engine/mods/ModManager.h"
+ #include "port/localplay/LocalPlaySettings.h"
+ #include "port/padhub/padhub.h"
++#include "port/update/Updater.h"
+ #ifdef _WIN32
+ #ifndef NOMINMAX
+ #define NOMINMAX
+@@ -219,7 +220,7 @@ bool sWasOnMain = false;
+ // Options: the PROFILES and VIDEO SETTINGS rows. PROFILES opens the profile
+ // page (pick a profile at the top, CREATE PROFILE and REMOVE PROFILE under
+ // it), which also greets the first player on the way in from the title.
+-enum { ROW_NONE = 0, ROW_PROFILES = 1, ROW_VIDEO = 2 };
++enum { ROW_NONE = 0, ROW_PROFILES = 1, ROW_VIDEO = 2, ROW_UPDATE = 3 };
+ int sRowFocus = ROW_NONE;
+ struct Keyboard {
+     bool open = false;
+@@ -254,6 +255,13 @@ struct VideoPanel {
+     int lastCursor = -1; // for the cube's spin when the cursor moves
+ } sVideo;
+ constexpr int kVideoRows = 7;
++// CHECK FOR UPDATES: asks GitHub for the newest build; A downloads and
++// installs it and restarts the game (see port/update/Updater.h).
++struct UpdatePanel {
++    bool open = false;
++    bool waitRelease = false;
++    bool closing = false; // the game window has been told to close for the install
++} sUpdate;
+ constexpr int kVideoCol = 48; // left edge of the row names (the cube sits left of it)
+ // EXIT GAME?: B on the game select asks before the game closes.
+ struct ExitPrompt {
+@@ -1083,19 +1091,75 @@ void VideoInput(const OSContPad& pad, const PadEdge& e) {
+     }
+ }
+ 
+-// Options: PROFILES and VIDEO SETTINGS, rows under ERASE ALL DATA.
++// CHECK FOR UPDATES: A downloads and installs a newer build (or tries the
++// check again after an error), B goes back (or stops a download).
++void UpdateInput(const OSContPad& pad, const PadEdge& e) {
++    using Updater::State;
++    State st = Updater::GetState();
++    if (st == State::Installing) {
++        return; // the game is closing
++    }
++    if (sUpdate.waitRelease) {
++        if (Idle(pad)) {
++            sUpdate.waitRelease = false;
++        }
++        return;
++    }
++    if (e.pressed & B_BUTTON) {
++        if (st == State::Downloading) {
++            Updater::Cancel();
++            play_sound2(SOUND_MENU_GO_BACK);
++            return;
++        }
++        sUpdate.open = false;
++        Updater::Reset();
++        play_sound2(SOUND_MENU_GO_BACK);
++        return;
++    }
++    if (e.pressed & (A_BUTTON | START_BUTTON)) {
++        if (st == State::Available) {
++            Updater::StartInstall();
++            play_sound2(SOUND_MENU_SELECT);
++        } else if (st == State::Failed || st == State::Idle) {
++            Updater::StartCheck();
++            play_sound2(SOUND_MENU_SELECT);
++        }
++    }
++}
++
++// The update is downloaded and its installer waits for the game to close:
++// close it (the installer starts it again).
++void UpdateCloseForInstall() {
++    if (sUpdate.closing || Updater::GetState() != Updater::State::Installing) {
++        return;
++    }
++    sUpdate.closing = true;
++    CVarSave();
++    auto window = GameWindow();
++    if (window) {
++        window->Close();
++    }
++}
++
++// Options: PROFILES, VIDEO SETTINGS and CHECK FOR UPDATES, rows under ERASE
++// ALL DATA.
+ // Returns true when the pad's input was used here (and must not reach the
+ // options menu).
+ bool OptionsInput(OSContPad& pad, const PadEdge& e) {
+     if (!OnOptions()) {
+         sRowFocus = ROW_NONE;
+         sVideo.open = false;
++        sUpdate.open = false;
+         return false;
+     }
+     if (sVideo.open) {
+         VideoInput(pad, e);
+         return true;
+     }
++    if (sUpdate.open) {
++        UpdateInput(pad, e);
++        return true;
++    }
+     if (is_screen_being_faded()) {
+         return sRowFocus != ROW_NONE;
+     }
+@@ -1111,12 +1175,17 @@ bool OptionsInput(OSContPad& pad, const PadEdge& e) {
+         if (e.stepY > 0) {
+             sRowFocus--;
+             play_sound2(SOUND_MENU_CURSOR_MOVE);
+-        } else if (e.stepY < 0 && sRowFocus < ROW_VIDEO) {
++        } else if (e.stepY < 0 && sRowFocus < ROW_UPDATE) {
+             sRowFocus++;
+             play_sound2(SOUND_MENU_CURSOR_MOVE);
+         } else if (e.pressed & (A_BUTTON | START_BUTTON)) {
+             if (sRowFocus == ROW_PROFILES) {
+                 OpenPage(false);
++            } else if (sRowFocus == ROW_UPDATE) {
++                sUpdate.open = true;
++                sUpdate.waitRelease = true;
++                Updater::StartCheck();
++                play_sound2(SOUND_MENU_SELECT);
+             } else {
+                 sVideo = VideoPanel{};
+                 sVideo.open = true;
+@@ -1376,13 +1445,13 @@ extern "C" bool roster_keyboard_open(void) {
+ }
+ 
+ extern "C" bool roster_options_row_focused(void) {
+-    return (sRowFocus != ROW_NONE || sPage.open || sVideo.open) && OnOptions();
++    return (sRowFocus != ROW_NONE || sPage.open || sVideo.open || sUpdate.open) && OnOptions();
+ }
+ 
+ // VIDEO SETTINGS draws its own cube by its chosen row, so the options menu's
+ // cube (on the VIDEO SETTINGS row) is left out while it is open.
+ extern "C" bool roster_options_own_cube(void) {
+-    return sVideo.open && OnOptions();
++    return (sVideo.open || sUpdate.open) && OnOptions();
+ }
+ 
+ extern "C" s32 roster_options_focus_row(void) {
+@@ -1395,6 +1464,9 @@ extern "C" s32 roster_options_focus_row(void) {
+     if (sVideo.open) {
+         return ROW_VIDEO;
+     }
++    if (sUpdate.open) {
++        return ROW_UPDATE;
++    }
+     return sRowFocus;
+ }
+ 
+@@ -1435,6 +1507,7 @@ extern "C" bool roster_filter_pads(OSContPad* pads) {
+     sKb.open = false;
+     sManage.open = false;
+     sVideo.open = false;
++    sUpdate.open = false;
+     if (gCouchParty || gLanMenu) {
+         return false; // Couch Party / LAN GAME give each player their own controller
+     }
+@@ -1656,6 +1729,67 @@ extern "C" void roster_render_options(void) {
+     if (!OnOptions()) {
+         return;
+     }
++    if (sUpdate.open) {
++        using Updater::State;
++        UpdateCloseForInstall();
++        State st = Updater::GetState();
++        gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
++        Panel(26, 46, 294, 206, 230);
++        TextCentered(160, 70, "CHECK FOR UPDATES", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.9f);
++        Text(40, 92, "THIS VERSION", TEXT_GREEN, 0.6f);
++        // The font has no ':' (build times are "YYYY-MM-DD HH:MM").
++        auto shown = [](std::string v) {
++            std::replace(v.begin(), v.end(), ':', '.');
++            return v;
++        };
++        TextRight(282, 92, shown(Updater::Installed()), TEXT_BLUE, 0.6f);
++        Text(40, 106, "NEWEST ON GITHUB", TEXT_GREEN, 0.6f);
++        std::string latest = Updater::Latest();
++        TextRight(282, 106, st == State::Checking ? std::string("...") : (latest.empty() ? std::string("-") : shown(latest)),
++                  TEXT_BLUE, 0.6f);
++        bool blink = (gGlobalTimer / 15) % 2 == 0;
++        switch (st) {
++            case State::Idle:
++            case State::Checking:
++                TextCentered(160, 130, "ASKING GITHUB...", TEXT_YELLOW, 0.6f);
++                Prompt(160, 195, "{B} BACK", TEXT_YELLOW, 0.42f);
++                break;
++            case State::UpToDate:
++                TextCentered(160, 130, "YOU HAVE THE NEWEST VERSION", TEXT_GREEN, 0.6f);
++                Prompt(160, 195, "{B} BACK", TEXT_YELLOW, 0.42f);
++                break;
++            case State::Available:
++                TextCentered(160, 130, "A NEW VERSION IS READY", blink ? TEXT_YELLOW : TEXT_GREEN, 0.6f);
++                TextCentered(160, 148, "PROFILES, RECORDS, GHOSTS AND", TEXT_BLUE, 0.45f);
++                TextCentered(160, 158, "SETTINGS ARE KEPT", TEXT_BLUE, 0.45f);
++                Prompt(160, 195, "{A} DOWNLOAD, INSTALL AND RESTART   {B} BACK", TEXT_YELLOW, 0.42f);
++                break;
++            case State::Downloading: {
++                int pct = Updater::Percent();
++                std::string what = pct >= 0 ? "DOWNLOADING " + std::to_string(pct) + " PERCENT"
++                                            : "DOWNLOADING " + std::to_string(Updater::DownloadedKb() / 1024) + " MB";
++                TextCentered(160, 130, what, TEXT_YELLOW, 0.6f);
++                int x0 = 60, x1 = 260, y0 = 142, y1 = 152;
++                Box(x0 - 1, y0 - 1, x1 + 1, y1 + 1, 255, 255, 255, 255);
++                Box(x0, y0, x1, y1, 20, 20, 40, 255);
++                if (pct > 0) {
++                    Box(x0, y0, x0 + (x1 - x0) * std::min(pct, 100) / 100, y1, 255, 216, 0, 255);
++                }
++                Prompt(160, 195, "{B} STOP", TEXT_YELLOW, 0.42f);
++                break;
++            }
++            case State::Installing:
++                TextCentered(160, 130, "INSTALLING", TEXT_YELLOW, 0.6f);
++                TextCentered(160, 146, "THE GAME WILL START AGAIN BY ITSELF", TEXT_GREEN, 0.45f);
++                break;
++            case State::Failed:
++                TextCentered(160, 130, "COULD NOT UPDATE", TEXT_RED, 0.6f);
++                TextCentered(160, 146, Updater::Error(), TEXT_YELLOW, 0.45f);
++                Prompt(160, 195, "{A} TRY AGAIN   {B} BACK", TEXT_YELLOW, 0.42f);
++                break;
++        }
++        return;
++    }
+     if (sVideo.open) {
+         static const char* const kNames[kVideoRows] = { "RESOLUTION", "GRAPHICS", "ANTI-ALIASING", "FULL SCREEN",
+                                                            "SPAN MONITORS", "VSYNC", "RENDERER" };
+diff --git a/src/port/update/Updater.cpp b/src/port/update/Updater.cpp
+new file mode 100644
+index 000000000..b8bc51918
+--- /dev/null
++++ b/src/port/update/Updater.cpp
+@@ -0,0 +1,561 @@
++#include "Updater.h"
++
++#include <atomic>
++#include <cstdio>
++#include <ctime>
++#include <filesystem>
++#include <fstream>
++#include <mutex>
++#include <sstream>
++#include <thread>
++#include <vector>
++
++#include <spdlog/spdlog.h>
++#include <libultraship/libultraship.h>
++#include "ship/Context.h"
++#include "ship/window/Window.h"
++
++#ifdef _WIN32
++#include <windows.h>
++#include <urlmon.h>
++#endif
++
++namespace Updater {
++
++namespace {
++
++// Where updates come from: the public repo's latest-build branch (see the
++// README's "Publishing an update"). The setup installs from the same place.
++constexpr const char* kBase =
++    "https://raw.githubusercontent.com/T3chnobone/Spaghettikart-8-Player-with-Lan/latest-build/";
++constexpr const char* kZipName = "SpaghettiKart-LAN8-Windows.zip";
++
++std::atomic<State> sState{ State::Idle };
++std::atomic<bool> sCancel{ false };
++std::atomic<int> sPercent{ -1 };
++std::atomic<int> sKb{ 0 };
++std::mutex sMutex;
++std::string sLatest;
++std::string sError;
++std::string sInstalled;
++bool sInstalledRead = false;
++
++void SetError(const std::string& msg) {
++    {
++        std::lock_guard<std::mutex> lock(sMutex);
++        sError = msg;
++    }
++    SPDLOG_WARN("[Update] {}", msg);
++    sState = State::Failed;
++}
++
++std::string Trim(std::string s) {
++    while (!s.empty() && (s.back() == '\r' || s.back() == '\n' || s.back() == ' ' || s.back() == '\t' ||
++                          (unsigned char) s.back() == 0xBF || (unsigned char) s.back() == 0xBB ||
++                          (unsigned char) s.back() == 0xEF)) {
++        s.pop_back();
++    }
++    size_t i = 0;
++    while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || (unsigned char) s[i] == 0xEF ||
++                            (unsigned char) s[i] == 0xBB || (unsigned char) s[i] == 0xBF)) {
++        i++;
++    }
++    return s.substr(i);
++}
++
++// "YYYY-MM-DD HH:MM" from the first date (and time, if one follows) in a
++// version string, or "" when it has none. Builds are compared by these.
++std::string Stamp(const std::string& v) {
++    auto digits = [&](size_t at, size_t n) {
++        if (at + n > v.size()) {
++            return false;
++        }
++        for (size_t k = 0; k < n; k++) {
++            if (v[at + k] < '0' || v[at + k] > '9') {
++                return false;
++            }
++        }
++        return true;
++    };
++    for (size_t i = 0; i + 10 <= v.size(); i++) {
++        if (digits(i, 4) && v[i + 4] == '-' && digits(i + 5, 2) && v[i + 7] == '-' && digits(i + 8, 2)) {
++            std::string out = v.substr(i, 10);
++            if (i + 16 <= v.size() && (v[i + 10] == ' ' || v[i + 10] == 'T') && digits(i + 11, 2) &&
++                v[i + 13] == ':' && digits(i + 14, 2)) {
++                out += " " + v.substr(i + 11, 5);
++            } else {
++                out += " 00:00";
++            }
++            return out;
++        }
++    }
++    return "";
++}
++
++std::string ReadFirstLine(const std::filesystem::path& p) {
++    std::ifstream f(p, std::ios::binary);
++    if (!f) {
++        return "";
++    }
++    std::string line;
++    std::getline(f, line);
++    return Trim(line);
++}
++
++#ifdef _WIN32
++
++std::filesystem::path ExePath() {
++    wchar_t buf[MAX_PATH * 2];
++    DWORD n = GetModuleFileNameW(nullptr, buf, (DWORD) std::size(buf));
++    if (n == 0 || n >= std::size(buf)) {
++        return {};
++    }
++    return std::filesystem::path(buf);
++}
++
++std::filesystem::path GameDir() {
++    return ExePath().parent_path();
++}
++
++// When this exe was linked (UTC), from its own PE header: "YYYY-MM-DD HH:MM".
++// The publish script writes the same time into version.txt, so a game folder
++// whose exe was copied in by hand (no version.txt) still knows its build.
++std::string ExeStamp() {
++    auto base = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
++    if (!base) {
++        return "";
++    }
++    auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
++    if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
++        return "";
++    }
++    auto nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
++    if (nt->Signature != IMAGE_NT_SIGNATURE || nt->FileHeader.TimeDateStamp == 0) {
++        return "";
++    }
++    std::time_t t = (std::time_t) nt->FileHeader.TimeDateStamp;
++    std::tm tm = {};
++    if (gmtime_s(&tm, &t) != 0) {
++        return "";
++    }
++    char buf[32];
++    std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M", &tm);
++    return buf;
++}
++
++std::filesystem::path WorkDir() {
++    wchar_t tmp[MAX_PATH + 1];
++    DWORD n = GetTempPathW(MAX_PATH + 1, tmp);
++    std::filesystem::path base = n ? std::filesystem::path(tmp) : GameDir();
++    return base / "sk-lan8-update";
++}
++
++// Progress (and Cancel) for URLDownloadToFile.
++class Progress : public IBindStatusCallback {
++  public:
++    STDMETHODIMP QueryInterface(REFIID riid, void** out) override {
++        if (riid == IID_IUnknown || riid == IID_IBindStatusCallback) {
++            *out = static_cast<IBindStatusCallback*>(this);
++            return S_OK;
++        }
++        *out = nullptr;
++        return E_NOINTERFACE;
++    }
++    STDMETHODIMP_(ULONG) AddRef() override {
++        return 1;
++    }
++    STDMETHODIMP_(ULONG) Release() override {
++        return 1;
++    }
++    STDMETHODIMP OnStartBinding(DWORD, IBinding*) override {
++        return S_OK;
++    }
++    STDMETHODIMP GetPriority(LONG*) override {
++        return E_NOTIMPL;
++    }
++    STDMETHODIMP OnLowResource(DWORD) override {
++        return S_OK;
++    }
++    STDMETHODIMP OnProgress(ULONG done, ULONG total, ULONG, LPCWSTR) override {
++        if (track) {
++            sKb = (int) (done / 1024);
++            sPercent = total > 0 ? (int) ((unsigned long long) done * 100 / total) : -1;
++        }
++        return sCancel ? E_ABORT : S_OK;
++    }
++    STDMETHODIMP OnStopBinding(HRESULT, LPCWSTR) override {
++        return S_OK;
++    }
++    STDMETHODIMP GetBindInfo(DWORD* flags, BINDINFO*) override {
++        // Always the newest copy, never one from the Internet cache.
++        *flags = BINDF_GETNEWESTVERSION | BINDF_NOWRITECACHE | BINDF_PRAGMA_NO_CACHE;
++        return S_OK;
++    }
++    STDMETHODIMP OnDataAvailable(DWORD, DWORD, FORMATETC*, STGMEDIUM*) override {
++        return S_OK;
++    }
++    STDMETHODIMP OnObjectAvailable(REFIID, IUnknown*) override {
++        return S_OK;
++    }
++    bool track = false;
++};
++
++std::wstring Widen(const std::string& s) {
++    if (s.empty()) {
++        return L"";
++    }
++    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int) s.size(), nullptr, 0);
++    std::wstring w(n, L'\0');
++    MultiByteToWideChar(CP_UTF8, 0, s.data(), (int) s.size(), w.data(), n);
++    return w;
++}
++
++// Downloads one file of the latest-build branch. A fresh query string each time
++// gets past GitHub's few-minutes cache of raw files.
++HRESULT Fetch(const char* name, const std::filesystem::path& to, bool track) {
++    char q[32];
++    std::snprintf(q, sizeof(q), "?t=%lld", (long long) std::time(nullptr));
++    std::wstring url = Widen(std::string(kBase) + name + q);
++    std::error_code ec;
++    std::filesystem::remove(to, ec);
++    Progress cb;
++    cb.track = track;
++    return URLDownloadToFileW(nullptr, url.c_str(), to.wstring().c_str(), 0, &cb);
++}
++
++std::string HrText(HRESULT hr) {
++    if (hr == E_ABORT) {
++        return "STOPPED";
++    }
++    if (hr == INET_E_RESOURCE_NOT_FOUND || hr == INET_E_CANNOT_CONNECT || hr == INET_E_CONNECTION_TIMEOUT) {
++        return "NO INTERNET CONNECTION";
++    }
++    if (hr == INET_E_DOWNLOAD_FAILURE || hr == INET_E_OBJECT_NOT_FOUND) {
++        return "GITHUB DID NOT SEND THE FILE";
++    }
++    char buf[48];
++    std::snprintf(buf, sizeof(buf), "DOWNLOAD FAILED - CODE %08lX", (unsigned long) hr);
++    return buf;
++}
++
++// The installer: waits for the game to close, copies the new build in and
++// starts the game again. The same keep rules as the setup's get-latest.ps1:
++// the player's settings, mods, texture packs and replaced menu pictures are
++// only written when they aren't there yet; profiles, records, ghosts, saves,
++// logs and mk64.o2r are never in the download, so never touched. Every file it
++// replaces is backed up first and put back if anything fails.
++const char kInstallScript[] = R"PS(
++param(
++    [Parameter(Mandatory = $true)][string]$Zip,
++    [Parameter(Mandatory = $true)][string]$InstallDir,
++    [int]$GamePid = 0,
++    [string]$Version = "unknown"
++)
++$ErrorActionPreference = "Stop"
++$ProgressPreference = "SilentlyContinue"
++$log = Join-Path $InstallDir "update.log"
++function Log($m) { try { Add-Content -LiteralPath $log -Value ("[" + (Get-Date -Format s) + "] " + $m) } catch { } }
++function Tell($m) {
++    try {
++        Add-Type -AssemblyName System.Windows.Forms
++        [System.Windows.Forms.MessageBox]::Show($m, "SpaghettiKart LAN8 update") | Out-Null
++    } catch { }
++}
++$exe = Join-Path $InstallDir "Spaghettify.exe"
++function StartGame {
++    try {
++        if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe -WorkingDirectory $InstallDir }
++    } catch { Log ("Could not start the game: " + $_.Exception.Message) }
++}
++
++Log "Update to $Version from $Zip"
++if ($GamePid -gt 0) {
++    try { Wait-Process -Id $GamePid -Timeout 90 -ErrorAction SilentlyContinue } catch { }
++}
++Start-Sleep -Milliseconds 500
++
++$work = Join-Path (Split-Path -Parent $Zip) "unz"
++$backup = Join-Path $InstallDir "update-backup"
++try {
++    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $work
++    Expand-Archive -LiteralPath $Zip -DestinationPath $work -Force
++    $found = Get-ChildItem -LiteralPath $work -Recurse -Filter "Spaghettify.exe" | Select-Object -First 1
++    if (-not $found) { throw "The download has no Spaghettify.exe in it." }
++    $src = $found.DirectoryName
++} catch {
++    Log ("Unpacking failed: " + $_.Exception.Message)
++    Tell ("The update couldn't be unpacked, so nothing was changed.`r`n`r`n" + $_.Exception.Message)
++    StartGame
++    exit 3
++}
++
++function Test-KeepIfPresent([string]$rel) {
++    $r = $rel.Replace('/', '\').ToLowerInvariant()
++    if ($r -eq "spaghettify.cfg.json") { return $true }
++    if ($r -eq "meta\mods.toml") { return $true }
++    if ($r.StartsWith("mods\") -or $r.StartsWith("textures\")) { return $true }
++    if (($r.EndsWith(".o2r") -or $r.EndsWith(".otr")) -and ($r -ne "spaghetti.o2r")) { return $true }
++    return $false
++}
++
++function Copy-Retry($from, $to) {
++    for ($i = 0; $i -lt 20; $i++) {
++        try { Copy-Item -LiteralPath $from -Destination $to -Force; return } catch {
++            if ($i -eq 19) { throw }
++            Start-Sleep -Milliseconds 500   # the old game may still be letting go of its files
++        }
++    }
++}
++
++Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $backup
++New-Item -ItemType Directory -Force -Path $backup | Out-Null
++$manifest = New-Object System.Collections.Generic.List[string]
++$replaced = New-Object System.Collections.Generic.List[string]
++$added = New-Object System.Collections.Generic.List[string]
++$kept = 0
++try {
++    Get-ChildItem -LiteralPath $src -Recurse -File | ForEach-Object {
++        $rel = $_.FullName.Substring($src.Length).TrimStart('\', '/')
++        $dst = Join-Path $InstallDir $rel
++        $manifest.Add($rel)
++        $exists = Test-Path -LiteralPath $dst
++        if ((Test-KeepIfPresent $rel) -and $exists) { $kept++; return }
++        $dir = Split-Path -Parent $dst
++        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
++        if ($exists) {
++            $b = Join-Path $backup $rel
++            $bd = Split-Path -Parent $b
++            if (-not (Test-Path -LiteralPath $bd)) { New-Item -ItemType Directory -Force -Path $bd | Out-Null }
++            Copy-Item -LiteralPath $dst -Destination $b -Force
++            $replaced.Add($rel)
++        } else {
++            $added.Add($rel)
++        }
++        Copy-Retry $_.FullName $dst
++    }
++} catch {
++    $err = $_.Exception.Message
++    Log ("Copying failed, putting the old files back: " + $err)
++    foreach ($rel in $replaced) {
++        try { Copy-Retry (Join-Path $backup $rel) (Join-Path $InstallDir $rel) } catch { Log ("Could not restore " + $rel) }
++    }
++    foreach ($rel in $added) { Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $InstallDir $rel) }
++    Tell ("The update couldn't be installed, so the game was left as it was.`r`n`r`n" + $err)
++    StartGame
++    exit 5
++}
++
++$manifest | Set-Content -LiteralPath (Join-Path $InstallDir "installed-files.txt") -Encoding ASCII
++Set-Content -LiteralPath (Join-Path $InstallDir "version.txt") -Value $Version -Encoding ASCII -NoNewline
++Log ("Installed $Version (" + $manifest.Count + " files, kept $kept of the player's own). The old files are in update-backup.")
++Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $work
++Remove-Item -Force -ErrorAction SilentlyContinue $Zip
++StartGame
++exit 0
++)PS";
++
++bool LaunchInstaller(const std::filesystem::path& zip, const std::string& version) {
++    std::filesystem::path script = zip.parent_path() / "apply-update.ps1";
++    {
++        std::ofstream f(script, std::ios::binary | std::ios::trunc);
++        if (!f) {
++            return false;
++        }
++        f << kInstallScript;
++    }
++    wchar_t sys[MAX_PATH];
++    UINT n = GetSystemDirectoryW(sys, MAX_PATH);
++    std::wstring ps = (n ? std::wstring(sys, n) : std::wstring(L"C:\\Windows\\System32")) +
++                      L"\\WindowsPowerShell\\v1.0\\powershell.exe";
++    // Quotes and backslashes in the version would break the command line.
++    std::string safeVersion;
++    for (char c : version) {
++        if (c != '"' && c != '\\' && (unsigned char) c >= 32) {
++            safeVersion.push_back(c);
++        }
++    }
++    std::wstring gameDir = GameDir().wstring();
++    std::wstring cmd = L"\"" + ps + L"\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" +
++                       script.wstring() + L"\" -Zip \"" + zip.wstring() + L"\" -InstallDir \"" + gameDir +
++                       L"\" -GamePid " + std::to_wstring(GetCurrentProcessId()) + L" -Version \"" +
++                       Widen(safeVersion) + L"\"";
++    std::vector<wchar_t> buf(cmd.begin(), cmd.end());
++    buf.push_back(0);
++    STARTUPINFOW si = {};
++    si.cb = sizeof(si);
++    PROCESS_INFORMATION pi = {};
++    if (!CreateProcessW(nullptr, buf.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr,
++                        gameDir.c_str(), &si, &pi)) {
++        return false;
++    }
++    CloseHandle(pi.hThread);
++    CloseHandle(pi.hProcess);
++    return true;
++}
++
++void CheckThread() {
++    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
++    std::error_code ec;
++    std::filesystem::create_directories(WorkDir(), ec);
++    std::filesystem::path file = WorkDir() / "version.txt";
++    HRESULT hr = Fetch("version.txt", file, false);
++    if (FAILED(hr)) {
++        SetError(HrText(hr));
++    } else {
++        std::string latest = ReadFirstLine(file);
++        if (latest.empty()) {
++            SetError("GITHUB SENT AN EMPTY VERSION");
++        } else {
++            {
++                std::lock_guard<std::mutex> lock(sMutex);
++                sLatest = latest;
++            }
++            std::string have = Installed();
++            SPDLOG_INFO("[Update] installed '{}', newest '{}'", have, latest);
++            // By build time when both have one (so an older build on GitHub is
++            // never offered over a newer one here), else any difference.
++            std::string a = Stamp(have), b = Stamp(latest);
++            bool newer = (!a.empty() && !b.empty()) ? (b > a) : (have != latest);
++            sState = newer ? State::Available : State::UpToDate;
++        }
++    }
++    CoUninitialize();
++}
++
++void InstallThread() {
++    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
++    std::error_code ec;
++    std::filesystem::create_directories(WorkDir(), ec);
++    std::filesystem::path zip = WorkDir() / kZipName;
++    HRESULT hr = Fetch(kZipName, zip, true);
++    CoUninitialize();
++    if (sCancel) {
++        std::filesystem::remove(zip, ec);
++        sCancel = false;
++        sState = State::Available;
++        return;
++    }
++    if (FAILED(hr)) {
++        SetError(HrText(hr));
++        return;
++    }
++    // A zip starts with "PK".
++    char sig[2] = {};
++    {
++        std::ifstream f(zip, std::ios::binary);
++        f.read(sig, 2);
++    }
++    if (sig[0] != 'P' || sig[1] != 'K') {
++        SetError("THE DOWNLOAD IS NOT A ZIP");
++        return;
++    }
++    std::string version;
++    {
++        std::lock_guard<std::mutex> lock(sMutex);
++        version = sLatest;
++    }
++    if (!LaunchInstaller(zip, version)) {
++        SetError("COULD NOT START THE INSTALLER");
++        return;
++    }
++    SPDLOG_INFO("[Update] downloaded {}, closing the game to install it", version);
++    sState = State::Installing;
++}
++
++#endif
++
++} // namespace
++
++std::string Installed() {
++    std::lock_guard<std::mutex> lock(sMutex);
++    if (!sInstalledRead) {
++#ifdef _WIN32
++        // version.txt says which build the setup or the last update put in;
++        // an exe copied in by hand later is newer than that, so the newer of
++        // the two counts.
++        std::string file = ReadFirstLine(GameDir() / "version.txt");
++        std::string exe = ExeStamp();
++        if (!exe.empty() && (file.empty() || (!Stamp(file).empty() && Stamp(file) < exe))) {
++            sInstalled = exe;
++        } else {
++            sInstalled = file;
++        }
++#endif
++        if (sInstalled.empty()) {
++            sInstalled = "UNKNOWN";
++        }
++        sInstalledRead = true;
++    }
++    return sInstalled;
++}
++
++void StartCheck() {
++    if (Busy() || sState == State::Installing) {
++        return;
++    }
++#ifdef _WIN32
++    sState = State::Checking;
++    std::thread(CheckThread).detach();
++#else
++    {
++        std::lock_guard<std::mutex> lock(sMutex);
++        sError = "UPDATES ARE FOR THE WINDOWS BUILD";
++    }
++    sState = State::Failed;
++#endif
++}
++
++void StartInstall() {
++#ifdef _WIN32
++    State s = sState;
++    if (s != State::Available && s != State::UpToDate) {
++        return;
++    }
++    sCancel = false;
++    sPercent = -1;
++    sKb = 0;
++    sState = State::Downloading;
++    std::thread(InstallThread).detach();
++#endif
++}
++
++void Cancel() {
++    if (sState == State::Downloading) {
++        sCancel = true;
++    }
++}
++
++State GetState() {
++    return sState;
++}
++
++std::string Latest() {
++    std::lock_guard<std::mutex> lock(sMutex);
++    return sLatest;
++}
++
++int Percent() {
++    return sPercent;
++}
++
++int DownloadedKb() {
++    return sKb;
++}
++
++std::string Error() {
++    std::lock_guard<std::mutex> lock(sMutex);
++    return sError;
++}
++
++void Reset() {
++    if (!Busy() && sState != State::Installing) {
++        sState = State::Idle;
++    }
++}
++
++bool Busy() {
++    State s = sState;
++    return s == State::Checking || s == State::Downloading;
++}
++
++} // namespace Updater
+diff --git a/src/port/update/Updater.h b/src/port/update/Updater.h
+new file mode 100644
+index 000000000..0f245f760
+--- /dev/null
++++ b/src/port/update/Updater.h
+@@ -0,0 +1,49 @@
++#pragma once
++
++// Options > CHECK FOR UPDATES: asks GitHub for the newest build (the repo's
++// latest-build branch, the same place the setup installs from), downloads it,
++// and hands it to a small PowerShell script that waits for the game to close,
++// copies the new files in (keeping the player's settings, profiles, records,
++// ghosts, mods and texture packs) and starts the game again.
++//
++// No sign-in is needed: the repo is public and everything comes from
++// raw.githubusercontent.com. Windows only; elsewhere the check says so.
++
++#include <string>
++
++namespace Updater {
++
++enum class State {
++    Idle,        // nothing asked yet
++    Checking,    // reading version.txt from GitHub
++    UpToDate,    // the installed build is the newest
++    Available,   // a newer build is there: A downloads it
++    Downloading, // the zip is coming (Percent())
++    Installing,  // downloaded: the game closes and the update is put in
++    Failed,      // Error() says why
++};
++
++// Starts a check in the background (does nothing while one is running).
++void StartCheck();
++// Downloads the newest build and, when it is in, installs it and restarts the
++// game. Only from Available (or UpToDate, to install it again).
++void StartInstall();
++// B while downloading: stops it.
++void Cancel();
++
++State GetState();
++// The build this game folder has (its version.txt), or "UNKNOWN".
++std::string Installed();
++// The newest build on GitHub (after a check).
++std::string Latest();
++// 0-100 while downloading, -1 while the size isn't known yet.
++int Percent();
++// Downloaded so far, in KB.
++int DownloadedKb();
++std::string Error();
++// Back to Idle (when the panel is closed), unless a download is running.
++void Reset();
++// True while a check or download runs (the panel must stay open).
++bool Busy();
++
++} // namespace Updater
+-- 
+2.43.0
+

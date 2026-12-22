@@ -9,7 +9,7 @@ An unofficial build of [SpaghettiKart](https://github.com/HarbourMasters/Spaghet
 - **Time Trial records with names**: every best time and best lap is saved under the profile that set it, and the records screens show the profile name instead of the driver. Your fastest run on each track is kept as your ghost automatically; **SAVE GHOST** saves any run, on every track (no more 2-file limit). Pick whose ghost to race on the course select.
 - **New DATA page**: a carousel of all 16 tracks with a big track picture, the record and best lap, flashing arrows and the top times.
 - **Split-screen HUD like the original game** for 2 and 3-4 players, a pointer and name tag over every other player's kart, and every player can zoom their own camera.
-- **Pause for everyone**: the main player gets the full pause menu, anyone else can retire on their own.
+- **Pause for everyone**: every player gets the same pause screen. The main player has the full menu; anyone else picks CONTINUE GAME or RETIRE (their race ends, the others go on).
 - **VIDEO SETTINGS in the game's Options**: resolution, GRAPHICS (REGULAR, HD or 4K texture pack), anti-aliasing, full screen, span monitors, VSync and renderer.
 - **The setup downloads GhostlyDark's MK64 Reloaded HD and 4K texture packs** (optional).
 - **Button pictures** on every on-screen hint, in Mario's colours.
@@ -30,7 +30,7 @@ The full guide to the profiles, menus and settings is in [docs/PROFILES.md](docs
 
 **[⬇ Download SpaghettiKart-LAN8-Setup.exe (V2)](https://github.com/T3chnobone/Spaghettikart-8-Player-with-Lan/raw/latest-build/SpaghettiKart-LAN8-Setup.exe)** · **HD textures:** [MK64 Reloaded (sk files)](https://github.com/GhostlyDark/MK64-Reloaded/releases/tag/v2026.04.03), see [HD textures](#hd-textures-optional) below.
 
-The setup is small: when it runs it **downloads the newest build from this repo**, so the same setup always installs the latest version. To update later, run it again or use **Start menu > SpaghettiKart LAN8 > Check for updates**. You need an internet connection while it installs.
+The setup is small: when it runs it **downloads the newest build from this repo**, so the same setup always installs the latest version. To update later, use **Options > CHECK FOR UPDATES** in the game (it downloads the new build, installs it and restarts the game), or run the setup again (**Start menu > SpaghettiKart LAN8 > Check for updates**). You need an internet connection while it installs.
 
 - Installs for your Windows account only (no admin prompt), by default to `%LOCALAPPDATA%\SpaghettiKart-LAN8`.
 - Adds Start menu and desktop shortcuts and an uninstaller (Settings > Apps).
@@ -98,17 +98,21 @@ More detail is in the [docs](docs/) folder (also installed with the game).
 The setup always installs whatever is on the [`latest-build`](../../tree/latest-build) branch, so **the setup itself never needs rebuilding**. To publish a new build:
 
 1. Zip the Windows build folder (the folder with `Spaghettify.exe`, the DLLs, `spaghetti.o2r`, `yamls`, `docs`, `textures`...) as **`SpaghettiKart-LAN8-Windows.zip`**. No ROM and no `mk64.o2r`.
-2. Replace the files on the `latest-build` branch with it and a new `version.txt` (one line, e.g. `2026-11-21 (main abc1234)`), keeping the branch to one commit:
+2. Replace the files on the `latest-build` branch with it and a new `version.txt`, keeping the branch to one commit. `version.txt` is one line that **starts with the exe's link time** (`YYYY-MM-DD HH:MM`, UTC, printed by `tools/update/build-stamp.py`), e.g. `2026-12-22 18:34 (main abc1234)`. The game's **CHECK FOR UPDATES** compares that time with its own exe's link time, so it only offers builds that are newer than the one being played:
 
 ```
 git fetch origin latest-build && git switch latest-build
 cp /path/to/SpaghettiKart-LAN8-Windows.zip .
-printf "2026-11-21 (main abc1234)" > version.txt
+printf "%s (main abc1234)" "$(python3 /path/to/tools/update/build-stamp.py /path/to/Spaghettify.exe)" > version.txt
 git add -A && git commit --amend -m "Latest build: $(cat version.txt)"
 git push -f origin latest-build
 ```
 
-Everyone who runs the setup or **Check for updates** after that gets the new build.
+Everyone who runs the setup or **CHECK FOR UPDATES** after that gets the new build.
+
+### How CHECK FOR UPDATES installs
+
+The game downloads `version.txt` and the zip from `raw.githubusercontent.com` (no GitHub sign-in or token; the repo is public), then starts a hidden PowerShell script and closes. The script waits for the game to exit, copies the new files into the game folder with the same rules as the setup (settings, `mods`, `textures` and texture packs are kept; profiles, records, ghosts and `mk64.o2r` are never in the zip), and starts the game again. Every file it replaces is copied to `update-backup` first and put back if anything fails, and each update is logged in `update.log` in the game folder.
 
 ### Building the setup
 

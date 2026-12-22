@@ -1,9 +1,13 @@
 # Players, profiles and the new menus
 
 ## Joining on the main menu
-- The player who presses START on the title screen gets SELECT PROFILE first:
+- The player who presses START on the title screen gets SELECT PROFILE first,
+  with the cursor on the profile player 1 used last (the default profile):
   Up/Down, A picks a profile (or CREATE PROFILE / REMOVE PROFILE), B carries on
   with the profile shown as IN USE. Then the main menu.
+  The profile screens (SELECT PROFILE, CREATE PROFILE, REMOVE PROFILE) look
+  like the pause menu on a black background: the choices in yellow, the chosen
+  one in rainbow colours with the pause menu's spinning cube beside it.
 - Press START (or A) on a controller to join. Up to 8 players.
 - Each player gets a small pad in their colour along the bottom of the screen,
   player 1 on the right: blue, red, orange, green, purple, pink, turquoise, brown.
@@ -22,6 +26,26 @@
 - The main menu's OK sits at the bottom left, away from the players' pads.
 - Joining is only on the main menu; the character select keeps the players who
   joined there (B before picking still lets a player leave).
+
+## Pad-Hub
+The game works with [Pad-Hub](https://github.com/T3chnobone/Pad-Hub). When Pad-Hub is
+running the game connects to it by itself; without it nothing changes.
+- Each joined player's pad picture is Pad-Hub's picture of the pad they hold
+  (Xbox 360, Xbox One, PS4 or PS5; other pads use the Xbox 360 picture), the size of
+  the old pad, with the white plastic in the player's colour.
+- PS4 and PS5 pads: the light bar lights in the player's colour, and the picture
+  shows it. A colour picked in Pad-Hub after that shows on the picture too.
+- Xbox 360 pads: the ring on the picture lights the player number: 1 top left,
+  2 top right, 3 bottom left, 4 bottom right; 5 the top half, 6 the right half,
+  7 the bottom half, 8 the left half. (The real pad's ring is lit by Windows.)
+- Players another game has in its Pad-Hub lobby (for example GoldenEye) join the
+  main menu by themselves, in the same player number when it's free. Names don't
+  come across from other games: each player picks their profile with the arrows,
+  like a normal join (after restarting this game, players get their own profile back).
+  Pad-Hub keeps a game's last lobby after it closes, so this works when you quit
+  one game and then start this one.
+- The game tells Pad-Hub who has joined, their profile and colour, and who drives
+  the menus.
 
 ## Game modes
 - GRAND PRIX: 1 to 8 players. With 2 players the screen is always split top
@@ -80,16 +104,20 @@
 - Anyone can pause. The top of the screen, in the middle, shows whose profile
   paused the game.
 - The player who drives the main menu gets the full pause menu, including quit.
-- Everyone else gets just RETIRE: A, then A again to confirm (B says no),
-  retires and the others carry on; START or
-  B goes back to the race. A retired player's kart leaves the course (it isn't
-  drawn, can't be bumped and is off the map; in a battle their balloons go),
-  their screen shows only the track's records, and they are placed last.
+- Everyone else gets the same pause screen with CONTINUE GAME and RETIRE.
+  RETIRE ends that player's race and the others carry on. Lakitu comes and
+  lifts their kart off the course; once it has faded away it's gone (not
+  drawn, can't be bumped, off the map; in a battle their balloons go), their
+  screen goes black, and they are placed last. The race doesn't wait for them.
+- In VS, a player who retires also leaves the lobby, as if they'd left on the
+  main menu: RACE AGAIN, COURSE CHANGE and DRIVER CHANGE carry on without
+  them, and if fewer than 2 players are left it's back to the main menu.
 
 ## Button prompts
 - Every on-screen "press" hint shows a button picture: the four face buttons as
   a diamond with the one to press filled in red (bottom = A / confirm, right =
-  B / back), a D-pad with the directions to use, a START pill and a Z trigger,
+  B / back), a D-pad with the directions to use, a START pill and a bumper with an L
+  for Z (use item, which is on LB),
   in Mario's colours (red, blue, yellow).
 
 ## Options
@@ -99,7 +127,9 @@
   - CREATE PROFILE: a name keyboard. Up/Down letter, Left/Right move, A next,
     B delete, START save, START+B cancel. The new profile goes to player 1.
   - REMOVE PROFILE: Up/Down choose, A removes (with a yes/no), B back.
-    PLAYER is the default profile and can't be removed.
+    Any profile can be removed. There is no built-in PLAYER profile any more:
+    the default is the profile player 1 used last (marked LAST USED). PLAYER
+    only stands in until the first profile is created.
 - VIDEO SETTINGS: Left/Right changes a setting, B back. Saved at once.
   - RESOLUTION: the picture's internal resolution (50% to 400% of the window).
   - GRAPHICS: REGULAR, HD or 4K. REGULAR loads no texture pack, HD loads
@@ -119,3 +149,9 @@
     start: A on the row restarts the game, as for GRAPHICS.
 
 Profiles are kept in profiles.json next to Spaghettify.exe.
+
+## Controls
+- Use item (the N64 Z button) is on **LB** on a gamepad; the N64 L button
+  moved to LT. Pads saved with the old layout (Z on LT) are moved over once,
+  the first time the game sees them. Each player can still remap buttons in
+  Settings > Controller.

@@ -1,0 +1,82 @@
+From 4d49a8e58276d3647dfec82cb10e5ccc0b81852b Mon Sep 17 00:00:00 2001
+From: b <a@b>
+Date: Thu, 17 Dec 2026 09:23:32 +0000
+Subject: [PATCH] Resources loading on several threads at once no longer
+ corrupt the file and cache maps
+
+ArchiveManager::LoadFile and GetArchiveFromFile used mFileToArchive[hash], which
+adds an entry for every file that isn't there (every alt/ lookup, every .png
+probe). With resources loading on the thread pool, one thread adding to the map
+while others read it corrupted it and crashed the game. They now use find().
+A missing file was also written to the resource cache without its lock, and
+UnloadResource looked into the cache without it.
+---
+ src/ship/resource/ResourceManager.cpp        | 10 ++++++++--
+ src/ship/resource/archive/ArchiveManager.cpp | 12 ++++++++----
+ 2 files changed, 16 insertions(+), 6 deletions(-)
+
+diff --git a/src/ship/resource/ResourceManager.cpp b/src/ship/resource/ResourceManager.cpp
+index 45e72f6f..a410cce8 100644
+--- a/src/ship/resource/ResourceManager.cpp
++++ b/src/ship/resource/ResourceManager.cpp
+@@ -153,6 +153,8 @@ std::shared_ptr<IResource> ResourceManager::LoadResourceProcess(const ResourceId
+     auto file = LoadFileProcess(identifier.Path);
+     if (file == nullptr) {
+         SPDLOG_TRACE("Failed to load resource file at path {}", identifier.Path);
++        // Other threads use the cache at the same time.
++        const std::lock_guard<std::mutex> lock(mMutex);
+         mResourceCache[identifier] = ResourceLoadError::NotFound;
+         return nullptr;
+     }
+@@ -409,9 +411,13 @@ size_t ResourceManager::UnloadResource(const ResourceIdentifier& identifier) {
+     std::variant<ResourceLoadError, std::shared_ptr<IResource>> value = nullptr;
+     size_t ret = 0;
+     // We can only erase the resource if we have any resources for that owner.
+-    if (mResourceCache.contains(identifier)) {
++    {
+         const std::lock_guard<std::mutex> lock(mMutex);
+-        mResourceCache.erase(identifier);
++        auto it = mResourceCache.find(identifier);
++        if (it != mResourceCache.end()) {
++            value = std::move(it->second); // destroyed after the lock is released
++            mResourceCache.erase(it);
++        }
+     }
+ 
+     return ret;
+diff --git a/src/ship/resource/archive/ArchiveManager.cpp b/src/ship/resource/archive/ArchiveManager.cpp
+index baa10ce7..14107f0c 100644
+--- a/src/ship/resource/archive/ArchiveManager.cpp
++++ b/src/ship/resource/archive/ArchiveManager.cpp
+@@ -48,12 +48,15 @@ std::shared_ptr<File> ArchiveManager::LoadFile(const std::string& filePath) {
+ }
+ 
+ std::shared_ptr<File> ArchiveManager::LoadFile(uint64_t hash) {
+-    auto archive = mFileToArchive[hash];
+-    if (archive == nullptr) {
++    // find(), not [], which would add an entry for every missing file: resources
++    // load on several threads at once, and adding to the map while another thread
++    // reads it corrupts it.
++    auto it = mFileToArchive.find(hash);
++    if (it == mFileToArchive.end() || it->second == nullptr) {
+         return nullptr;
+     }
+ 
+-    return archive->LoadFile(hash);
++    return it->second->LoadFile(hash);
+ }
+ 
+ bool ArchiveManager::HasFile(const std::string& filePath) {
+@@ -65,7 +68,8 @@ bool ArchiveManager::HasFile(uint64_t hash) {
+ }
+ 
+ std::shared_ptr<Archive> ArchiveManager::GetArchiveFromFile(const std::string& filePath) {
+-    return mFileToArchive[CRC64(filePath.c_str())];
++    auto it = mFileToArchive.find(CRC64(filePath.c_str()));
++    return it != mFileToArchive.end() ? it->second : nullptr;
+ }
+ 
+ std::shared_ptr<std::vector<std::string>> ArchiveManager::ListFiles(const std::string& searchMask) {
+-- 
+2.43.0
+

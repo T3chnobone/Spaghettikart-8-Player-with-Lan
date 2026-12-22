@@ -1,0 +1,254 @@
+From 69c6b27d7055d21f486f0c1bbf26227e8693e866 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 17:37:04 +0000
+Subject: [PATCH] Video settings: the spinning cube by the chosen row; PLAYER
+ TEST off the options menu
+
+VIDEO SETTINGS now marks the chosen row like the other menus: the options and pause menus' spinning cube sits left of it (and spins faster for a moment when the cursor moves), the chosen row name is in rainbow colours, and the flashing bar is gone. The options menu's own cube, which stayed on the VIDEO SETTINGS row behind the panel, is hidden while the panel is open. The PLAYER TEST row (and its result text) is taken off the options menu; the test code itself is left in but can no longer be started.
+---
+ src/menu_items.c               |   7 +--
+ src/port/profiles/Profiles.cpp | 109 +++++++--------------------------
+ src/port/profiles/profiles.h   |   1 +
+ 3 files changed, 27 insertions(+), 90 deletions(-)
+
+diff --git a/src/menu_items.c b/src/menu_items.c
+index c7f1b6bf6..c0203ce06 100644
+--- a/src/menu_items.c
++++ b/src/menu_items.c
+@@ -7743,9 +7743,6 @@ void func_800A1FB0(MenuItem* arg0) {
+             print_text_mode_1(0x00000032, OPTION_ROW_Y(2), "PROFILES", 0, 0.9f, 1.0f);
+             set_text_color_rainbow_if_selected(roster_options_focus_row() == 2 ? 0 : 1, 0, 3);
+             print_text_mode_1(0x00000032, OPTION_ROW_Y(3), "VIDEO SETTINGS", 0, 0.9f, 1.0f);
+-            // PLAYER TEST: how many split screens this PC runs smoothly.
+-            set_text_color_rainbow_if_selected(roster_options_focus_row() == 3 ? 0 : 1, 0, 3);
+-            print_text_mode_1(0x00000032, OPTION_ROW_Y(4), "PLAYER TEST", 0, 0.9f, 1.0f);
+             if (roster_options_focus_row() != 0) {
+                 spE0.column = 0x0032;
+                 spE0.row = OPTION_ROW_Y(1 + roster_options_focus_row());
+@@ -7964,7 +7961,9 @@ void func_800A1FB0(MenuItem* arg0) {
+             spE0.row -= 8;
+             break;
+     }
+-    pause_menu_item_box_cursor(arg0, (Unk_D_800E70A0*) &spE0);
++    if (!roster_options_own_cube()) {
++        pause_menu_item_box_cursor(arg0, (Unk_D_800E70A0*) &spE0);
++    }
+ }
+ #else
+ GLOBAL_ASM("asm/non_matchings/menu_items/func_800A1FB0.s")
+diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
+index 5bb500504..11e72df06 100644
+--- a/src/port/profiles/Profiles.cpp
++++ b/src/port/profiles/Profiles.cpp
+@@ -44,7 +44,6 @@ extern "C" {
+ #include <sounds.h>
+ #include <defines.h>
+ #include "port/couch/couch.h"
+-#include "port/couch/player_test.h"
+ #include "port/textures/custom_textures.h"
+ }
+ 
+@@ -220,7 +219,7 @@ bool sWasOnMain = false;
+ // Options: the PROFILES and VIDEO SETTINGS rows. PROFILES opens the profile
+ // page (pick a profile at the top, CREATE PROFILE and REMOVE PROFILE under
+ // it), which also greets the first player on the way in from the title.
+-enum { ROW_NONE = 0, ROW_PROFILES = 1, ROW_VIDEO = 2, ROW_TEST = 3 };
++enum { ROW_NONE = 0, ROW_PROFILES = 1, ROW_VIDEO = 2 };
+ int sRowFocus = ROW_NONE;
+ struct Keyboard {
+     bool open = false;
+@@ -252,13 +251,10 @@ struct VideoPanel {
+     bool open = false;
+     int cursor = 0;
+     bool waitRelease = false;
++    int lastCursor = -1; // for the cube's spin when the cursor moves
+ } sVideo;
+ constexpr int kVideoRows = 7;
+-// PLAYER TEST: what it does and the last results; A starts it.
+-struct TestPanel {
+-    bool open = false;
+-    bool waitRelease = false;
+-} sTest;
++constexpr int kVideoCol = 48; // left edge of the row names (the cube sits left of it)
+ // EXIT GAME?: B on the game select asks before the game closes.
+ struct ExitPrompt {
+     bool open = false;
+@@ -1094,35 +1090,12 @@ bool OptionsInput(OSContPad& pad, const PadEdge& e) {
+     if (!OnOptions()) {
+         sRowFocus = ROW_NONE;
+         sVideo.open = false;
+-        sTest.open = false;
+         return false;
+     }
+-    if (player_test_take_new_result()) {
+-        // Back from the test race: its results, on the PLAYER TEST row.
+-        sRowFocus = ROW_TEST;
+-        sTest = TestPanel{};
+-        sTest.open = true;
+-        sTest.waitRelease = true;
+-    }
+     if (sVideo.open) {
+         VideoInput(pad, e);
+         return true;
+     }
+-    if (sTest.open) {
+-        if (sTest.waitRelease) {
+-            if (Idle(pad)) {
+-                sTest.waitRelease = false;
+-            }
+-        } else if (is_screen_being_faded()) {
+-            // starting
+-        } else if (e.pressed & B_BUTTON) {
+-            sTest.open = false;
+-            play_sound2(SOUND_MENU_GO_BACK);
+-        } else if (e.pressed & (A_BUTTON | START_BUTTON)) {
+-            player_test_start();
+-        }
+-        return true;
+-    }
+     if (is_screen_being_faded()) {
+         return sRowFocus != ROW_NONE;
+     }
+@@ -1138,17 +1111,12 @@ bool OptionsInput(OSContPad& pad, const PadEdge& e) {
+         if (e.stepY > 0) {
+             sRowFocus--;
+             play_sound2(SOUND_MENU_CURSOR_MOVE);
+-        } else if (e.stepY < 0 && sRowFocus < ROW_TEST) {
++        } else if (e.stepY < 0 && sRowFocus < ROW_VIDEO) {
+             sRowFocus++;
+             play_sound2(SOUND_MENU_CURSOR_MOVE);
+         } else if (e.pressed & (A_BUTTON | START_BUTTON)) {
+             if (sRowFocus == ROW_PROFILES) {
+                 OpenPage(false);
+-            } else if (sRowFocus == ROW_TEST) {
+-                sTest = TestPanel{};
+-                sTest.open = true;
+-                sTest.waitRelease = true;
+-                play_sound2(SOUND_MENU_SELECT);
+             } else {
+                 sVideo = VideoPanel{};
+                 sVideo.open = true;
+@@ -1408,7 +1376,13 @@ extern "C" bool roster_keyboard_open(void) {
+ }
+ 
+ extern "C" bool roster_options_row_focused(void) {
+-    return (sRowFocus != ROW_NONE || sPage.open || sVideo.open || sTest.open) && OnOptions();
++    return (sRowFocus != ROW_NONE || sPage.open || sVideo.open) && OnOptions();
++}
++
++// VIDEO SETTINGS draws its own cube by its chosen row, so the options menu's
++// cube (on the VIDEO SETTINGS row) is left out while it is open.
++extern "C" bool roster_options_own_cube(void) {
++    return sVideo.open && OnOptions();
+ }
+ 
+ extern "C" s32 roster_options_focus_row(void) {
+@@ -1421,9 +1395,6 @@ extern "C" s32 roster_options_focus_row(void) {
+     if (sVideo.open) {
+         return ROW_VIDEO;
+     }
+-    if (sTest.open) {
+-        return ROW_TEST;
+-    }
+     return sRowFocus;
+ }
+ 
+@@ -1691,13 +1662,16 @@ extern "C" void roster_render_options(void) {
+         gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
+         Panel(26, 46, 294, 206, 230);
+         TextCentered(160, 70, "VIDEO SETTINGS", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.9f);
++        int cubeY = -1;
+         for (int i = 0; i < kVideoRows; i++) {
+             int y = 89 + i * 14;
+             bool cur = i == sVideo.cursor;
+             if (cur) {
+-                Box(34, y - 11, 286, y + 2, 255, 225, 74, (gGlobalTimer % 20) < 10 ? 120 : 80);
++                cubeY = y;
+             }
+-            Text(40, y, kNames[i], cur ? TEXT_YELLOW : TEXT_GREEN, 0.6f);
++            // The chosen row in rainbow colours with the spinning cube beside
++            // it, as on the options and pause menus.
++            Text(kVideoCol, y, kNames[i], cur ? TEXT_BLUE_GREEN_RED_CYCLE_2 : TEXT_GREEN, 0.6f);
+             std::string value = VideoValue(i);
+             TextCenteredExact(225, y, value, cur ? TEXT_YELLOW : TEXT_BLUE, 0.6f);
+             if (cur) {
+@@ -1705,6 +1679,13 @@ extern "C" void roster_render_options(void) {
+                 Arrow(271, y - 4, 1, 255, 216, 0, 255);
+             }
+         }
++        int moved = (sVideo.lastCursor >= 0 && sVideo.cursor != sVideo.lastCursor)
++                        ? (sVideo.cursor > sVideo.lastCursor ? 1 : -1)
++                        : 0;
++        sVideo.lastCursor = sVideo.cursor;
++        if (cubeY >= 0) {
++            menu_cube_cursor(kVideoCol, cubeY, moved);
++        }
+         if (GraphicsNeedsRestart() || RendererNeedsRestart()) {
+             const char* what = GraphicsNeedsRestart() ? (RendererNeedsRestart() ? "GRAPHICS AND RENDERER" : "GRAPHICS")
+                                                       : "RENDERER";
+@@ -1717,50 +1698,6 @@ extern "C" void roster_render_options(void) {
+         Prompt(160, 195, "{UD} CHOOSE   {LR} CHANGE   {B} BACK", TEXT_YELLOW, 0.42f);
+         return;
+     }
+-    // The PLAYER TEST row's last result, to its right.
+-    s32 best = player_test_best();
+-    if (best >= 0 && !sTest.open) {
+-        char buf[32];
+-        std::snprintf(buf, sizeof(buf), best >= 2 ? "UP TO %dP" : "UNDER 2P", (int) best);
+-        Text(200, 0x48 + 0x18 * 4, buf, TEXT_GREEN, 0.6f);
+-    }
+-    if (sTest.open) {
+-        gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
+-        Panel(26, 40, 294, 212, 230);
+-        TextCentered(160, 62, "PLAYER TEST", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.9f);
+-        TextCentered(160, 78, "HOW MANY SPLIT SCREENS CAN THIS PC RUN SMOOTHLY?", TEXT_BLUE, 0.42f);
+-        TextCentered(160, 89, "A RACE WITH 2, 4, 6 THEN 8 VIEWS, ABOUT 7 SECONDS EACH.", TEXT_BLUE, 0.42f);
+-        TextCentered(160, 100, "IT STOPS AT THE FIRST COUNT THAT DROPS FRAMES.", TEXT_BLUE, 0.42f);
+-        bool any = false;
+-        for (int i = 0; i < PLAYER_TEST_STAGES; i++) {
+-            s32 players = 0, fps = -1;
+-            bool smooth = false;
+-            player_test_stage_result(i, &players, &fps, &smooth);
+-            int y = 120 + i * 12;
+-            char left[32], mid[32];
+-            std::snprintf(left, sizeof(left), "%d PLAYERS", (int) players);
+-            Text(60, y, left, TEXT_GREEN, 0.5f);
+-            if (fps < 0) {
+-                TextRight(260, y, "NOT TESTED", TEXT_BLUE, 0.45f);
+-                continue;
+-            }
+-            any = true;
+-            std::snprintf(mid, sizeof(mid), "%d FPS", (int) fps);
+-            Text(140, y, mid, smooth ? TEXT_GREEN : TEXT_RED, 0.5f);
+-            TextRight(260, y, smooth ? "SMOOTH" : "DROPS FRAMES", smooth ? TEXT_GREEN : TEXT_RED, 0.45f);
+-        }
+-        if (best >= 2) {
+-            char buf[48];
+-            std::snprintf(buf, sizeof(buf), "RESULT  SMOOTH UP TO %d PLAYERS", (int) best);
+-            TextCentered(160, 179, buf, TEXT_YELLOW, 0.5f);
+-        } else if (any) {
+-            TextCentered(160, 179, "RESULT  2 PLAYERS ALREADY DROP FRAMES", TEXT_RED, 0.5f);
+-        }
+-        if (player_test_was_stopped() && best >= 0) {
+-            TextCentered(160, 190, "THE LAST TEST WAS STOPPED EARLY", TEXT_RED, 0.4f);
+-        }
+-        Prompt(160, 203, "{A} START TEST   {START} STOPS IT   {B} BACK", TEXT_YELLOW, 0.42f);
+-    }
+ }
+ 
+ namespace {
+diff --git a/src/port/profiles/profiles.h b/src/port/profiles/profiles.h
+index 96d360e7b..b5012f4e1 100644
+--- a/src/port/profiles/profiles.h
++++ b/src/port/profiles/profiles.h
+@@ -55,6 +55,7 @@ void roster_render_overlay(void);
+ bool roster_options_row_focused(void);
+ // 0 = a stock row, 1 = PROFILES, 2 = VIDEO SETTINGS, 3 = PLAYER TEST.
+ s32 roster_options_focus_row(void);
++bool roster_options_own_cube(void);
+ bool roster_keyboard_open(void);
+ 
+ #ifdef __cplusplus
+-- 
+2.43.0
+

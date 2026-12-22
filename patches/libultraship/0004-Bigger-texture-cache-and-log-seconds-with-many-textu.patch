@@ -1,0 +1,58 @@
+From 855216953b37ee99812b92d5a25c2b19ea1c30a0 Mon Sep 17 00:00:00 2001
+From: T3chnobone <98963290+T3chnobone@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 22:44:08 +0000
+Subject: [PATCH] Bigger texture cache, and log seconds with many texture
+ uploads
+
+---
+ src/fast/interpreter.cpp | 23 ++++++++++++++++++++++-
+ 1 file changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
+index b2e5ed43..7ce06696 100644
+--- a/src/fast/interpreter.cpp
++++ b/src/fast/interpreter.cpp
+@@ -1,3 +1,4 @@
++#include <chrono>
+ #define NOMINMAX
+ 
+ #include <math.h>
+@@ -66,7 +67,7 @@ std::stack<std::string> currentDir;
+ #define RATIO_Y(activeFb, dims) \
+     ((mFbActive ? activeFb->second.applied_height : dims.height) / (2.0f * HALF_SCREEN_HEIGHT(activeFb)))
+ 
+-#define TEXTURE_CACHE_MAX_SIZE 1024
++#define TEXTURE_CACHE_MAX_SIZE 2048
+ 
+ namespace Fast {
+ 
+@@ -470,6 +471,26 @@ bool Interpreter::TextureCacheLookup(int i, const TextureCacheKey& key) {
+         return true;
+     }
+ 
++    {
++        // Texture uploads per second, logged when there are many (each one can
++        // make a frame late, so a busy second shows up as a hitch).
++        static uint32_t sUploads = 0, sEvictions = 0;
++        static auto sSince = std::chrono::steady_clock::now();
++        sUploads++;
++        if (mTextureCache.map.size() >= TEXTURE_CACHE_MAX_SIZE) {
++            sEvictions++;
++        }
++        auto now = std::chrono::steady_clock::now();
++        if (now - sSince >= std::chrono::seconds(1)) {
++            if (sUploads >= 120) {
++                SPDLOG_INFO("Texture cache: {} uploads, {} evictions in the last second ({} cached)", sUploads,
++                            sEvictions, mTextureCache.map.size());
++            }
++            sUploads = sEvictions = 0;
++            sSince = now;
++        }
++    }
++
+     if (mTextureCache.map.size() >= TEXTURE_CACHE_MAX_SIZE) {
+         // Remove the texture that was least recently used
+         it = mTextureCache.lru.front().it;
+-- 
+2.43.0
+

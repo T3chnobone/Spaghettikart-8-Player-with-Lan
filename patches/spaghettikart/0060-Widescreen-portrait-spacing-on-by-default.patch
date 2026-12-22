@@ -1,0 +1,44 @@
+From 7e58ae912640492cf02a9de912c2ebf0858c5c1e Mon Sep 17 00:00:00 2001
+From: b <a@b>
+Date: Tue, 22 Dec 2026 17:47:22 +0000
+Subject: [PATCH] Widescreen portrait spacing on by default
+
+The results screen's driver portraits now spread out to the edges of a
+widescreen window without turning on Enhancements > General > Widescreen
+portrait spacing first. The setting is still there to turn it off.
+---
+ src/math_util_2.c        | 2 +-
+ src/port/ui/PortMenu.cpp | 4 +++-
+ 2 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/math_util_2.c b/src/math_util_2.c
+index 199d37af2..2cf6930ab 100644
+--- a/src/math_util_2.c
++++ b/src/math_util_2.c
+@@ -723,7 +723,7 @@ void func_80042330_portrait(s32 x, s32 y, u16 angle, f32 scale, UNUSED s16 lapCo
+     Mat4 matrix;
+     // printf("panel %d %d %d\n", x, (s32)OTRGetDimensionFromLeftEdge(x), (s32)OTRGetDimensionFromLeftEdge(0));
+ 
+-    if ((gHUDModes != 2) && (D_801657E2 == 0) || (CVarGetInteger("gBetterResultPortraits", 0) == true)) {
++    if ((gHUDModes != 2) && (D_801657E2 == 0) || (CVarGetInteger("gBetterResultPortraits", 1) == true)) {
+         if (x < (SCREEN_WIDTH / 2)) {
+             x = (s32) OTRGetDimensionFromLeftEdge(x);
+         } else {
+diff --git a/src/port/ui/PortMenu.cpp b/src/port/ui/PortMenu.cpp
+index a02d5df28..dcc525fbf 100644
+--- a/src/port/ui/PortMenu.cpp
++++ b/src/port/ui/PortMenu.cpp
+@@ -348,7 +348,9 @@ void PortMenu::AddEnhancements() {
+         .Options(CheckboxOptions().Tooltip("Allows full train and jumbotron in multiplayer, etc."));
+     AddWidget(path, "Widescreen portrait spacing", WIDGET_CVAR_CHECKBOX)
+         .CVar("gBetterResultPortraits")
+-        .Options(CheckboxOptions().Tooltip("Alters result portrait spacing for better aesthetics on widescreen"));
++        .Options(CheckboxOptions()
++                     .Tooltip("Alters result portrait spacing for better aesthetics on widescreen")
++                     .DefaultValue(true));
+     AddWidget(path, "No Level of Detail (LOD)", WIDGET_CVAR_CHECKBOX)
+         .CVar("gDisableLod")
+         .Options(CheckboxOptions().Tooltip(
+-- 
+2.43.0
+
