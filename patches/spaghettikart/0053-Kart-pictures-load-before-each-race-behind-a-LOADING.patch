@@ -1,7 +1,7 @@
-From d1820b01f2e68d4efb021224fd27ef5f1b18e8c1 Mon Sep 17 00:00:00 2001
+From 44b54403d5a2bafb9c5f56ddd4ae842aa3922091 Mon Sep 17 00:00:00 2001
 From: b <a@b>
 Date: Wed, 16 Dec 2026 19:24:08 +0000
-Subject: [PATCH 53/54] Kart pictures load before each race behind a LOADING
+Subject: [PATCH 53/58] Kart pictures load before each race behind a LOADING
  screen (replaces the background loading)
 
 With an HD texture pack each of a kart's ~1,200 pictures (every angle, tilt
@@ -34,8 +34,8 @@ frame.
  src/port/textures/KartTexturePreload.h   |  45 ++++
  src/port/textures/KartTextureStream.cpp  |  80 -------
  src/port/textures/KartTextureStream.h    |  26 ---
- src/port/textures/kart_preload.c         | 114 ++++++++++
- 11 files changed, 531 insertions(+), 129 deletions(-)
+ src/port/textures/kart_preload.c         | 115 ++++++++++
+ 11 files changed, 532 insertions(+), 129 deletions(-)
  create mode 100644 src/port/textures/KartTexturePreload.cpp
  create mode 100644 src/port/textures/KartTexturePreload.h
  delete mode 100644 src/port/textures/KartTextureStream.cpp
@@ -759,10 +759,10 @@ index a03c138f6..000000000
 -#endif
 diff --git a/src/port/textures/kart_preload.c b/src/port/textures/kart_preload.c
 new file mode 100644
-index 000000000..ca51021cb
+index 000000000..f505f7b22
 --- /dev/null
 +++ b/src/port/textures/kart_preload.c
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,115 @@
 +// LOADING screen shown while the kart pictures of every driver in the race load
 +// (see KartTexturePreload.h).
 +
@@ -829,16 +829,18 @@ index 000000000..ca51021cb
 +    return true;
 +}
 +
-+// The word LOADING, faint, uncovered from the left as the pictures load.
++// The word LOADING, small, in the menus' rainbow colours, faint and uncovered
++// from the left as the pictures load.
 +void kart_preload_draw(f32 progress) {
 +    static char sText[] = "LOADING";
-+    const f32 scale = 2.0f;
++    const f32 scale = 0.5f;
 +    const s32 tracking = 1;
-+    const s32 centre = (SCREEN_WIDTH / 2) - 6; // the slanted letters lean right
++    const s32 centre = (SCREEN_WIDTH / 2) - 2; // the slanted letters lean right
 +    s32 width;
 +    s32 left;
-+    s32 top = 60;
-+    s32 bottom = 180;
++    const s32 row = 124;
++    s32 top = row - 20;
++    s32 bottom = row + 10;
 +    s32 reveal;
 +
 +    // The race isn't running this frame, so nothing else empties the matrix
@@ -857,15 +859,14 @@ index 000000000..ca51021cb
 +    gSPMatrix(gDisplayListHead++, GetScreenMatrix(), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION);
 +    gSPDisplayList(gDisplayListHead++, D_02007650);
 +
-+    // The whole word, in white.
-+    gTextPrimOverride = 0xFFFFFFFF;
-+    print_text1_center_mode_1(centre, 136, sText, tracking, scale, scale);
-+    gTextPrimOverride = 0;
++    // The whole word, in the colour-cycling rainbow of the menus' selected text.
++    set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_2);
++    print_text1_center_mode_2(centre, row, sText, tracking, scale, scale);
 +
 +    // Dim the part not loaded yet: the word shows faintly there.
 +    width = (s32) ((get_string_width(sText) + (tracking * 7)) * scale);
-+    left = centre - (width / 2) - 10; // a little extra for the slanted letters
-+    width += 20;
++    left = centre - (width / 2) - 4; // a little extra for the slanted letters
++    width += 8;
 +    if (progress < 0.0f) {
 +        progress = 0.0f;
 +    }
