@@ -1,0 +1,637 @@
+From 0a0230aee52f498d988fcabf3875bffa1bf972aa Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 05:18:36 +0000
+Subject: [PATCH] Profiles, LB item button, widescreen progress box, paused TV
+
+- Profile screens (SELECT PROFILE, PROFILES, CREATE PROFILE, REMOVE
+  PROFILE) on a black background.
+- No built-in PLAYER profile: the default is the profile player 1 used
+  last (saved as "last" in profiles.json, marked LAST USED). PLAYER only
+  stands in until the first profile is made; any profile can be removed.
+- Use item (N64 Z) on LB, N64 L on LT. Pads saved with the old layout get
+  the new Z and L once per player. The {Z} prompt picture is a bumper.
+- 1 player: the race progress box is stretched across the whole width of
+  a widescreen window, 0x20 in from each edge.
+- Wario Stadium / Luigi Raceway TV keeps the race picture while paused
+  instead of showing the pause menu.
+---
+ src/engine/tracks/LuigiRaceway.cpp |   3 +-
+ src/engine/tracks/WarioStadium.cpp |   3 +-
+ src/main.c                         |   7 +-
+ src/port/Engine.cpp                |   5 +-
+ src/port/localplay/localplay.cpp   |  39 ++++++++++
+ src/port/profiles/Profiles.cpp     | 111 +++++++++++++++++++++++------
+ src/port/ui/ButtonIcons.cpp        |  11 +--
+ src/port/ui/button_icons.h         |   2 +-
+ src/render_objects.c               |  88 ++++++++++++++++-------
+ 9 files changed, 213 insertions(+), 56 deletions(-)
+
+diff --git a/src/engine/tracks/LuigiRaceway.cpp b/src/engine/tracks/LuigiRaceway.cpp
+index 70127e1bf..979ebad66 100644
+--- a/src/engine/tracks/LuigiRaceway.cpp
++++ b/src/engine/tracks/LuigiRaceway.cpp
+@@ -286,7 +286,8 @@ void LuigiRaceway::Draw(ScreenContext* arg0) {
+     D_800DC5E0 = 72;
+ 
+     // Render only the first player camera onto the television billboard. Screen agnostic screens of other players).
+-    if (gActiveScreenMode == SCREEN_MODE_1P) {
++    // Paused: the TV keeps its picture (no pause menu on it).
++    if (gActiveScreenMode == SCREEN_MODE_1P && gIsGamePaused == 0) {
+ 
+         prevFrame = (s16) sRenderedFramebuffer - 1;
+ 
+diff --git a/src/engine/tracks/WarioStadium.cpp b/src/engine/tracks/WarioStadium.cpp
+index 99e672e58..4592ed7c2 100644
+--- a/src/engine/tracks/WarioStadium.cpp
++++ b/src/engine/tracks/WarioStadium.cpp
+@@ -265,7 +265,8 @@ void WarioStadium::Draw(ScreenContext* arg0) {
+ 
+     D_800DC5DC = 88;
+     D_800DC5E0 = 72;
+-    if (gActiveScreenMode == SCREEN_MODE_1P) {
++    // Paused: the TV keeps its picture (no pause menu on it).
++    if (gActiveScreenMode == SCREEN_MODE_1P && gIsGamePaused == 0) {
+         prevFrame = (s16) sRenderedFramebuffer - 1;
+         if (prevFrame < 0) {
+             prevFrame = 2;
+diff --git a/src/main.c b/src/main.c
+index c671b1720..60894a0f0 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -856,7 +856,12 @@ void race_logic_loop(void) {
+     // Copies after all the main rendering is complete. This is accurate to hardware.
+     // This means things like jumbotron will have the pause menu rendered in it.
+     // To avoid that, this line can be moved above func_800591B4.
+-    if (localplay_views_active()) {
++    // While the game is paused the TV keeps the last race picture, so the
++    // pause menu and the darkened screen don't show up on it (Wario Stadium,
++    // Luigi Raceway).
++    if (gIsGamePaused != 0) {
++        // nothing: the TV keeps its picture
++    } else if (localplay_views_active()) {
+         localplay_capture_jumbotron(gPortFramebuffers[sRenderingFramebuffer]);
+     } else {
+         FB_WriteFramebufferSliceToCPU(&gDisplayListHead, gPortFramebuffers[sRenderingFramebuffer], true);
+diff --git a/src/port/Engine.cpp b/src/port/Engine.cpp
+index 47cfd02f0..b8c0c0f3f 100644
+--- a/src/port/Engine.cpp
++++ b/src/port/Engine.cpp
+@@ -136,14 +136,15 @@ GameEngine::GameEngine() {
+             { BTN_DLEFT, { SDL_CONTROLLER_BUTTON_DPAD_LEFT } },
+             { BTN_DRIGHT, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT } },
+             { BTN_R, { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER } },
+-            { BTN_L, { SDL_CONTROLLER_BUTTON_LEFTSHOULDER } }
++            // Use item (Z) on LB; N64 L goes to LT.
++            { BTN_Z, { SDL_CONTROLLER_BUTTON_LEFTSHOULDER } }
+         },
+         // SDLButtonToAxisDirectionMappings - use built-in LUS defaults
+         std::unordered_map<Ship::StickIndex, std::vector<std::pair<Ship::Direction, SDL_GameControllerButton>>>(),
+         // SDLAxisDirectionToButtonMappings
+         std::unordered_map<CONTROLLERBUTTONS_T, std::vector<std::pair<SDL_GameControllerAxis, int32_t>>>{
+             { BTN_R, { { SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 1 } } },
+-            { BTN_Z, { { SDL_CONTROLLER_AXIS_TRIGGERLEFT, 1 } } },
++            { BTN_L, { { SDL_CONTROLLER_AXIS_TRIGGERLEFT, 1 } } },
+             { BTN_CUP, { { SDL_CONTROLLER_AXIS_RIGHTY, -1 } } },
+             { BTN_CRIGHT, { { SDL_CONTROLLER_AXIS_RIGHTX, 1 } } }
+         },
+diff --git a/src/port/localplay/localplay.cpp b/src/port/localplay/localplay.cpp
+index 76180daef..8243dbed2 100644
+--- a/src/port/localplay/localplay.cpp
++++ b/src/port/localplay/localplay.cpp
+@@ -14,6 +14,7 @@
+ #include "ship/window/Window.h"
+ #include "ship/controller/controldeck/ControlDeck.h"
+ #include "ship/controller/controldevice/controller/Controller.h"
++#include "ship/controller/controldevice/controller/ControllerButton.h"
+ #include "ship/controller/physicaldevice/ConnectedPhysicalDeviceManager.h"
+ #include "port/netplay/NetplayCore.h"
+ 
+@@ -120,7 +121,42 @@ void ApplySpan() {
+     }
+ }
+ 
++// Use item (N64 Z) moved from LT to LB, and N64 L from LB to LT. Pads saved
++// with the old layout get the new Z and L once per player.
++void MoveItemButtonToLB(uint8_t port, const std::shared_ptr<Ship::Controller>& controller) {
++    std::string cvar = "gLan8.ItemOnLB.Port" + std::to_string(port + 1);
++    if (CVarGetInteger(cvar.c_str(), 0) != 0) {
++        return;
++    }
++    for (CONTROLLERBUTTONS_T bit : { (CONTROLLERBUTTONS_T) BTN_Z, (CONTROLLERBUTTONS_T) BTN_L }) {
++        auto button = controller->GetButton(bit);
++        if (button) {
++            button->ClearAllButtonMappingsForDeviceType(Ship::PhysicalDeviceType::SDLGamepad);
++            button->AddDefaultMappings(Ship::PhysicalDeviceType::SDLGamepad);
++        }
++    }
++    CVarSetInteger(cvar.c_str(), 1);
++    CVarSave();
++}
++
++// Once per run: every player with saved pad buttons gets use item on LB.
++void MoveItemButtonsToLBOnce() {
++    static bool done = false;
++    auto* ctx = Ship::Context::GetRawInstance();
++    if (done || !ctx || !ctx->GetControlDeck()) {
++        return;
++    }
++    done = true;
++    for (uint8_t port = 0; port < MAXCONTROLLERS; port++) {
++        auto controller = ctx->GetControlDeck()->GetControllerByPort(port);
++        if (controller && controller->HasMappingsForPhysicalDeviceType(Ship::PhysicalDeviceType::SDLGamepad)) {
++            MoveItemButtonToLB(port, controller);
++        }
++    }
++}
++
+ void AutoAssignPads() {
++    MoveItemButtonsToLBOnce();
+     if (!AutoAssignGamepads()) {
+         sLastPadCount = SIZE_MAX;
+         return;
+@@ -236,6 +272,9 @@ void AssignGamepadsToPlayers() {
+             !controller->HasMappingsForPhysicalDeviceType(Ship::PhysicalDeviceType::SDLGamepad)) {
+             controller->AddDefaultMappings(Ship::PhysicalDeviceType::SDLGamepad);
+         }
++        if (hasPad && controller) {
++            MoveItemButtonToLB(port, controller);
++        }
+     }
+ }
+ 
+diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
+index 74995f761..5bb500504 100644
+--- a/src/port/profiles/Profiles.cpp
++++ b/src/port/profiles/Profiles.cpp
+@@ -52,7 +52,8 @@ namespace {
+ 
+ constexpr int kSlots = ROSTER_MAX_PLAYERS;
+ constexpr size_t kMaxProfiles = 40;
+-const char* const kDefaultProfile = "PLAYER";
++// Only shown while no profile has been created yet; never saved.
++const char* const kPlaceholderProfile = "PLAYER";
+ 
+ // Blue, red, orange, green, purple, pink, turquoise, brown.
+ const u8 kSlotColors[kSlots][3] = {
+@@ -64,6 +65,8 @@ const u8 kSlotColors[kSlots][3] = {
+ 
+ std::vector<std::string> sProfiles;
+ bool sProfilesLoaded = false;
++bool sPlaceholder = false;  // sProfiles is just PLAYER: no profile made yet
++std::string sLastUsed;      // the profile player 1 used last: the default
+ 
+ std::string ProfilesPath() {
+     return Ship::Context::GetPathRelativeToAppDirectory("profiles.json");
+@@ -71,7 +74,8 @@ std::string ProfilesPath() {
+ 
+ void SaveProfiles() {
+     nlohmann::json j;
+-    j["profiles"] = sProfiles;
++    j["profiles"] = sPlaceholder ? std::vector<std::string>{} : sProfiles;
++    j["last"] = sLastUsed;
+     std::string path = ProfilesPath();
+     std::string tmp = path + ".tmp";
+     {
+@@ -96,7 +100,16 @@ void LoadProfiles() {
+     }
+     sProfilesLoaded = true;
+     sProfiles.clear();
+-    sProfiles.push_back(kDefaultProfile);
++    sPlaceholder = false;
++    sLastUsed.clear();
++    struct Fill {
++        ~Fill() {
++            if (sProfiles.empty()) {
++                sProfiles.push_back(kPlaceholderProfile);
++                sPlaceholder = true;
++            }
++        }
++    } fill;
+     std::ifstream in(ProfilesPath(), std::ios::binary);
+     if (!in) {
+         return;
+@@ -109,12 +122,18 @@ void LoadProfiles() {
+                     continue;
+                 }
+                 std::string name = Leaderboard::CleanName(v.get<std::string>());
++                if (name == kPlaceholderProfile) {
++                    continue; // the old built-in default profile is gone
++                }
+                 if (std::find(sProfiles.begin(), sProfiles.end(), name) == sProfiles.end() &&
+                     sProfiles.size() < kMaxProfiles) {
+                     sProfiles.push_back(name);
+                 }
+             }
+         }
++        if (j.contains("last") && j["last"].is_string()) {
++            sLastUsed = j["last"].get<std::string>();
++        }
+     } catch (const std::exception& e) {
+         SPDLOG_WARN("[Profiles] {} is damaged, ignoring it ({})", ProfilesPath(), e.what());
+     }
+@@ -133,14 +152,38 @@ const std::string& ProfileName(int index) {
+     return sProfiles[index];
+ }
+ 
++// The default profile: the one player 1 used last (else the first).
++int DefaultProfile() {
++    LoadProfiles();
++    auto it = std::find(sProfiles.begin(), sProfiles.end(), sLastUsed);
++    return (it != sProfiles.end() && !sPlaceholder) ? (int) (it - sProfiles.begin()) : 0;
++}
++
++// Player 1 (who drives the menus) settled on a profile: it becomes the default.
++void SetLastUsed(int index) {
++    LoadProfiles();
++    if (sPlaceholder || index < 0 || index >= (int) sProfiles.size() || sProfiles[index] == sLastUsed) {
++        return;
++    }
++    sLastUsed = sProfiles[index];
++    SaveProfiles();
++}
++
+ // Adds a profile (or finds the one with that name); returns its index.
+ int AddProfile(const std::string& raw) {
+     LoadProfiles();
+     std::string name = Leaderboard::CleanName(raw);
+     auto it = std::find(sProfiles.begin(), sProfiles.end(), name);
+-    if (it != sProfiles.end()) {
++    if (it != sProfiles.end() && !sPlaceholder) {
+         return (int) (it - sProfiles.begin());
+     }
++    if (sPlaceholder) {
++        // The first real profile takes PLAYER's place.
++        sProfiles[0] = name;
++        sPlaceholder = false;
++        SaveProfiles();
++        return 0;
++    }
+     if (sProfiles.size() >= kMaxProfiles) {
+         return 0;
+     }
+@@ -285,7 +328,7 @@ bool OnGameSelect();
+ void Join(int port) {
+     bool first = JoinedCount() == 0;
+     if (!sLastProfileInit) {
+-        sLastProfileForPort.fill(0);
++        sLastProfileForPort.fill(DefaultProfile());
+         sLastProfileInit = true;
+     }
+     for (int k = 0; k < kSlots; k++) {
+@@ -293,8 +336,8 @@ void Join(int port) {
+             Slot& s = sSlots[k];
+             s = Slot{};
+             s.port = port;
+-            int last = (port >= 0 && port < MAXCONTROLLERS) ? sLastProfileForPort[port] : 0;
+-            s.profile = (last >= 0 && last < ProfileCount()) ? last : 0;
++            int last = (port >= 0 && port < MAXCONTROLLERS) ? sLastProfileForPort[port] : DefaultProfile();
++            s.profile = (last >= 0 && last < ProfileCount()) ? last : DefaultProfile();
+             s.choosing = ProfileCount() > 1;
+             s.waitRelease = true; // the press that joined does nothing else
+             s.joinTimer = 12;
+@@ -327,6 +370,9 @@ void CycleProfile(Slot& s, int step) {
+     if (s.port >= 0 && s.port < MAXCONTROLLERS && sLastProfileInit) {
+         sLastProfileForPort[s.port] = s.profile;
+     }
++    if (MenuSlot() >= 0 && &sSlots[MenuSlot()] == &s) {
++        SetLastUsed(s.profile);
++    }
+     play_sound2(SOUND_MENU_CURSOR_MOVE);
+ }
+ 
+@@ -343,7 +389,7 @@ void HubAutoJoin() {
+         return;
+     }
+     if (!sLastProfileInit) {
+-        sLastProfileForPort.fill(0);
++        sLastProfileForPort.fill(DefaultProfile());
+         sLastProfileInit = true;
+     }
+     for (int port = 0; port < MAXCONTROLLERS; port++) {
+@@ -387,7 +433,7 @@ void HubAutoJoin() {
+         }
+         s.profile = found >= 0 ? found : sLastProfileForPort[port];
+         if (s.profile < 0 || s.profile >= ProfileCount()) {
+-            s.profile = 0;
++            s.profile = DefaultProfile();
+         }
+         sLastProfileForPort[port] = s.profile;
+         s.choosing = found < 0 && ProfileCount() > 1;
+@@ -425,17 +471,25 @@ void HubSync() {
+     PadHub::PublishMenu(menu >= 0 ? menu + 1 : -1);
+ }
+ 
+-// Deletes a profile (never PLAYER); joined players on it go back to PLAYER.
++// Deletes a profile; joined players on it go to the default profile. With the
++// last one gone, PLAYER stands in until a new profile is made.
+ void DeleteProfile(int index) {
+     LoadProfiles();
+-    if (index <= 0 || index >= (int) sProfiles.size()) {
++    if (sPlaceholder || index < 0 || index >= (int) sProfiles.size()) {
+         return;
+     }
++    if (sProfiles[index] == sLastUsed) {
++        sLastUsed.clear();
++    }
+     sProfiles.erase(sProfiles.begin() + index);
++    if (sProfiles.empty()) {
++        sProfiles.push_back(kPlaceholderProfile);
++        sPlaceholder = true;
++    }
+     SaveProfiles();
+     auto fix = [index](int& p) {
+         if (p == index) {
+-            p = 0;
++            p = -1;
+         } else if (p > index) {
+             p--;
+         }
+@@ -448,6 +502,17 @@ void DeleteProfile(int index) {
+             fix(p);
+         }
+     }
++    int def = DefaultProfile();
++    for (Slot& s : sSlots) {
++        if (s.profile < 0) {
++            s.profile = def;
++        }
++    }
++    for (int& p : sLastProfileForPort) {
++        if (p < 0) {
++            p = def;
++        }
++    }
+ }
+ 
+ bool OnTitle() {
+@@ -526,6 +591,7 @@ void KbSave() {
+         return;
+     }
+     int index = AddProfile(sKb.name);
++    SetLastUsed(index);
+     int menu = MenuSlot();
+     if (menu >= 0) {
+         sSlots[menu].profile = index;
+@@ -645,8 +711,8 @@ void ManageInput(const OSContPad& pad, const PadEdge& e) {
+         sManage.top = sManage.cursor - kManageRows + 1;
+     }
+     if (e.pressed & (A_BUTTON | START_BUTTON)) {
+-        if (sManage.cursor == 0) {
+-            play_sound2(SOUND_MENU_FILE_NOT_FOUND); // PLAYER always stays
++        if (sPlaceholder) {
++            play_sound2(SOUND_MENU_FILE_NOT_FOUND); // no profiles yet: nothing to remove
+         } else {
+             sManage.confirm = true;
+             play_sound2(SOUND_MENU_SELECT);
+@@ -716,14 +782,14 @@ void PageInput(const OSContPad& pad, const PadEdge& e) {
+         return;
+     }
+     if (sPage.cursor == n + 1) {
+-        if (n <= 1) {
+-            play_sound2(SOUND_MENU_FILE_NOT_FOUND); // only PLAYER: nothing to remove
++        if (sPlaceholder) {
++            play_sound2(SOUND_MENU_FILE_NOT_FOUND); // no profiles yet: nothing to remove
+             return;
+         }
+         sManage = ManageList{};
+         sManage.open = true;
+         sManage.waitRelease = true;
+-        sManage.cursor = 1;
++        sManage.cursor = 0;
+         play_sound2(SOUND_MENU_SELECT);
+         return;
+     }
+@@ -732,6 +798,7 @@ void PageInput(const OSContPad& pad, const PadEdge& e) {
+         Slot& m = sSlots[menu];
+         m.profile = sPage.cursor;
+         m.choosing = false;
++        SetLastUsed(sPage.cursor);
+         if (sLastProfileInit && m.port >= 0 && m.port < MAXCONTROLLERS) {
+             sLastProfileForPort[m.port] = sPage.cursor;
+         }
+@@ -1312,12 +1379,12 @@ extern "C" s32 roster_port(s32 index) {
+ 
+ extern "C" const char* roster_name(s32 index) {
+     int k = SlotForIndex(index);
+-    return k >= 0 ? ProfileName(sSlots[k].profile).c_str() : kDefaultProfile;
++    return k >= 0 ? ProfileName(sSlots[k].profile).c_str() : ProfileName(DefaultProfile()).c_str();
+ }
+ 
+ extern "C" const char* roster_name_for_port(s32 port) {
+     int k = SlotOfPort(port);
+-    return k >= 0 ? ProfileName(sSlots[k].profile).c_str() : kDefaultProfile;
++    return k >= 0 ? ProfileName(sSlots[k].profile).c_str() : ProfileName(DefaultProfile()).c_str();
+ }
+ 
+ extern "C" void roster_slot_color(s32 slot, u8* r, u8* g, u8* b) {
+@@ -1706,7 +1773,7 @@ constexpr int kPauseStep = 13;   // between rows, as the pause menu
+ constexpr float kPauseScale = 0.75f;
+ 
+ void PauseBackdrop(const char* title) {
+-    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 140);
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 255);
+     TextCentered(160, 56, title, TEXT_YELLOW, 1.0f);
+ }
+ 
+@@ -1776,8 +1843,8 @@ void RenderRemove() {
+         int y = 88 + i * kPauseStep;
+         bool cur = index == sManage.cursor;
+         Text(kPauseCol, y, ProfileName(index), cur ? TEXT_BLUE_GREEN_RED_CYCLE_2 : TEXT_YELLOW, kPauseScale);
+-        if (index == 0) {
+-            TextRight(232, y, "DEFAULT", TEXT_GREEN, 0.45f);
++        if (index == DefaultProfile() && !sPlaceholder) {
++            TextRight(232, y, "LAST USED", TEXT_GREEN, 0.45f);
+         }
+         if (cur) {
+             cubeY = y;
+diff --git a/src/port/ui/ButtonIcons.cpp b/src/port/ui/ButtonIcons.cpp
+index f1e57360b..2f2dceffb 100644
+--- a/src/port/ui/ButtonIcons.cpp
++++ b/src/port/ui/ButtonIcons.cpp
+@@ -85,11 +85,14 @@ Rgba Sample(int icon, float x, float y) {
+             return out;
+         }
+         case BUTTON_ICON_Z: {
+-            // A trigger: round top, flat bottom.
+-            float d = std::max(RoundRect(x, y, 32, 34, 18, 24, 16), y - 56.0f);
++            // N64 Z is on the left bumper (LB): a wide bumper, higher on the
++            // left, with a dark L on it.
++            float d = std::max(RoundRect(x, y, 32, 36, 29, 13, 11), (y - 49.0f));
++            d = std::max(d, (21.0f + (x - 3.0f) * 0.12f) - y);
+             Rgba out = Shape(d, kFill, line);
+-            if (out.a > 0 && y > 53) {
+-                out = kLine;
++            if (out.a > 0 && out.r == kFill.r && d < -line &&
++                ((x >= 25 && x <= 30 && y >= 27 && y <= 44) || (x >= 25 && x <= 39 && y >= 39.5f && y <= 44))) {
++                out = kMark;
+             }
+             return out;
+         }
+diff --git a/src/port/ui/button_icons.h b/src/port/ui/button_icons.h
+index 96c8dcab1..b7d6330bc 100644
+--- a/src/port/ui/button_icons.h
++++ b/src/port/ui/button_icons.h
+@@ -16,7 +16,7 @@ typedef enum {
+     BUTTON_ICON_A,      // diamond, bottom filled
+     BUTTON_ICON_B,      // diamond, right filled
+     BUTTON_ICON_START,  // pill with a play arrow
+-    BUTTON_ICON_Z,      // trigger
++    BUTTON_ICON_Z,      // the Z button, on the left bumper (LB)
+     BUTTON_ICON_DPAD_UD,
+     BUTTON_ICON_DPAD_LR,
+     BUTTON_ICON_DPAD_ALL,
+diff --git a/src/render_objects.c b/src/render_objects.c
+index 93d8db970..00e1d83ab 100644
+--- a/src/render_objects.c
++++ b/src/render_objects.c
+@@ -3049,6 +3049,34 @@ void func_80050320(void) {
+ s32 gProgressBarX = 0x20;
+ s32 gProgressBarLength = 260;
+ 
++float OTRGetAspectRatio(void);
++
++// The 1-player progress box (the race positions going round a box along the
++// screen's edges). The stock box is 260 x 204 from column 0x20, row 0x12; on a
++// widescreen window it is stretched across the whole width, 0x20 in from
++// each edge.
++#define PROGRESS_BOX_TOP 0x12
++#define PROGRESS_BOX_HEIGHT 0xCC
++
++static void progress_box_span(s32* left, s32* width) {
++    float wide = SCREEN_HEIGHT * OTRGetAspectRatio();
++    if (!(wide > SCREEN_WIDTH + 1.0f) || (wide > SCREEN_WIDTH * 8.0f)) {
++        *left = 0x20;
++        *width = 0x104;
++        return;
++    }
++    *left = (s32) ((SCREEN_WIDTH - wide) * 0.5f + 0.5f) + 0x20;
++    *width = (s32) (wide + 0.5f) - 0x40;
++}
++
++// A one pixel line of the box, which may reach past the 4:3 edges.
++static void progress_box_line(s32 x, s32 y, s32 w, s32 h, s32 red, s32 green, s32 blue) {
++    if ((w <= 0) || (h <= 0)) {
++        return;
++    }
++    gDisplayListHead = draw_box_screen(gDisplayListHead, x, y, x + w, y + h, red, green, blue, 0xFF);
++}
++
+ s32 func_80050644(u16 arg0, s32* arg1, s32* arg2) {
+     s32 var_v0 = 0;
+     s32 thing = 0;
+@@ -3056,26 +3084,32 @@ s32 func_80050644(u16 arg0, s32* arg1, s32* arg2) {
+ 
+     if (test < 3) {
+         if (gPlayerCountSelection1 == 1) {
++            // Positions on the box, from the box's left edge; returned from
++            // column 0x20 (where the portraits are drawn from).
++            s32 left, w;
++            s32 h = PROGRESS_BOX_HEIGHT;
++            progress_box_span(&left, &w);
+             if (test >= 0) {
+-                thing = (s32) (gLapCompletionPercentByPlayerId[arg0] * 928);
++                thing = (s32) (gLapCompletionPercentByPlayerId[arg0] * (2 * (w + h)));
+             }
+-            if (thing < 0x104) {
++            if (thing < w) {
+                 *arg1 = thing;
+                 *arg2 = 0;
+                 var_v0 = 1;
+-            } else if (thing < 0x1D0) {
+-                *arg1 = 0x00000104;
+-                *arg2 = thing - 0x104;
++            } else if (thing < w + h) {
++                *arg1 = w;
++                *arg2 = thing - w;
+                 var_v0 = 2;
+-            } else if (thing < 0x2D4) {
+-                *arg1 = 0x2D4 - thing;
+-                *arg2 = 0x000000CC;
++            } else if (thing < 2 * w + h) {
++                *arg1 = 2 * w + h - thing;
++                *arg2 = h;
+                 var_v0 = 3;
+             } else {
+                 *arg1 = 0;
+-                *arg2 = 0x3A0 - thing;
++                *arg2 = 2 * (w + h) - thing;
+                 var_v0 = 4;
+             }
++            *arg1 += left - 0x20;
+         } else {
+             if (test >= 0) {
+                 thing = (s32) (gLapCompletionPercentByPlayerId[arg0] * gProgressBarLength);
+@@ -3084,7 +3118,9 @@ s32 func_80050644(u16 arg0, s32* arg1, s32* arg2) {
+             *arg2 = 0;
+         }
+     } else if (gPlayerCountSelection1 == 1) {
+-        *arg1 = 0x00000020;
++        s32 left, w;
++        progress_box_span(&left, &w);
++        *arg1 = 0x00000020 + (left - 0x20);
+         *arg2 = (gGPCurrentRaceRankByPlayerId[arg0] * 0x14) + 0x20;
+     } else {
+         thing = (s32) (gLapCompletionPercentByPlayerId[arg0] * gProgressBarLength);
+@@ -3132,7 +3168,11 @@ void func_800508C0(void) {
+     } else {
+         var_s0 = gGPCurrentRacePlayerIdByRank[0];
+     }
++    s32 boxL, boxW;
++    const s32 boxT = PROGRESS_BOX_TOP, boxH = PROGRESS_BOX_HEIGHT;
++    progress_box_span(&boxL, &boxW);
+     sp4C = func_80050644(var_s0, &sp54, &sp50);
++    sp54 -= boxL - 0x20; // from the box's left edge
+     temp_v1 = gLapCountByPlayerId[var_s0];
+     if (temp_v1 > 0) {
+         if (temp_v1 == 1) {
+@@ -3150,10 +3190,10 @@ void func_800508C0(void) {
+                 var_s2 = 0;
+             }
+         }
+-        func_8004C024(0x0020, 0x0012, 0x0104, var_s0_2, var_s1, var_s2, 0x000000FF);
+-        func_8004C148(0x0124, 0x0012, 0x00CC, var_s0_2, var_s1, var_s2, 0x000000FF);
+-        func_8004C024(0x0020, 0x00DE, 0x0104, var_s0_2, var_s1, var_s2, 0x000000FF);
+-        func_8004C148(0x0020, 0x0012, 0x00CC, var_s0_2, var_s1, var_s2, 0x000000FF);
++        progress_box_line(boxL, boxT, boxW, 1, var_s0_2, var_s1, var_s2);
++        progress_box_line(boxL + boxW, boxT, 1, boxH, var_s0_2, var_s1, var_s2);
++        progress_box_line(boxL, boxT + boxH, boxW, 1, var_s0_2, var_s1, var_s2);
++        progress_box_line(boxL, boxT, 1, boxH, var_s0_2, var_s1, var_s2);
+     }
+     if ((temp_v1 < 0) || (temp_v1 >= 3)) {
+         return;
+@@ -3179,22 +3219,22 @@ void func_800508C0(void) {
+     }
+     switch (sp4C) {
+         case 1:
+-            func_8004C024(0x0020, 0x0012, sp54, var_s0_2, var_s1, var_s2, 0x000000FF);
++            progress_box_line(boxL, boxT, sp54, 1, var_s0_2, var_s1, var_s2);
+             break;
+         case 2:
+-            func_8004C024(0x0020, 0x0012, 0x0104, var_s0_2, var_s1, var_s2, 0x000000FF);
+-            func_8004C148(0x0124, 0x0012, sp50, var_s0_2, var_s1, var_s2, 0x000000FF);
++            progress_box_line(boxL, boxT, boxW, 1, var_s0_2, var_s1, var_s2);
++            progress_box_line(boxL + boxW, boxT, 1, sp50, var_s0_2, var_s1, var_s2);
+             break;
+         case 3:
+-            func_8004C024(0x0020, 0x0012, 0x0104, var_s0_2, var_s1, var_s2, 0x000000FF);
+-            func_8004C148(0x0124, 0x0012, 0x00CC, var_s0_2, var_s1, var_s2, 0x000000FF);
+-            func_8004C024(sp54 + 0x20, 0x00DE, 0x104 - sp54, var_s0_2, var_s1, var_s2, 0x000000FF);
++            progress_box_line(boxL, boxT, boxW, 1, var_s0_2, var_s1, var_s2);
++            progress_box_line(boxL + boxW, boxT, 1, boxH, var_s0_2, var_s1, var_s2);
++            progress_box_line(boxL + sp54, boxT + boxH, boxW - sp54, 1, var_s0_2, var_s1, var_s2);
+             break;
+         case 4:
+-            func_8004C024(0x0020, 0x0012, 0x0104, var_s0_2, var_s1, var_s2, 0x000000FF);
+-            func_8004C148(0x0124, 0x0012, 0x00CC, var_s0_2, var_s1, var_s2, 0x000000FF);
+-            func_8004C024(0x0020, 0x00DE, 0x0104, var_s0_2, var_s1, var_s2, 0x000000FF);
+-            func_8004C148(0x0020, sp50 + 0x12, 0xCC - sp50, var_s0_2, var_s1, var_s2, 0x000000FF);
++            progress_box_line(boxL, boxT, boxW, 1, var_s0_2, var_s1, var_s2);
++            progress_box_line(boxL + boxW, boxT, 1, boxH, var_s0_2, var_s1, var_s2);
++            progress_box_line(boxL, boxT + boxH, boxW, 1, var_s0_2, var_s1, var_s2);
++            progress_box_line(boxL, boxT + sp50, 1, boxH - sp50, var_s0_2, var_s1, var_s2);
+             break;
+         case 0:
+         default:
+-- 
+2.43.0
+

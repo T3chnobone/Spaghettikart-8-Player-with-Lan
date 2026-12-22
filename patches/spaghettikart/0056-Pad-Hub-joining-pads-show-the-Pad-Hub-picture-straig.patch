@@ -1,19 +1,20 @@
-From c80c55480d6b4c00a402d1c4fe13aa9c60a3ec28 Mon Sep 17 00:00:00 2001
+From 527d41931b415642a50640b5856dac38c783fb10 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 17 Dec 2026 14:04:20 +0000
 Subject: [PATCH] Pad-Hub: joining pads show the Pad-Hub picture straight away;
- PAD HUB CONNECTED on the main menu
+ Pad-Hub status on the main menu
 
 - Each port remembers the last pad seen on it, so a frame where the port's pad
   isn't known yet still draws its Pad-Hub picture, not the old gamepad.
 - The faint pad in the next free place is the Pad-Hub Xbox 360 picture in grey.
-- PAD HUB CONNECTED in the bottom left of the main menu while connected.
+- Bottom left of the main menu: PAD HUB CONNECTED (green) or PAD HUB NOT
+  CONNECTED (red).
 ---
- src/port/profiles/Profiles.cpp | 35 +++++++++++++++++++++++++++++++++-
- 1 file changed, 34 insertions(+), 1 deletion(-)
+ src/port/profiles/Profiles.cpp | 37 +++++++++++++++++++++++++++++++++-
+ 1 file changed, 36 insertions(+), 1 deletion(-)
 
 diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
-index 484ae0845..2d45a7e61 100644
+index 484ae0845..74995f761 100644
 --- a/src/port/profiles/Profiles.cpp
 +++ b/src/port/profiles/Profiles.cpp
 @@ -1449,8 +1449,19 @@ void DrawPad(int x, int y, int w, int h, const u8* c, int alpha) {
@@ -59,18 +60,20 @@ index 484ae0845..2d45a7e61 100644
  // A small smooth arrow, pointing left (dir -1) or right (dir 1), over the
  // 4x7 cell at (x, y - 3).
  void Arrow(int x, int y, int dir, int r, int g, int b, int a) {
-@@ -1537,6 +1564,10 @@ extern "C" void roster_render_main_menu(void) {
+@@ -1537,6 +1564,12 @@ extern "C" void roster_render_main_menu(void) {
          }
      }
      bool blink = (gGlobalTimer / 20) % 2 == 0;
++    // Bottom left, under OPTION and DATA.
 +    if (PadHub::Connected()) {
-+        // Bottom left, under OPTION and DATA.
 +        Text(22, 233, "PAD HUB CONNECTED", TEXT_GREEN, 0.4f);
++    } else {
++        Text(22, 233, "PAD HUB NOT CONNECTED", TEXT_RED, 0.4f);
 +    }
      for (int k = 0; k < kSlots; k++) {
          // Two rows of four in the bottom right: players 1-4 along the bottom,
          // 5-8 above them, player 1 (and 5) on the right.
-@@ -1549,7 +1580,9 @@ extern "C" void roster_render_main_menu(void) {
+@@ -1549,7 +1582,9 @@ extern "C" void roster_render_main_menu(void) {
              if (k == nextFree) {
                  // The next free place: a faint pad and "PUSH A".
                  static const u8 kGrey[3] = { 90, 90, 100 };
