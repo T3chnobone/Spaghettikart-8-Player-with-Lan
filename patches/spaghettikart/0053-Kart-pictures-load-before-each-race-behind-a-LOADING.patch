@@ -1,8 +1,8 @@
-From 493633f5e2b219bef36ccf2b89766ffd3d77e733 Mon Sep 17 00:00:00 2001
+From d1820b01f2e68d4efb021224fd27ef5f1b18e8c1 Mon Sep 17 00:00:00 2001
 From: b <a@b>
 Date: Wed, 16 Dec 2026 19:24:08 +0000
-Subject: [PATCH] Kart pictures load before each race behind a LOADING screen
- (replaces the background loading)
+Subject: [PATCH 53/54] Kart pictures load before each race behind a LOADING
+ screen (replaces the background loading)
 
 With an HD texture pack each of a kart's ~1,200 pictures (every angle, tilt
 and wheel frame) is a big image read from the pack the first time it is drawn.
@@ -25,17 +25,17 @@ every PC waits until no PC is loading, so all PCs start the race on the same
 frame.
 ---
  src/code_800029B0.c                      |   2 +
- src/kart_dma.c                           |  99 ++++++++---
+ src/kart_dma.c                           |  99 +++++++--
  src/kart_dma.h                           |   3 +
  src/main.c                               |   5 +
  src/port/netplay/Netplay.cpp             |  24 +++
  src/port/netplay/Netplay.h               |   3 +
- src/port/textures/KartTexturePreload.cpp | 217 +++++++++++++++++++++++
- src/port/textures/KartTexturePreload.h   |  42 +++++
- src/port/textures/KartTextureStream.cpp  |  80 ---------
+ src/port/textures/KartTexturePreload.cpp | 259 +++++++++++++++++++++++
+ src/port/textures/KartTexturePreload.h   |  45 ++++
+ src/port/textures/KartTextureStream.cpp  |  80 -------
  src/port/textures/KartTextureStream.h    |  26 ---
- src/port/textures/kart_preload.c         | 114 ++++++++++++
- 11 files changed, 486 insertions(+), 129 deletions(-)
+ src/port/textures/kart_preload.c         | 114 ++++++++++
+ 11 files changed, 531 insertions(+), 129 deletions(-)
  create mode 100644 src/port/textures/KartTexturePreload.cpp
  create mode 100644 src/port/textures/KartTexturePreload.h
  delete mode 100644 src/port/textures/KartTextureStream.cpp
@@ -325,10 +325,10 @@ index 3b66d4cb6..5e349185f 100644
  }
 diff --git a/src/port/textures/KartTexturePreload.cpp b/src/port/textures/KartTexturePreload.cpp
 new file mode 100644
-index 000000000..19cd6cd5e
+index 000000000..8a2d6e5b4
 --- /dev/null
 +++ b/src/port/textures/KartTexturePreload.cpp
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,259 @@
 +#include "KartTexturePreload.h"
 +
 +#include <algorithm>
@@ -342,6 +342,7 @@ index 000000000..19cd6cd5e
 +
 +#include "ship/Context.h"
 +#include "ship/resource/ResourceManager.h"
++#include "ship/resource/archive/ArchiveManager.h"
 +#include "spdlog/spdlog.h"
 +
 +#ifdef _WIN32
@@ -360,11 +361,11 @@ index 000000000..19cd6cd5e
 +constexpr uint64_t kKeepFree = 1024ull << 20; // leave this much memory free (1 GB)
 +
 +struct Load {
-+    const char* path;
++    std::string path;
 +    std::shared_future<std::shared_ptr<Ship::IResource>> future;
 +};
 +
-+std::vector<const char*> sQueue; // pictures still to start, in pack order
++std::vector<std::string> sQueue; // pictures still to start, in pack order
 +size_t sNext = 0;
 +std::vector<Load> sLoading;
 +size_t sTotal = 0;
@@ -374,6 +375,7 @@ index 000000000..19cd6cd5e
 +bool sLowMemory = false; // stopped early: the rest load during the race
 +bool sPreloaded[kCharacters] = {};
 +bool sInRace[kCharacters] = {};
++bool sExtrasLoaded = false; // Lakitu, items, course pictures (once per game)
 +std::chrono::steady_clock::time_point sStarted;
 +
 +uint64_t FreeMemory() {
@@ -441,6 +443,38 @@ index 000000000..19cd6cd5e
 +    SPDLOG_INFO("[KartPreload] low on memory: let go of other drivers' kart pictures ({} checked)", count);
 +}
 +
++// The other big pictures a race uses: Lakitu (every sign and light), shells,
++// bananas, Boos, smoke, the skies and every course's own pictures. Only those the
++// texture pack replaces (the game's own are small and quick to load).
++std::vector<std::string> ExtraPaths() {
++    std::vector<std::string> out;
++    auto am = Ship::Context::GetRawInstance()->GetResourceManager()->GetArchiveManager();
++    if (am == nullptr) {
++        return out;
++    }
++    static const char* const kFolders[] = {
++        "textures/other_textures/*", "textures/common_data/*", "textures/boo_frames/*",
++        "textures/texture_tkmk00/*", "textures/tracks/*",
++    };
++    for (const char* folder : kFolders) {
++        auto files = am->ListFiles(folder);
++        if (files == nullptr) {
++            continue;
++        }
++        for (const std::string& path : *files) {
++            // The game's picture has no extension; the pack's copy is the same name + .png.
++            if (path.find('.') != std::string::npos) {
++                continue;
++            }
++            if (am->HasFile(path + ".png")) {
++                out.push_back(path);
++            }
++        }
++    }
++    std::sort(out.begin(), out.end());
++    return out;
++}
++
 +} // namespace
 +
 +extern "C" void kart_preload_start(const s32* characterIds, s32 count) {
@@ -467,7 +501,13 @@ index 000000000..19cd6cd5e
 +            continue; // loaded for an earlier race and still in memory
 +        }
 +        for (const char* path : Paths(c)) {
-+            sQueue.push_back(path);
++            sQueue.emplace_back(path);
++        }
++    }
++    size_t karts = sQueue.size();
++    if (!sExtrasLoaded) {
++        for (std::string& path : ExtraPaths()) {
++            sQueue.push_back(std::move(path));
 +        }
 +    }
 +    sTotal = sQueue.size();
@@ -476,7 +516,8 @@ index 000000000..19cd6cd5e
 +    }
 +    sActive = true;
 +    sStarted = std::chrono::steady_clock::now();
-+    SPDLOG_INFO("[KartPreload] loading {} kart pictures (drivers {})", sTotal, who);
++    SPDLOG_INFO("[KartPreload] loading {} kart pictures (drivers {}) and {} other race pictures", karts, who,
++                sTotal - karts);
 +    kart_preload_step();
 +}
 +
@@ -509,10 +550,10 @@ index 000000000..19cd6cd5e
 +                break;
 +            }
 +        }
-+        const char* path = sQueue[sNext++];
++        const std::string& path = sQueue[sNext++];
 +        // The same lookup the renderer does (HD pack version first), so it lands in
 +        // the cache entry the renderer reads.
-+        sLoading.push_back({ path, rm->LoadResourceAsync(std::string(path), false, BS::pr::high) });
++        sLoading.push_back({ path, rm->LoadResourceAsync(path, false, BS::pr::high) });
 +    }
 +
 +    if (!sLoading.empty() || (!sLowMemory && sNext < sQueue.size())) {
@@ -527,10 +568,11 @@ index 000000000..19cd6cd5e
 +                sPreloaded[c] = true;
 +            }
 +        }
++        sExtrasLoaded = true;
 +    }
 +    double seconds =
 +        std::chrono::duration<double>(std::chrono::steady_clock::now() - sStarted).count();
-+    SPDLOG_INFO("[KartPreload] {} kart pictures loaded in {:.1f}s", sDone, seconds);
++    SPDLOG_INFO("[KartPreload] {} pictures loaded in {:.1f}s", sDone, seconds);
 +    sQueue.clear();
 +    sQueue.shrink_to_fit();
 +    return false;
@@ -548,10 +590,10 @@ index 000000000..19cd6cd5e
 +}
 diff --git a/src/port/textures/KartTexturePreload.h b/src/port/textures/KartTexturePreload.h
 new file mode 100644
-index 000000000..4e6b49d2a
+index 000000000..8d9449c58
 --- /dev/null
 +++ b/src/port/textures/KartTexturePreload.h
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,45 @@
 +#pragma once
 +
 +// Kart pictures are loaded before each race, behind a LOADING screen.
@@ -562,6 +604,9 @@ index 000000000..4e6b49d2a
 +// haven't been drawn yet, so loading them mid-race made the race stall. Now every
 +// picture of every driver in the race is loaded first, on the resource threads,
 +// and the race starts once they are all in memory.
++//
++// The first race also loads the other big pictures the texture pack replaces:
++// Lakitu's signs and lights, shells, Boos, smoke, the skies and the courses.
 +//
 +// Pictures stay loaded for the next races. If the PC runs low on memory (4K
 +// packs with many different drivers), the pictures of drivers who aren't in this
