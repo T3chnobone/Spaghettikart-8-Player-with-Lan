@@ -1,9 +1,13 @@
 # Players, profiles and the new menus
 
 ## Joining on the main menu
-- The player who presses START on the title screen gets SELECT PROFILE first:
+- The player who presses START on the title screen gets SELECT PROFILE first,
+  with the cursor on the profile player 1 used last (the default profile):
   Up/Down, A picks a profile (or CREATE PROFILE / REMOVE PROFILE), B carries on
   with the profile shown as IN USE. Then the main menu.
+  The profile screens (SELECT PROFILE, CREATE PROFILE, REMOVE PROFILE) look
+  like the pause menu on a black background: the choices in yellow, the chosen
+  one in rainbow colours with the pause menu's spinning cube beside it.
 - Press START (or A) on a controller to join. Up to 8 players.
 - Each player gets a small pad in their colour along the bottom of the screen,
   player 1 on the right: blue, red, orange, green, purple, pink, turquoise, brown.
@@ -112,7 +116,8 @@ running the game connects to it by itself; without it nothing changes.
 ## Button prompts
 - Every on-screen "press" hint shows a button picture: the four face buttons as
   a diamond with the one to press filled in red (bottom = A / confirm, right =
-  B / back), a D-pad with the directions to use, a START pill and a Z trigger,
+  B / back), a D-pad with the directions to use, a START pill and a bumper with an L
+  for Z (use item, which is on LB),
   in Mario's colours (red, blue, yellow).
 
 ## Options
@@ -122,7 +127,9 @@ running the game connects to it by itself; without it nothing changes.
   - CREATE PROFILE: a name keyboard. Up/Down letter, Left/Right move, A next,
     B delete, START save, START+B cancel. The new profile goes to player 1.
   - REMOVE PROFILE: Up/Down choose, A removes (with a yes/no), B back.
-    PLAYER is the default profile and can't be removed.
+    Any profile can be removed. There is no built-in PLAYER profile any more:
+    the default is the profile player 1 used last (marked LAST USED). PLAYER
+    only stands in until the first profile is created.
 - VIDEO SETTINGS: Left/Right changes a setting, B back. Saved at once.
   - RESOLUTION: the picture's internal resolution (50% to 400% of the window).
   - GRAPHICS: REGULAR, HD or 4K. REGULAR loads no texture pack, HD loads
@@ -142,3 +149,9 @@ running the game connects to it by itself; without it nothing changes.
     start: A on the row restarts the game, as for GRAPHICS.
 
 Profiles are kept in profiles.json next to Spaghettify.exe.
+
+## Controls
+- Use item (the N64 Z button) is on **LB** on a gamepad; the N64 L button
+  moved to LT. Pads saved with the old layout (Z on LT) are moved over once,
+  the first time the game sees them. Each player can still remap buttons in
+  Settings > Controller.
