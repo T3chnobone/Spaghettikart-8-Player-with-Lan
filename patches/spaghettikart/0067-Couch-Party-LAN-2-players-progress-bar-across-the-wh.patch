@@ -1,0 +1,53 @@
+From ca6615fa1073b32f479aa08adc3ff52a872bb556 Mon Sep 17 00:00:00 2001
+From: x <x@x>
+Date: Wed, 23 Dec 2026 11:45:39 +0000
+Subject: [PATCH] Couch Party / LAN, 2 players: progress bar across the whole
+ width too
+
+The 2-view race progress bar used the stock 4:3 span (0x20 for 260
+columns), stopping well short of the edges on a widescreen display. It now
+uses the same full-width bar as 3-8 views: across each display, on the
+split between the views (along the bottom when side by side).
+---
+ src/port/localplay/localplay_render.c | 18 +++---------------
+ 1 file changed, 3 insertions(+), 15 deletions(-)
+
+diff --git a/src/port/localplay/localplay_render.c b/src/port/localplay/localplay_render.c
+index bcf002b9c..e82476ac8 100644
+--- a/src/port/localplay/localplay_render.c
++++ b/src/port/localplay/localplay_render.c
+@@ -276,8 +276,8 @@ static void render_shared_battle_map(s32 count) {
+ // Split-screen races (not battles or Time Trials): the race positions run
+ // along the split line between the views, always on (instead of a HUD layout
+ // to cycle to). A Time Trial has no places, so no line.
+-// 2 views: the stock 2-player bar. 3-8 views: across the whole window, on the
+-// split between the rows.
++// 2-8 views: across the whole width of each display, on the split between
++// the rows.
+ static bool split_progress_bar(s32 count) {
+     return (count >= 2) && (gModeSelection != BATTLE) && (gModeSelection != TIME_TRIALS) && (gHUDDisable == 0) &&
+            (gIsHUDVisible != 0) && !gDemoMode;
+@@ -336,19 +336,7 @@ static void render_split_progress(s32 count, const LPRect* rects) {
+     func_80057C60();
+     gSPDisplayList(gDisplayListHead++, D_0D0076F8);
+     gSPClearGeometryMode(gDisplayListHead++, G_ZBUFFER);
+-    if (count == 2) {
+-        // The stock 2-player bar on the split closest to the middle.
+-        best = middle_split(count, rects, 0.0f, 0.0f, 1.0f, 1.0f);
+-        if (best < 0.0f) {
+-            best = 0.9f; // side by side only: along the bottom
+-        }
+-        y = (s32) (best * SCREEN_HEIGHT + 0.5f);
+-        gDisplayListHead = draw_box(gDisplayListHead, 0x20, y - 2, 0x20 + 260, y + 2, 0, 0, 0, 160);
+-        gDisplayListHead = draw_box(gDisplayListHead, 0x20, y - 1, 0x20 + 260, y + 1, 230, 230, 230, 220);
+-        render_split_progress_bar(y);
+-        return;
+-    }
+-    // 3-8 views: one bar across the whole width of each display the views are
++    // 2-8 views: one bar across the whole width of each display the views are
+     // on (the whole window on one display), on the split between its rows of
+     // views. The ends leave room for half a portrait, as the stock bar's ends
+     // are the portraits' centres.
+-- 
+2.43.0
+
