@@ -1,0 +1,292 @@
+From 8f08558cee0772e92acce65c56966fedd682f45b Mon Sep 17 00:00:00 2001
+From: T3chnobone <98963290+T3chnobone@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 09:48:21 +0000
+Subject: [PATCH] VIDEO SETTINGS: PER DISPLAY sets how many players each
+ display shows
+
+A new row under SPAN MONITORS: AUTO (views shared out evenly over the
+displays, as before) or 1-8. Each display is filled up to that number
+before the next one is used, so 8 players at 4 per display fill two
+displays. If the displays can't hold everyone that way, the rest are
+shared out evenly. With one display (or SPAN MONITORS off) the row is
+greyed out and the cursor steps over it. The same setting is in
+Settings > Local Multiplayer as Players per monitor, with the preview.
+---
+ src/port/localplay/LocalPlaySettings.h |  1 +
+ src/port/localplay/ViewLayout.cpp      | 11 ++++-
+ src/port/localplay/ViewLayout.h        |  6 ++-
+ src/port/localplay/localplay.cpp       |  6 ++-
+ src/port/profiles/Profiles.cpp         | 61 ++++++++++++++++++++++----
+ src/port/ui/LocalPlayWindow.cpp        | 21 +++++++--
+ 6 files changed, 90 insertions(+), 16 deletions(-)
+
+diff --git a/src/port/localplay/LocalPlaySettings.h b/src/port/localplay/LocalPlaySettings.h
+index 9aa6dcefe..ee09b6090 100644
+--- a/src/port/localplay/LocalPlaySettings.h
++++ b/src/port/localplay/LocalPlaySettings.h
+@@ -20,6 +20,7 @@ bool SpanMonitors();
+ uint32_t MonitorMask();
+ float RenderScale();
+ SplitStyle GetSplitStyle();
++int PlayersPerMonitor(); // 0 = shared out evenly, 1..8 = fill each display with that many first
+ extern const char* const kSplitStyleNames[kNumSplitStyles];
+ 
+ // What the system has.
+diff --git a/src/port/localplay/ViewLayout.cpp b/src/port/localplay/ViewLayout.cpp
+index 5ccedfcff..362bd1087 100644
+--- a/src/port/localplay/ViewLayout.cpp
++++ b/src/port/localplay/ViewLayout.cpp
+@@ -84,7 +84,7 @@ void GridForStyle(SplitStyle style, int count, float areaAspect, float targetAsp
+ }
+ 
+ std::vector<Rect> LayoutViews(int count, const MonitorRect& window, const std::vector<MonitorRect>& monitors,
+-                              uint32_t mask, float targetAspect, SplitStyle style) {
++                              uint32_t mask, float targetAspect, SplitStyle style, int perMonitor) {
+     std::vector<Rect> out;
+     if (count <= 0 || window.Width() <= 0 || window.Height() <= 0) {
+         return out;
+@@ -119,7 +119,16 @@ std::vector<Rect> LayoutViews(int count, const MonitorRect& window, const std::v
+     for (size_t a = 0; a < areas.size(); a++) {
+         int monitorsLeft = (int) (areas.size() - a);
+         int here = (remaining + monitorsLeft - 1) / monitorsLeft;
++        if (perMonitor > 0) {
++            // Fill each monitor up to the chosen number before using the
++            // next; if the monitors can't hold everyone that way, the rest
++            // are shared out evenly as usual.
++            here = std::max(std::min(perMonitor, remaining), here);
++        }
+         remaining -= here;
++        if (here <= 0) {
++            continue; // nobody left for this monitor
++        }
+ 
+         const MonitorRect& m = areas[a];
+         float mx = (float) (m.left - window.left), my = (float) (m.top - window.top);
+diff --git a/src/port/localplay/ViewLayout.h b/src/port/localplay/ViewLayout.h
+index a42128819..3c676b032 100644
+--- a/src/port/localplay/ViewLayout.h
++++ b/src/port/localplay/ViewLayout.h
+@@ -48,9 +48,11 @@ void GridForStyle(SplitStyle style, int count, float areaAspect, float targetAsp
+ // to `window` (normally their union). Views are shared out in monitor order
+ // (earlier monitors take any extra one) and arranged in a grid on each; a
+ // last row that isn't full is centred. Returned rects are fractions 0..1 of
+-// the window, one per view.
++// the window, one per view. `perMonitor` > 0 fills each monitor with that many
++// views before the next one is used (players per display); 0 shares them out
++// evenly.
+ std::vector<Rect> LayoutViews(int count, const MonitorRect& window, const std::vector<MonitorRect>& monitors,
+                               uint32_t mask, float targetAspect = 4.0f / 3.0f,
+-                              SplitStyle style = SplitStyle::Auto);
++                              SplitStyle style = SplitStyle::Auto, int perMonitor = 0);
+ 
+ } // namespace LocalPlay
+diff --git a/src/port/localplay/localplay.cpp b/src/port/localplay/localplay.cpp
+index 8243dbed2..aa90e3319 100644
+--- a/src/port/localplay/localplay.cpp
++++ b/src/port/localplay/localplay.cpp
+@@ -204,6 +204,9 @@ uint32_t MonitorMask() {
+ SplitStyle GetSplitStyle() {
+     return (SplitStyle) std::clamp(CVarGetInteger("gLocalPlay.SplitStyle", 0), 0, kNumSplitStyles - 1);
+ }
++int PlayersPerMonitor() {
++    return std::clamp(CVarGetInteger("gLocalPlay.PlayersPerMonitor", 0), 0, 8);
++}
+ const char* const kSplitStyleNames[kNumSplitStyles] = { "Automatic", "Side by side", "Stacked (top to bottom)",
+                                                         "Two rows" };
+ 
+@@ -305,7 +308,8 @@ void ApplyWindowSize(uint32_t width, uint32_t height) {
+ 
+ std::vector<Rect> CurrentLayout(int count) {
+     if (sSpan.applied) {
+-        return LayoutViews(count, sSpan.window, sSpan.monitors, sSpan.mask, 4.0f / 3.0f, GetSplitStyle());
++        return LayoutViews(count, sSpan.window, sSpan.monitors, sSpan.mask, 4.0f / 3.0f, GetSplitStyle(),
++                           PlayersPerMonitor());
+     }
+     // One window on one screen: lay out over the window itself.
+     MonitorRect window{ 0, 0, (int32_t) OTRGetGameRenderWidth(), (int32_t) OTRGetGameRenderHeight() };
+diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
+index 50041282f..285a13ea0 100644
+--- a/src/port/profiles/Profiles.cpp
++++ b/src/port/profiles/Profiles.cpp
+@@ -247,14 +247,15 @@ struct ProfilePage {
+ } sPage;
+ constexpr int kPageRows = 6;
+ // VIDEO SETTINGS: resolution, HD graphics, anti-aliasing, full screen, span
+-// the window across monitors, VSync, renderer API.
++// the window across monitors, players per display, VSync, renderer API.
+ struct VideoPanel {
+     bool open = false;
+     int cursor = 0;
+     bool waitRelease = false;
+     int lastCursor = -1; // for the cube's spin when the cursor moves
+ } sVideo;
+-constexpr int kVideoRows = 7;
++constexpr int kVideoRows = 8;
++constexpr int kVideoRowPerDisplay = 5;
+ // CHECK FOR UPDATES: asks GitHub for the newest build; A downloads and
+ // installs it and restarts the game (see port/update/Updater.h).
+ struct UpdatePanel {
+@@ -891,6 +892,16 @@ const char* BackendName(int id) {
+     }
+ }
+ 
++// PLAYERS PER DISPLAY only means something when the game window spans two or
++// more displays; otherwise the row is greyed out and skipped.
++bool PerDisplayAvailable() {
++    return LocalPlay::Monitors().size() >= 2 && LocalPlay::SpanMonitors();
++}
++
++bool VideoRowEnabled(int row) {
++    return row != kVideoRowPerDisplay || PerDisplayAvailable();
++}
++
+ void VideoChange(int row, int step) {
+     auto window = GameWindow();
+     switch (row) {
+@@ -934,14 +945,23 @@ void VideoChange(int row, int step) {
+                 window->ToggleFullscreen();
+             }
+             break;
+-        case 5:
++        case kVideoRowPerDisplay:
++            // How many players' views each display shows before the next
++            // one is used: AUTO (shared out evenly) or 1-8.
++            if (!PerDisplayAvailable()) {
++                play_sound2(SOUND_MENU_FILE_NOT_FOUND);
++                return;
++            }
++            CVarSetInteger("gLocalPlay.PlayersPerMonitor", ((LocalPlay::PlayersPerMonitor() + step) % 9 + 9) % 9);
++            break;
++        case 6:
+             if (!window || !window->CanDisableVerticalSync()) {
+                 play_sound2(SOUND_MENU_FILE_NOT_FOUND);
+                 return;
+             }
+             CVarSetInteger(CVAR_VSYNC_ENABLED, CVarGetInteger(CVAR_VSYNC_ENABLED, 1) ? 0 : 1);
+             break;
+-        case 6: {
++        case 7: {
+             auto list = window ? window->GetAvailableWindowBackends() : nullptr;
+             if (!list || list->size() < 2) {
+                 play_sound2(SOUND_MENU_FILE_NOT_FOUND);
+@@ -1003,12 +1023,22 @@ std::string VideoValue(int row) {
+         }
+         case 3:
+             return (window && window->IsFullscreen()) ? "ON" : "OFF";
+-        case 5:
++        case kVideoRowPerDisplay: {
++            if (LocalPlay::Monitors().size() < 2) {
++                return "ONE DISPLAY";
++            }
++            if (!LocalPlay::SpanMonitors()) {
++                return "SPAN OFF";
++            }
++            int n = LocalPlay::PlayersPerMonitor();
++            return n == 0 ? "AUTO" : n == 1 ? "1 PLAYER" : std::to_string(n) + " PLAYERS";
++        }
++        case 6:
+             if (window && !window->CanDisableVerticalSync()) {
+                 return "ALWAYS ON";
+             }
+             return CVarGetInteger(CVAR_VSYNC_ENABLED, 1) ? "ON" : "OFF";
+-        case 6:
++        case 7:
+             return BackendName(ConfigBackend());
+         case 4:
+             if (LocalPlay::Monitors().size() < 2) {
+@@ -1070,8 +1100,17 @@ void VideoInput(const OSContPad& pad, const PadEdge& e) {
+         play_sound2(SOUND_MENU_GO_BACK);
+         return;
+     }
++    if (!VideoRowEnabled(sVideo.cursor)) {
++        sVideo.cursor = std::max(0, sVideo.cursor - 1); // the row was greyed out under the cursor
++    }
+     if (e.stepY != 0) {
+         int next = std::clamp(sVideo.cursor - e.stepY, 0, kVideoRows - 1);
++        while (!VideoRowEnabled(next) && next - e.stepY >= 0 && next - e.stepY < kVideoRows) {
++            next -= e.stepY; // greyed-out rows are stepped over
++        }
++        if (!VideoRowEnabled(next)) {
++            next = sVideo.cursor;
++        }
+         if (next != sVideo.cursor) {
+             sVideo.cursor = next;
+             play_sound2(SOUND_MENU_CURSOR_MOVE);
+@@ -1080,7 +1119,7 @@ void VideoInput(const OSContPad& pad, const PadEdge& e) {
+     if (e.stepX != 0) {
+         VideoChange(sVideo.cursor, e.stepX);
+     } else if (e.pressed & (A_BUTTON | START_BUTTON)) {
+-        if ((sVideo.cursor == 1 || sVideo.cursor == 6) && (GraphicsNeedsRestart() || RendererNeedsRestart())) {
++        if ((sVideo.cursor == 1 || sVideo.cursor == 7) && (GraphicsNeedsRestart() || RendererNeedsRestart())) {
+ #ifdef _WIN32
+             play_sound2(SOUND_MENU_SELECT);
+             RestartGame();
+@@ -1792,13 +1831,13 @@ extern "C" void roster_render_options(void) {
+     }
+     if (sVideo.open) {
+         static const char* const kNames[kVideoRows] = { "RESOLUTION", "GRAPHICS", "ANTI-ALIASING", "FULL SCREEN",
+-                                                           "SPAN MONITORS", "VSYNC", "RENDERER" };
++                                                           "SPAN MONITORS", "PER DISPLAY", "VSYNC", "RENDERER" };
+         gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
+         Panel(26, 46, 294, 206, 230);
+         TextCentered(160, 70, "VIDEO SETTINGS", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.9f);
+         int cubeY = -1;
+         for (int i = 0; i < kVideoRows; i++) {
+-            int y = 89 + i * 14;
++            int y = 87 + i * 12;
+             bool cur = i == sVideo.cursor;
+             if (cur) {
+                 cubeY = y;
+@@ -1812,6 +1851,10 @@ extern "C" void roster_render_options(void) {
+                 Arrow(176, y - 4, -1, 255, 216, 0, 255);
+                 Arrow(271, y - 4, 1, 255, 216, 0, 255);
+             }
++            if (!VideoRowEnabled(i)) {
++                // Greyed out: the panel's colour laid over the row.
++                Box(kVideoCol - 2, y - 10, 290, y + 2, 8, 12, 40, 165);
++            }
+         }
+         int moved = (sVideo.lastCursor >= 0 && sVideo.cursor != sVideo.lastCursor)
+                         ? (sVideo.cursor > sVideo.lastCursor ? 1 : -1)
+diff --git a/src/port/ui/LocalPlayWindow.cpp b/src/port/ui/LocalPlayWindow.cpp
+index 64ae8d298..bf1193398 100644
+--- a/src/port/ui/LocalPlayWindow.cpp
++++ b/src/port/ui/LocalPlayWindow.cpp
+@@ -75,7 +75,8 @@ void DrawSplitPreview(int players, float boxH) {
+             dl->AddText(map((float) m.left + 8 / scale, (float) m.top + 4 / scale), IM_COL32(200, 200, 200, 255),
+                         label.c_str());
+         }
+-        auto views = LocalPlay::LayoutViews(players, window, monitors, mask, 4.0f / 3.0f, style);
++        auto views = LocalPlay::LayoutViews(players, window, monitors, mask, 4.0f / 3.0f, style,
++                                            LocalPlay::PlayersPerMonitor());
+         for (size_t v = 0; v < views.size(); v++) {
+             float x0 = window.left + views[v].x * window.Width();
+             float y0 = window.top + views[v].y * window.Height();
+@@ -203,8 +204,22 @@ void LocalPlayWindow::DrawElement() {
+     if (monitors.size() < 2) {
+         ImGui::TextColored(kGrey, "Only one monitor found.");
+     }
+-    Wrapped(kGrey, "Views are shared out over the ticked monitors (earlier monitors take any extra) "
+-                   "and each monitor keeps its own resolution.");
++    {
++        // Players per display: only means something when the window spans
++        // two or more monitors.
++        static const char* const kPerMonitor[] = { "Automatic (shared out evenly)", "1", "2", "3", "4", "5",
++                                                   "6", "7", "8" };
++        int per = LocalPlay::PlayersPerMonitor();
++        ImGui::BeginDisabled(monitors.size() < 2 || !LocalPlay::SpanMonitors());
++        if (ImGui::Combo("Players per monitor", &per, kPerMonitor, IM_ARRAYSIZE(kPerMonitor))) {
++            CVarSetInteger("gLocalPlay.PlayersPerMonitor", per);
++            Save();
++        }
++        ImGui::EndDisabled();
++    }
++    Wrapped(kGrey, "Views are shared out over the ticked monitors (earlier monitors take any extra, or "
++                   "each monitor is filled up to the players per monitor first) and each monitor keeps "
++                   "its own resolution.");
+     SplitStyleCombo("Split screen");
+     if (ImGui::IsItemHovered()) {
+         ImGui::SetTooltip("How the players' views are arranged on each screen.\n"
+-- 
+2.43.0
+

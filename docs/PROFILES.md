@@ -144,6 +144,13 @@ running the game connects to it by itself; without it nothing changes.
   - SPAN MONITORS: on or off. Stretches the game window across the monitors
     ticked in the Local Play settings (all of them by default). Shows ONE
     MONITOR when only one is connected.
+  - PER DISPLAY: how many players' views each display shows when the window
+    spans several: AUTO (shared out evenly) or 1-8. Each display is filled up
+    to that number before the next one is used (8 players at 4 per display
+    fill two displays; 4 players at 4 per display all go on the first). If the
+    displays can't hold everyone that way, the rest are shared out evenly.
+    Greyed out and skipped by the cursor with only one display (ONE DISPLAY)
+    or while SPAN MONITORS is off (SPAN OFF).
   - VSYNC: on or off (ALWAYS ON where the renderer can't turn it off).
   - RENDERER: DIRECTX or OPENGL (whichever this PC offers). Used from the next
     start: A on the row restarts the game, as for GRAPHICS.
