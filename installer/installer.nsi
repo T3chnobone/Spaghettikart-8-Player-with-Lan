@@ -13,7 +13,7 @@ Unicode true
 !define APPNAME "SpaghettiKart LAN8"
 !define APPID   "SpaghettiKart-LAN8"
 !define REPO    "T3chnobone/Spaghettikart-8-Player-with-Lan"
-!define SETUPVER "2.0.1"
+!define SETUPVER "2.0.2"
 !define PACKBASE "https://github.com/GhostlyDark/MK64-Reloaded/releases/download/v2026.04.03"
 !define UNKEY   "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPID}"
 
@@ -41,6 +41,7 @@ VIAddVersionKey "LegalCopyright" "Unofficial fan build. Contains no Nintendo gam
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
 
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE DirLeave
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
@@ -49,9 +50,55 @@ VIAddVersionKey "LegalCopyright" "Unofficial fan build. Contains no Nintendo gam
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+; The setup runs without administrator rights, so it can't write to folders
+; such as C:\Program Files. $0 = "1" if $INSTDIR can be written to.
+!macro TestWritable
+  StrCpy $R9 "0"
+  IfFileExists "$INSTDIR\*.*" +2 0
+    StrCpy $R9 "1"           ; folder didn't exist: remove it again if the test fails
+  ClearErrors
+  CreateDirectory "$INSTDIR"
+  FileOpen $R8 "$INSTDIR\sk-lan8-write-test.tmp" w
+  ${If} ${Errors}
+    StrCpy $0 "0"
+    ${If} $R9 == "1"
+      RMDir "$INSTDIR"
+    ${EndIf}
+  ${Else}
+    FileClose $R8
+    Delete "$INSTDIR\sk-lan8-write-test.tmp"
+    StrCpy $0 "1"
+  ${EndIf}
+!macroend
+
+Function .onInit
+  ; A folder remembered from an earlier install that can't be written to any
+  ; more (e.g. Program Files): start from the usual folder instead.
+  !insertmacro TestWritable
+  ${If} $R9 == "1"
+    RMDir "$INSTDIR"         ; only made for the test (removed only if empty)
+  ${EndIf}
+  ${If} $0 != "1"
+    StrCpy $INSTDIR "$LOCALAPPDATA\${APPID}"
+  ${EndIf}
+FunctionEnd
+
+Function DirLeave
+  !insertmacro TestWritable
+  ${If} $0 != "1"
+    MessageBox MB_ICONEXCLAMATION "The setup can't install into$\r$\n$INSTDIR$\r$\n$\r$\nWindows only lets administrators write to folders like Program Files. Pick a folder of your own instead, for example:$\r$\n$LOCALAPPDATA\${APPID}$\r$\n(or a folder on your Desktop or in Documents)." /SD IDOK
+    Abort
+  ${EndIf}
+FunctionEnd
+
 Section "Game (newest build from GitHub)" SecGame
   SectionIn RO
   SetDetailsView show
+  !insertmacro TestWritable
+  ${If} $0 != "1"
+    MessageBox MB_ICONSTOP "The setup can't write to $INSTDIR. Run it again and pick a folder of your own, such as $LOCALAPPDATA\${APPID}." /SD IDOK
+    Abort "Can't write to the install folder."
+  ${EndIf}
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
   File "get-latest.ps1"
