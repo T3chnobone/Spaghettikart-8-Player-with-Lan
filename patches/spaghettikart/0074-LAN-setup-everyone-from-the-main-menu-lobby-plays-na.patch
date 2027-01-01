@@ -1,0 +1,105 @@
+From 1e8ba640b194441a7f25690dbbb4b1531e8dfb06 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 16:18:40 +0000
+Subject: [PATCH] LAN setup: everyone from the main menu lobby plays, names
+ shown; no name or delay rows (delay automatic)
+
+---
+ src/port/couch/LanSetup.cpp | 62 +++++++++++--------------------------
+ 1 file changed, 18 insertions(+), 44 deletions(-)
+
+diff --git a/src/port/couch/LanSetup.cpp b/src/port/couch/LanSetup.cpp
+index ec93dc094..d933afad8 100644
+--- a/src/port/couch/LanSetup.cpp
++++ b/src/port/couch/LanSetup.cpp
+@@ -90,11 +90,12 @@ uint16_t Port() {
+ std::string HostAddress() {
+     return CVarGetString("gLan.HostAddress", "192.168.1.2");
+ }
++// Everyone who joined in the main menu lobby plays (up to 4 per PC).
+ int LocalPlayers() {
+-    return std::clamp(CVarGetInteger("gLan.LocalPlayers", 1), 1, 4);
++    return std::clamp<int>(roster_count(), 1, 4);
+ }
+-int Delay() { // -1 = auto
+-    return std::clamp(CVarGetInteger("gLan.Delay", -1), -1, Netplay::kMaxInputDelay);
++int Delay() { // always automatic (no setting)
++    return -1;
+ }
+ 
+ void Message(const std::string& text) {
+@@ -204,6 +205,9 @@ void SwitchMode(Mode m) {
+ 
+ // Rows the cursor can stop on in this mode.
+ bool RowUsed(int row) {
++    if (row == kRowName || row == kRowPlayers || row == kRowDelay) {
++        return false; // just shown (players) or not shown at all (delay)
++    }
+     if (sState.mode == Mode::Host) {
+         return row != kRowAddress; // your own address is just shown
+     }
+@@ -637,50 +641,20 @@ extern "C" void lan_setup_render(void) {
+         }
+         y += rowH + 1;
+     }
+-    // NAME
++    // PLAYERS ON THIS PC: everyone who joined in the main menu lobby.
+     {
+-        bool sel = rowBack(kRowName);
+-        label("YOUR NAME", sel);
+-        if (sState.edit == Edit::Name) {
+-            int cx = valueX;
+-            for (int i = 0; i < kNameMax; i++) {
+-                char c = i < (int) sState.editText.size() ? sState.editText[i] : ' ';
+-                if (i == sState.editCursor) {
+-                    Box(cx - 1, y + 2, cx + 8, y + 14, 255, 225, 74, 255);
+-                } else {
+-                    Box(cx, y + 13, cx + 7, y + 14, 127, 216, 255, 255);
+-                }
+-                if (c != ' ') {
+-                    Text(cx - 2, y + 12, std::string(1, c), i == sState.editCursor ? TEXT_RED : TEXT_BLUE, 0.6f);
+-                }
+-                cx += 10;
+-            }
+-        } else {
+-            Text(valueX, y + 12, Netplay::DisplayName(Name()), TEXT_BLUE, 0.6f);
+-        }
++        rowBack(kRowName);
++        label("PLAYERS ON THIS PC", false);
++        Text(valueX, y + 12, std::to_string(LocalPlayers()), TEXT_BLUE, 0.6f);
+         y += rowH + 1;
+-    }
+-    // PLAYERS ON THIS PC
+-    {
+-        bool sel = rowBack(kRowPlayers);
+-        label("PLAYERS ON THIS PC", sel);
+-        Arrow(valueX, y + 7, -1, 127, 216, 255);
+-        Text(valueX + 12, y + 12, std::to_string(LocalPlayers()), TEXT_BLUE, 0.6f);
+-        Arrow(valueX + 26, y + 7, 1, 127, 216, 255);
+-        y += rowH + 1;
+-    }
+-    // INPUT DELAY (host)
+-    {
+-        bool sel = rowBack(kRowDelay);
+-        label("INPUT DELAY", sel);
+-        if (host) {
+-            Arrow(valueX, y + 7, -1, 127, 216, 255);
+-            Text(valueX + 12, y + 12, DelayText(), TEXT_BLUE, 0.6f);
+-            Arrow(valueX + 50, y + 7, 1, 127, 216, 255);
+-        } else {
+-            Text(valueX, y + 12, "SET BY THE HOST", TEXT_BLUE, 0.5f);
++        // Their names, in player order, under the row.
++        Box(x0, y, x1, y + 12, 16, 16, 16, 230);
++        TextCentered(160, y + 10, Netplay::DisplayName(Name()), TEXT_GREEN, 0.5f);
++        y += 13;
++        if (roster_count() > 4) {
++            TextCentered(160, y + 9, "ONLY THE FIRST 4 PLAYERS ON EACH PC CAN PLAY", TEXT_RED, 0.4f);
++            y += 11;
+         }
+-        y += rowH + 1;
+     }
+     // PORT
+     {
+-- 
+2.43.0
+
