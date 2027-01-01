@@ -1,0 +1,133 @@
+From cf26aad03785bde501c6ed79cf9649e91c8ccaa3 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 4 Dec 2026 17:18:24 +0000
+Subject: [PATCH] Time Trial, 2-8 players: item box for every player, karts
+ visible after the race, finish music stops
+
+- Every player's item box (the three mushrooms) drops into view at the
+  start; it sat above the top edge for everyone but player 1.
+- The FINISH panel over each view and the best-times board are
+  see-through, and the panels go once the results menu is up, so the karts
+  driving on autopilot show behind the times as in VS.
+- Leaving a race (quit, retry, course or driver change) stops the finish /
+  results music and whatever was queued to follow it, so it doesn't carry
+  on over the menus.
+---
+ src/audio/external.c                     |  9 +++++++++
+ src/audio/external.h                     |  3 +++
+ src/code_80057C60.c                      |  7 ++++++-
+ src/port/leaderboard/LeaderboardGame.cpp | 11 ++++++++---
+ src/racing/skybox_and_splitscreen.c      |  4 ++++
+ 5 files changed, 30 insertions(+), 4 deletions(-)
+
+diff --git a/src/audio/external.c b/src/audio/external.c
+index 136aee526..3548f6a13 100644
+--- a/src/audio/external.c
++++ b/src/audio/external.c
+@@ -3386,6 +3386,15 @@ void play_sequences(u16 arg0, u16 arg1) {
+     D_800EA104 = 1;
+ }
+ 
++void audio_stop_race_music(void) {
++    // The finish fanfare queues the results music to start once it ends: drop
++    // that first, or stopping the fanfare would start it.
++    D_801930D0[1].unk_041 = 0;
++    D_801930D0[1].unk_040 = 0;
++    func_800C3448(0x11000000); // sequence player 1: stop now
++    D_800EA104 = 0;
++}
++
+ void func_800CA49C(u8 arg0) {
+     if (D_800EA108 == 0) {
+         if (D_800EA1C0 >= 2) {
+diff --git a/src/audio/external.h b/src/audio/external.h
+index 69c0ea724..341270407 100644
+--- a/src/audio/external.h
++++ b/src/audio/external.h
+@@ -309,6 +309,9 @@ void func_800CA30C(u8);
+ void func_800CA330(u8);
+ void func_800CA388(u8);
+ void play_sequences(u16, u16);
++// Stops the race's finish / results music (sequence player 1) and whatever
++// was queued to follow it, so it doesn't carry on over the menus.
++void audio_stop_race_music(void);
+ void func_800CA49C(u8);
+ void func_800CA59C(u8);
+ void func_800CA984(u8);
+diff --git a/src/code_80057C60.c b/src/code_80057C60.c
+index f828f53b3..d9464eae3 100644
+--- a/src/code_80057C60.c
++++ b/src/code_80057C60.c
+@@ -2042,7 +2042,12 @@ void func_8005B914(void) {
+             break;
+         case 0x2:
+             if (gModeSelection == TIME_TRIALS) {
+-                playerHUD[PLAYER_ONE].unk_80 = 1;
++                // The item box with the three mushrooms drops into view. With
++                // 2-8 players every view has one (it sat above the top edge
++                // for everyone but player 1).
++                for (i = 0; i < netrace_human_loop_count(); i++) {
++                    playerHUD[i].unk_80 = 1;
++                }
+             }
+             // Every human driver's HUD slides in (Couch Party / LAN: one per view).
+             for (i = 0; i < netrace_human_loop_count(); i++) {
+diff --git a/src/port/leaderboard/LeaderboardGame.cpp b/src/port/leaderboard/LeaderboardGame.cpp
+index 2000f7e42..761863b1d 100644
+--- a/src/port/leaderboard/LeaderboardGame.cpp
++++ b/src/port/leaderboard/LeaderboardGame.cpp
+@@ -524,8 +524,9 @@ extern "C" void leaderboard_render_race(void) {
+     if (!sBoard.active || gGamestate != RACING) {
+         return;
+     }
+-    // The game's own records style: black, yellow headings, green times.
+-    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 320, 240, 0, 0, 0, 255);
++    // The game's own records style: yellow headings, green times, on a
++    // see-through black so the karts driving on autopilot show behind.
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 320, 240, 0, 0, 0, 170);
+     TextCentered(160, 36, sBoard.newRecord ? "NEW RECORD!" : "BEST RECORDS", TEXT_YELLOW, 0.8f);
+     TextCentered(160, 52, Printable(sBoard.trackName), TEXT_GREEN, 0.55f);
+     Text(36, 68, "NO", TEXT_YELLOW, 0.45f);
+@@ -614,12 +615,16 @@ extern "C" void leaderboard_render_view(s32 player) {
+         player < 0 || player >= NUM_PLAYERS || !sLive.saved[player]) {
+         return;
+     }
++    if (couch_results_ready()) {
++        return; // the results menu is up: the views show the karts on autopilot, as in VS
++    }
+     uint32_t mine = couch_timetrial_time(player);
+     std::string myName = ProfileFor(player);
+     const Board* board = GetStore().Get(sLive.track);
+     bool flash = (gGlobalTimer % 20) < 10;
+ 
+-    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 320, 240, 0, 0, 0, 255);
++    // See-through, so this player still sees their kart driving on autopilot.
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 320, 240, 0, 0, 0, 150);
+     TextCentered(160, 50, "FINISH!", TEXT_YELLOW, 1.0f);
+     TextCentered(160, 76, FormatTime(mine), TEXT_GREEN, 1.1f);
+ 
+diff --git a/src/racing/skybox_and_splitscreen.c b/src/racing/skybox_and_splitscreen.c
+index 1c4d46e7c..8b8e2d314 100644
+--- a/src/racing/skybox_and_splitscreen.c
++++ b/src/racing/skybox_and_splitscreen.c
+@@ -6,6 +6,7 @@
+ 
+ #include "skybox_and_splitscreen.h"
+ #include "port/netplay/netrace.h"
++#include "audio/external.h"
+ #include "code_800029B0.h"
+ #include <common_structs.h>
+ #include "memory.h"
+@@ -133,6 +134,9 @@ void func_802A38B4(void) {
+         gQuitToMenuTransitionCounter--;
+         return;
+     }
++    // Leaving the race (quit, retry, course or driver change): the finish /
++    // results music stops with it instead of carrying on over the menus.
++    audio_stop_race_music();
+     gGamestateNext = gGotoMode;
+     gGamestate = 255;
+     gIsInQuitToMenuTransition = 0;
+-- 
+2.43.0
+
