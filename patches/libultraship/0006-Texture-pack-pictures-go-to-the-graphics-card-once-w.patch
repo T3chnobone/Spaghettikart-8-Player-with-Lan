@@ -1,0 +1,36 @@
+From b7b7d76619ec53c1bd0528287e579d5cad39dab8 Mon Sep 17 00:00:00 2001
+From: b <a@b>
+Date: Wed, 23 Dec 2026 11:58:20 +0000
+Subject: [PATCH] Texture pack pictures go to the graphics card once, whatever
+ palette they're drawn with
+
+A pack picture (PNG) is drawn as it is, but its cache key included the palette
+addresses of the original paletted texture. Kart pictures are drawn with a
+palette buffer per player and frame, so the same picture was uploaded again and
+again. Pack pictures are now keyed without the palette.
+---
+ src/fast/interpreter.cpp | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
+index 7ce06696..dfd2101f 100644
+--- a/src/fast/interpreter.cpp
++++ b/src/fast/interpreter.cpp
+@@ -1287,7 +1287,13 @@ void Interpreter::ImportTexture(int i, int tile, bool importReplacement) {
+     // (which always points to the staging buffer) so the same texture drawn
+     // with different palettes gets distinct cache entries.
+     TextureCacheKey key;
+-    if (fmt == G_IM_FMT_CI) {
++    if ((texFlags & TEX_FLAG_LOAD_AS_IMG) != 0) {
++        // A texture pack picture (PNG) is drawn as it is: the palette doesn't
++        // change it. Keying it by palette made the same picture upload again for
++        // every palette buffer it was drawn with (karts use one per player and
++        // frame), so kart pictures went to the graphics card over and over.
++        key = { origAddr, {}, fmt, siz, 0, origSizeBytes };
++    } else if (fmt == G_IM_FMT_CI) {
+         if (siz == G_IM_SIZ_4b) {
+             uint8_t palSlot = paletteIndex / 8;
+             key = { origAddr,
+-- 
+2.43.0
+

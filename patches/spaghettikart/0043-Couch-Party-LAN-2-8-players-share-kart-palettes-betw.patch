@@ -1,0 +1,120 @@
+From f2b6a55ddbbc3169cad531ee091e9edee68acd84 Mon Sep 17 00:00:00 2001
+From: T3chnobone <98963290+T3chnobone@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 22:44:08 +0000
+Subject: [PATCH 14/14] Couch Party / LAN / 2-8 players: share kart palettes
+ between views so races don't hitch
+
+Each player's view had its own kart palette slot (and two buffers), and the
+renderer caches every kart picture once per palette address. With 2-8 views
+every view uploaded its own copy of each kart picture as the karts turned,
+which overflowed the texture cache and made the race hitch, worst with an
+HD texture pack. The palette is the same in every view, so they share one.
+---
+ src/render_player.c | 33 +++++++++++++++++++++------------
+ 1 file changed, 21 insertions(+), 12 deletions(-)
+
+diff --git a/src/render_player.c b/src/render_player.c
+index 36f5cda0e..f0a1d8357 100644
+--- a/src/render_player.c
++++ b/src/render_player.c
+@@ -72,6 +72,15 @@ s16 D_80165150[8][8];
+ s16 D_80165190[8][8];
+ s16 D_801651D0[8][8];
+ 
++// Local multi-view races: a kart's palette is the same in every view (the
++// character's colours, plus wheel colours that follow the kart picture that is
++// drawn), but the renderer caches each kart picture once per palette address.
++// With a palette slot per view and per buffer, 2-8 views each uploaded their
++// own copy of every kart picture, which overflowed the texture cache and made
++// races hitch. Every view shares one slot per player instead.
++#define KART_PAL_BUF(s, p) (localplay_views_active() ? 0 : D_801651D0[s][p])
++#define KART_PAL_SCREEN(s) (localplay_views_active() ? 0 : (s))
++
+ void func_8001F980(s32* arg0, s32* arg1) {
+     if ((gDemoMode == 1) || (D_80164A28 != 0) || (D_8015F894 != 0)) {
+         *arg0 = 0xAA;
+@@ -1422,8 +1431,8 @@ void render_kart(Player* player, s8 playerId, s8 screenId, s8 flipOffset) {
+             sp154[2] = player->pos[2] + sp140;
+         }
+     }
+-    load_kart_palette(player, playerId, screenId, D_801651D0[screenId][playerId]);
+-    gPlayerPalette = &gPlayerPalettesList[D_801651D0[screenId][playerId]][screenId][playerId];
++    load_kart_palette(player, playerId, KART_PAL_SCREEN(screenId), KART_PAL_BUF(screenId, playerId));
++    gPlayerPalette = &gPlayerPalettesList[KART_PAL_BUF(screenId, playerId)][KART_PAL_SCREEN(screenId)][playerId];
+     // When screenId >= 2 (in 3/4 player mode), adjust indices to fit gEncodedKartTexture[2][2][8] dimensions
+     if (localplay_views_active()) {
+         // Local multi-view: slot [screen & 1][player], read straight back (see above).
+@@ -1544,7 +1553,7 @@ void render_ghost(Player* player, s8 playerId, s8 screenId, s8 flipOffset) {
+     spDC[0] = player->pos[0] + spD0;
+     spDC[2] = player->pos[2] + spC8;
+ #ifdef AVOID_UB
+-    gPlayerPalette = &gPlayerPalettesList[D_801651D0[screenId][playerId]][screenId][playerId];
++    gPlayerPalette = &gPlayerPalettesList[KART_PAL_BUF(screenId, playerId)][KART_PAL_SCREEN(screenId)][playerId];
+ #else
+     gPlayerPalette =
+         (struct_D_802F1F80*) &gPlayerPalettesList[D_801651D0[screenId][playerId]][screenId][playerId * 0x100];
+@@ -1682,7 +1691,7 @@ void render_player(Player* player, s8 playerId, s8 screenId) {
+     bool hideGhost;
+     OSMesg* sp34;
+ 
+-    update_wheel_palette(player, playerId, screenId, D_801651D0[screenId][playerId]);
++    update_wheel_palette(player, playerId, screenId, KART_PAL_BUF(screenId, playerId));
+     if (!(player->unk_002 & (UNK_002_UNKNOWN_0x4 << (screenId * 4)))) {
+         var_v1 = 0;
+     } else {
+@@ -1781,21 +1790,21 @@ void update_wheel_palette(Player* player, s8 playerId, s8 screenId, s8 arg3) {
+             if (frameId <= 20) {
+                 int32_t offset = (frameId << 2) + (tyreSpeed >> 8);
+                 load_wheel_palette_non_blocking(player, wheelPtr[character][wheel0 + offset],
+-                                                PLAYER_WHEEL_MACRO(arg3, screenId, playerId), 0x80);
++                                                PLAYER_WHEEL_MACRO(arg3, KART_PAL_SCREEN(screenId), playerId), 0x80);
+             } else {
+                 int32_t offset = ((frameId - 21) << 2) + (tyreSpeed >> 8) + 0x18;
+                 load_wheel_palette_non_blocking(player, wheelPtr[character][wheel1 + offset],
+-                                                PLAYER_WHEEL_MACRO(arg3, screenId, playerId), 0x80);
++                                                PLAYER_WHEEL_MACRO(arg3, KART_PAL_SCREEN(screenId), playerId), 0x80);
+             }
+         } else {
+             if (frameId == 0) {
+                 int32_t offset = (frameId << 2) + (tyreSpeed >> 8);
+                 load_wheel_palette_non_blocking(player, wheelPtr[character][wheel0 + offset],
+-                                                PLAYER_WHEEL_MACRO(arg3, screenId, playerId), 0x80);
++                                                PLAYER_WHEEL_MACRO(arg3, KART_PAL_SCREEN(screenId), playerId), 0x80);
+             } else {
+                 int32_t offset = (frameId << 2) + (tyreSpeed >> 8);
+                 load_wheel_palette_non_blocking(player, wheelPtr[character][wheel1 + offset],
+-                                                PLAYER_WHEEL_MACRO(arg3, screenId, playerId), 0x80);
++                                                PLAYER_WHEEL_MACRO(arg3, KART_PAL_SCREEN(screenId), playerId), 0x80);
+             }
+         }
+     } else {
+@@ -1806,22 +1815,22 @@ void update_wheel_palette(Player* player, s8 playerId, s8 screenId, s8 arg3) {
+             if (frameId <= 20) {
+                 int32_t offset = (frameId << 2) + (tyreSpeed >> 8);
+                 load_wheel_palette_non_blocking(player, wheelPtr[character][wheel0 + offset],
+-                                                PLAYER_WHEEL_MACRO(arg3, screenId, playerId), 0x80);
++                                                PLAYER_WHEEL_MACRO(arg3, KART_PAL_SCREEN(screenId), playerId), 0x80);
+             } else {
+ 
+                 int32_t offset = ((frameId - 21) << 2) + (tyreSpeed >> 8) + 0x18;
+                 load_wheel_palette_non_blocking(player, wheelPtr[character][wheel1 + offset],
+-                                                PLAYER_WHEEL_MACRO(arg3, screenId, playerId), 0x80);
++                                                PLAYER_WHEEL_MACRO(arg3, KART_PAL_SCREEN(screenId), playerId), 0x80);
+             }
+         } else {
+             if (frameId == 0) {
+                 int32_t offset = (frameId << 2) + (tyreSpeed >> 8);
+                 load_wheel_palette_non_blocking(player, wheelPtr[character][wheel0 + offset],
+-                                                PLAYER_WHEEL_MACRO(arg3, screenId, playerId), 0x80);
++                                                PLAYER_WHEEL_MACRO(arg3, KART_PAL_SCREEN(screenId), playerId), 0x80);
+             } else {
+                 int32_t offset = (frameId << 2) + (tyreSpeed >> 8);
+                 load_wheel_palette_non_blocking(player, wheelPtr[character][wheel1 + offset],
+-                                                PLAYER_WHEEL_MACRO(arg3, screenId, playerId), 0x80);
++                                                PLAYER_WHEEL_MACRO(arg3, KART_PAL_SCREEN(screenId), playerId), 0x80);
+             }
+         }
+     }
+-- 
+2.43.0
+

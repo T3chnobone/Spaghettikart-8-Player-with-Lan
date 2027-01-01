@@ -1,0 +1,304 @@
+From 26e9300cdb335e8766c81d51d8a0bf35049710c8 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 16:57:17 +0000
+Subject: [PATCH] LAN setup screen: players join, leave and pick profiles like
+ the main menu lobby
+
+---
+ src/port/couch/LanSetup.cpp      | 52 +++++++++++++++++++++++++++--
+ src/port/netplay/NetplayCore.cpp | 28 +++++++++++++---
+ src/port/netplay/NetplayCore.h   |  2 ++
+ src/port/profiles/Profiles.cpp   | 57 ++++++++++++++++++++++++++++++++
+ src/port/profiles/profiles.h     |  5 +++
+ 5 files changed, 137 insertions(+), 7 deletions(-)
+
+diff --git a/src/port/couch/LanSetup.cpp b/src/port/couch/LanSetup.cpp
+index deb9c3e2d..c54f62fd4 100644
+--- a/src/port/couch/LanSetup.cpp
++++ b/src/port/couch/LanSetup.cpp
+@@ -44,6 +44,8 @@ struct State {
+     Mode mode = Mode::Host;
+     int row = kRowGame; // kRowGame on the main screen; a settings row while the panel is open
+     int listIndex = -1; // join: highlighted found game (-1: on the HOST / JOIN buttons)
++    int sentCount = 0;      // this PC's players as last told to the session
++    std::string sentName;
+     bool settings = false; // the Z SETTINGS panel (address, port, connect by address) is open
+     Edit edit = Edit::None;
+     int editCursor = 0;
+@@ -138,6 +140,8 @@ std::string DigitsToAddress() {
+ // ---- session control ----
+ void StartHosting() {
+     sDiscovery.Stop();
++    sState.sentCount = LocalPlayers();
++    sState.sentName = Name();
+     S().SetLocalCount(LocalPlayers());
+     int d = Delay();
+     S().SetInputDelay(d < 0 ? 2 : d);
+@@ -157,6 +161,8 @@ void StartJoinMode() {
+ }
+ 
+ void JoinGame(const std::string& address, uint16_t port) {
++    sState.sentCount = LocalPlayers();
++    sState.sentName = Name();
+     S().SetLocalCount(LocalPlayers());
+     if (!S().Join(address, port, Name())) {
+         Message(S().LastError());
+@@ -169,6 +175,21 @@ bool ClientBusy() {
+     return S().GetRole() == Role::Client; // connecting or in the host's lobby
+ }
+ 
++// Players joining or leaving on this screen (or picking a profile) go to the
++// lobby straight away, like on the main menu.
++void SyncLocalPlayers() {
++    int n = LocalPlayers();
++    std::string name = Name();
++    if (n == sState.sentCount && name == sState.sentName) {
++        return;
++    }
++    sState.sentCount = n;
++    sState.sentName = name;
++    if (S().GetRole() != Role::None && !S().IsInGame()) {
++        S().SetLocalPlayers(n, name);
++    }
++}
++
+ void Enter() {
+     sState = State{};
+     sState.active = true;
+@@ -477,6 +498,7 @@ extern "C" void lan_setup_tick(void) {
+             sState.listIndex = (int) sDiscovery.Games().size() - 1; // -1: back on the buttons
+         }
+     }
++    SyncLocalPlayers();
+     if (S().GetRole() == Role::Host) {
+         S().SetAdvert(Advert());
+     }
+@@ -503,11 +525,22 @@ extern "C" void lan_setup_input(const OSContPad* pads) {
+         }
+         return;
+     }
+-    // All of this PC's controllers can drive the screen.
++    // Like the main menu lobby: other controllers join with A (4 per PC here),
++    // and players who aren't driving the menus pick a profile or leave with B.
++    if (sState.edit == Edit::None) {
++        roster_lobby_input(pads, 4);
++    }
++    // The player driving the menus (the first one in) drives this screen.
++    const int driver = roster_port(0);
+     uint16_t pressed = 0;
+     int dirX = 0, dirY = 0;
+     bool anyDir = false, freshDir = false;
+     for (int p = 0; p < MAXCONTROLLERS; p++) {
++        if (driver >= 0 && driver < MAXCONTROLLERS && p != driver) {
++            sState.prevButtons[p] = (uint16_t) pads[p].button;
++            sState.prevDirX[p] = sState.prevDirY[p] = 0;
++            continue;
++        }
+         uint16_t held = (uint16_t) pads[p].button;
+         int8_t dx = (held & R_JPAD) || pads[p].stick_x > 50 ? 1 : ((held & L_JPAD) || pads[p].stick_x < -50 ? -1 : 0);
+         int8_t dy = (held & U_JPAD) || pads[p].stick_y > 50 ? 1 : ((held & D_JPAD) || pads[p].stick_y < -50 ? -1 : 0);
+@@ -605,6 +638,7 @@ struct Card {
+     std::string name;
+     int pc = 1;         // which PC they play on (the host is PC 1)
+     bool thisPc = true; // on this PC
++    int roster = -1;    // this PC's lobby player (for the profile arrows)
+ };
+ 
+ // Everyone in the game: every connected PC's players (from the host's lobby),
+@@ -619,16 +653,23 @@ std::vector<Card> Cards() {
+                 continue;
+             }
+             pc++;
++            if (i == S().LocalSlot()) {
++                // This PC's players straight from the lobby (no wait for the host).
++                for (int k = 0; k < LocalPlayers(); k++) {
++                    cards.push_back({ roster_name(k), pc, true, k });
++                }
++                continue;
++            }
+             for (int k = 0; k < std::max<int>(1, players[i].localCount); k++) {
+                 std::string n = Netplay::NamePart(players[i].name, k);
+-                cards.push_back({ n.empty() ? std::string("PLAYER") : n, pc, i == S().LocalSlot() });
++                cards.push_back({ n.empty() ? std::string("PLAYER") : n, pc, false, -1 });
+             }
+         }
+     }
+     if (cards.empty()) {
+         for (int k = 0; k < LocalPlayers(); k++) {
+             std::string n = roster_name(k);
+-            cards.push_back({ n.empty() ? std::string("PLAYER") : n, 1, true });
++            cards.push_back({ n.empty() ? std::string("PLAYER") : n, 1, true, k });
+         }
+     }
+     if (cards.size() > 8) {
+@@ -678,6 +719,11 @@ void DrawCards(int top) {
+         TextCentered(x + 7, y + 27, std::to_string(i + 1), TEXT_YELLOW, 0.6f);
+         const Card& c = cards[i];
+         TextCentered(x + 40, y + 20, c.name, TEXT_YELLOW, 0.5f);
++        if (c.roster > 0 && roster_choosing(c.roster)) {
++            // Picking a profile with Left/Right, like on the main menu.
++            GameDraw::SmoothArrow(x + 16, y + 10, 5, 10, -1, 255, 216, 0);
++            GameDraw::SmoothArrow(x + 59, y + 10, 5, 10, 1, 255, 216, 0);
++        }
+         // PC tag: green for this PC, blue for the others.
+         int tx = x + 27, ty = y + 27;
+         if (c.thisPc) {
+diff --git a/src/port/netplay/NetplayCore.cpp b/src/port/netplay/NetplayCore.cpp
+index d694e5966..70002cab7 100644
+--- a/src/port/netplay/NetplayCore.cpp
++++ b/src/port/netplay/NetplayCore.cpp
+@@ -304,16 +304,30 @@ int Session::PcCount() const {
+ }
+ 
+ void Session::SetLocalCount(int count) {
++    SetLocalPlayers(count, mLocalName);
++}
++
++// This PC's players changed in the lobby (someone joined or left, or picked a
++// profile): the count and their names go to the host, and from it to everyone.
++void Session::SetLocalPlayers(int count, const std::string& name) {
+     mLocalCount = std::clamp(count, 1, kMaxPlayers);
+     if (mRole == Role::Host) {
++        mLocalName = CleanName(name, 0);
+         mPlayers[0].localCount = (uint8_t) mLocalCount;
++        mPlayers[0].name = mLocalName;
+         if (mPhase == Phase::Lobby) {
+             BroadcastLobby();
+         }
+-    } else if (mRole == Role::Client && mPhase == Phase::Lobby && mConns[0] != nullptr) {
+-        Writer w;
+-        w.U8((uint8_t) mLocalCount);
+-        SendTo(*mConns[0], MSG_LOCALCOUNT, w.buf);
++    } else if (mRole == Role::Client) {
++        mLocalName = CleanName(name, 1);
++        if (mPhase == Phase::Lobby && mConns[0] != nullptr) {
++            Writer w;
++            w.U8((uint8_t) mLocalCount);
++            w.Str(mLocalName);
++            SendTo(*mConns[0], MSG_LOCALCOUNT, w.buf);
++        }
++    } else {
++        mLocalName = name;
+     }
+ }
+ 
+@@ -725,6 +739,11 @@ void Session::HandleMessage(Conn& c, int slotIndex, uint8_t type, const uint8_t*
+                 uint8_t count = r.U8();
+                 if (r.ok && mPhase == Phase::Lobby) {
+                     mPlayers[slotIndex].localCount = (uint8_t) std::clamp<int>(count, 1, kMaxPlayers);
++                    // Newer builds also send the players' names (count changes in the lobby).
++                    std::string name = r.Str();
++                    if (r.ok && !name.empty()) {
++                        mPlayers[slotIndex].name = CleanName(name, slotIndex);
++                    }
+                     BroadcastLobby();
+                 }
+                 break;
+@@ -750,6 +769,7 @@ void Session::HandleMessage(Conn& c, int slotIndex, uint8_t type, const uint8_t*
+                 SendTo(c, MSG_PROFILE, w.buf);
+                 Writer w2;
+                 w2.U8((uint8_t) mLocalCount);
++                w2.Str(mLocalName);
+                 SendTo(c, MSG_LOCALCOUNT, w2.buf);
+             }
+             break;
+diff --git a/src/port/netplay/NetplayCore.h b/src/port/netplay/NetplayCore.h
+index 629275d37..9442467fe 100644
+--- a/src/port/netplay/NetplayCore.h
++++ b/src/port/netplay/NetplayCore.h
+@@ -140,6 +140,8 @@ class Session {
+     void SetLocalProfile(uint8_t profile);
+     // How many players are on this PC (lobby only), 1..8.
+     void SetLocalCount(int count);
++    // Count and names (split by kNameSeparator) of this PC's players.
++    void SetLocalPlayers(int count, const std::string& name);
+     // Host: text other PCs see when they find this game on the LAN.
+     void SetAdvert(const std::string& advert) { mAdvert = advert; }
+     // Host only: match options shown to everyone in the lobby.
+diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
+index 285a13ea0..ec7dd5eca 100644
+--- a/src/port/profiles/Profiles.cpp
++++ b/src/port/profiles/Profiles.cpp
+@@ -1418,6 +1418,63 @@ void MainMenuInput(OSContPad* pads) {
+ 
+ // ------------------------------------------------------------------ C API
+ 
++// LAN GAME setup screen: players join and leave like on the main menu. The
++// player driving the menus is left to the screen; the others can leave with B
++// and pick a profile with Left/Right. At most `maxPlayers` can be in.
++extern "C" void roster_lobby_input(const OSContPad* pads, s32 maxPlayers) {
++    if (is_screen_being_faded()) {
++        return;
++    }
++    const uint16_t kJoinButtons = A_BUTTON | START_BUTTON | Z_TRIG | L_TRIG | R_TRIG | U_CBUTTONS | D_CBUTTONS |
++                                  L_CBUTTONS | R_CBUTTONS;
++    int most = std::clamp<int>(maxPlayers, 1, kSlots);
++    for (int port = 0; port < MAXCONTROLLERS; port++) {
++        if (SlotOfPort(port) < 0 && (sEdges[port].pressed & kJoinButtons) && JoinedCount() < most) {
++            Join(port);
++        }
++    }
++    int menu = MenuSlot();
++    for (int k = 0; k < kSlots; k++) {
++        Slot& s = sSlots[k];
++        if (s.port < 0 || k == menu) {
++            continue;
++        }
++        const PadEdge& e = sEdges[s.port];
++        if (s.waitRelease) {
++            if (Idle(pads[s.port])) {
++                s.waitRelease = false;
++            }
++            continue;
++        }
++        if (e.pressed & B_BUTTON) {
++            Leave(k);
++            continue;
++        }
++        if (e.stepX != 0 && ProfileCount() > 1) {
++            s.choosing = true;
++            CycleProfile(s, e.stepX);
++        }
++        if ((e.pressed & (A_BUTTON | START_BUTTON)) && s.choosing) {
++            s.choosing = false;
++            play_sound2(SOUND_MENU_SELECT);
++        }
++    }
++}
++
++// Whether joined player `index` is still picking a profile (arrows show).
++extern "C" bool roster_choosing(s32 index) {
++    int n = 0;
++    for (int k = 0; k < kSlots; k++) {
++        if (sSlots[k].port < 0) {
++            continue;
++        }
++        if (n++ == index) {
++            return sSlots[k].choosing;
++        }
++    }
++    return false;
++}
++
+ extern "C" void roster_leave_port(s32 port) {
+     int k = SlotOfPort(port);
+     if (k < 0) {
+diff --git a/src/port/profiles/profiles.h b/src/port/profiles/profiles.h
+index b5012f4e1..e85976672 100644
+--- a/src/port/profiles/profiles.h
++++ b/src/port/profiles/profiles.h
+@@ -26,6 +26,11 @@ s32 roster_count(void);
+ // Whoever joined with controller `port` leaves (as if they'd pressed B on the
+ // main menu). Nothing happens if nobody joined with it.
+ void roster_leave_port(s32 port);
++// LAN GAME setup screen: join / leave / profile picking for the players who
++// aren't driving the menus (see Profiles.cpp), at most `maxPlayers` in.
++void roster_lobby_input(const OSContPad* pads, s32 maxPlayers);
++// Joined player `index` is still picking a profile.
++bool roster_choosing(s32 index);
+ // Controller port of joined player `index` (0 = drives the menus), or -1.
+ s32 roster_port(s32 index);
+ // Profile name of joined player `index` ("PLAYER" if out of range).
+-- 
+2.43.0
+

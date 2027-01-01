@@ -1,0 +1,136 @@
+From 3bcb6352a24377d830d204e05ca3c12f1e6f621f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 17:49:27 +0000
+Subject: [PATCH] F12 panel: kart draw distance goes past the normal distance,
+ up to MAX
+
+In 2-8 player races the FULL setting still stopped at the game's own kart
+draw distance (twice the N64's, about half of how far the scenery is
+drawn), so karts vanished in the distance. The slider now scales that
+normal distance: 100% is the normal distance (the old FULL), it goes down
+to 10% and up to 300%, and MAX draws karts as far as the scenery is drawn.
+Only the visibility check is scaled; the near-detail and animation-update
+ranges stay as they were.
+---
+ src/port/ui/PerfOverlay.cpp | 14 ++++++++------
+ src/port/ui/PerfOverlay.h   |  4 +++-
+ src/render_player.c         | 37 ++++++++++++++++++++++---------------
+ 3 files changed, 33 insertions(+), 22 deletions(-)
+
+diff --git a/src/port/ui/PerfOverlay.cpp b/src/port/ui/PerfOverlay.cpp
+index 961846e67..3f39584c2 100644
+--- a/src/port/ui/PerfOverlay.cpp
++++ b/src/port/ui/PerfOverlay.cpp
+@@ -401,14 +401,16 @@ std::vector<Row> BuildRows(const Stats& stats, float fps) {
+     return rows;
+ }
+ 
+-// A percent slider saved in a CVar. Shows FULL at 100.
+-void PercentSlider(const char* label, const char* id, const char* cvar, int minValue, float s) {
++// A percent slider saved in a CVar. The top value shows as topLabel.
++void PercentSlider(const char* label, const char* id, const char* cvar, int minValue, int maxValue,
++                   const char* topLabel, float s) {
+     ImGui::PushStyleColor(ImGuiCol_Text, kLabel);
+     ImGui::TextUnformatted(label);
+     ImGui::PopStyleColor();
+-    int value = std::clamp(CVarGetInteger(cvar, 100), minValue, 100);
++    int value = std::clamp(CVarGetInteger(cvar, 100), minValue, maxValue);
+     ImGui::SetNextItemWidth(-FLT_MIN);
+-    if (ImGui::SliderInt(id, &value, minValue, 100, value >= 100 ? "FULL" : "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
++    if (ImGui::SliderInt(id, &value, minValue, maxValue, value >= maxValue ? topLabel : "%d%%",
++                         ImGuiSliderFlags_AlwaysClamp)) {
+         CVarSetInteger(cvar, value);
+     }
+     if (ImGui::IsItemDeactivatedAfterEdit()) {
+@@ -427,8 +429,8 @@ void DrawSettings(float s) {
+     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f * s);
+     ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 4.0f * s);
+ 
+-    PercentSlider("Kart draw distance", "##perf_kart", CVAR_PERF_KART_DISTANCE, 10, s);
+-    PercentSlider("Scenery draw distance", "##perf_scenery", CVAR_PERF_SCENERY_DISTANCE, 25, s);
++    PercentSlider("Kart draw distance", "##perf_kart", CVAR_PERF_KART_DISTANCE, 10, PERF_KART_DISTANCE_MAX, "MAX", s);
++    PercentSlider("Scenery draw distance", "##perf_scenery", CVAR_PERF_SCENERY_DISTANCE, 25, 100, "FULL", s);
+ 
+     ImGui::PushStyleColor(ImGuiCol_Text, kLabel);
+     ImGui::TextUnformatted("Particle effects");
+diff --git a/src/port/ui/PerfOverlay.h b/src/port/ui/PerfOverlay.h
+index 5e248dbb4..6eb84e276 100644
+--- a/src/port/ui/PerfOverlay.h
++++ b/src/port/ui/PerfOverlay.h
+@@ -5,8 +5,10 @@
+ // bottom-left corner on top of everything (menus included).
+ 
+ // Settings, saved with the other options. Read from the race code in C.
+-// Kart draw distance, in percent of the track's normal view distance. 100 = no limit.
++// Kart draw distance, in percent of the game's normal kart draw distance (10-300).
++// 100 = normal; PERF_KART_DISTANCE_MAX = as far as the scenery is drawn.
+ #define CVAR_PERF_KART_DISTANCE "gPerf.KartDrawDistance"
++#define PERF_KART_DISTANCE_MAX 300
+ // Scenery draw distance, in percent of the track's normal view distance (25-100).
+ #define CVAR_PERF_SCENERY_DISTANCE "gPerf.SceneryDrawDistance"
+ // Kart dust, smoke and sparks: 0 = full, 1 = reduced, 2 = minimum.
+diff --git a/src/render_player.c b/src/render_player.c
+index 1d4a796f7..77b078891 100644
+--- a/src/render_player.c
++++ b/src/render_player.c
+@@ -94,6 +94,26 @@ void func_8001F980(s32* arg0, s32* arg1) {
+     *arg1 = 0;
+ }
+ 
++// F12 panel: Kart draw distance. Scales how far ahead of a view's camera other
++// karts are drawn: 100% is the normal distance, 10% a tenth of it, and MAX reaches
++// as far as the scenery is drawn. The view's own kart is always close enough.
++static f32 kart_draw_reach(f32 reach) {
++    s32 percent = CVarGetInteger(CVAR_PERF_KART_DISTANCE, 100);
++    if (percent < 10) {
++        percent = 10;
++    }
++    if (percent >= PERF_KART_DISTANCE_MAX) {
++        // The far edge of the view (check_player_camera_collision doubles the
++        // reach again in 2-8 player races, so halve it there).
++        f32 farReach = CM_GetProps()->FarPersp * 1.2f;
++        if (netrace_active()) {
++            farReach *= 0.5f;
++        }
++        return reach > farReach ? reach : farReach;
++    }
++    return reach * percent / 100.0f;
++}
++
+ void func_8001F9E4(Player* player, Camera* camera, s8 screenId) {
+     UNUSED s32 pad;
+     s32 sp30;
+@@ -106,7 +126,8 @@ void func_8001F9E4(Player* player, Camera* camera, s8 screenId) {
+     player->unk_002 &= ~(UNK_002_UNKNOWN_0x2 << (screenId * 4));
+     player->unk_002 &= ~(SIDE_OF_KART << (screenId * 4));
+ 
+-    if (check_player_camera_collision(player, camera, (f32) (D_80165578 + sp30), (f32) (D_8016557A + sp2C)) == 1) {
++    if (check_player_camera_collision(player, camera, kart_draw_reach((f32) (D_80165578 + sp30)),
++                                      (f32) (D_8016557A + sp2C)) == 1) {
+         player->unk_002 |= UNK_002_UNKNOWN_0x2 << (screenId * 4);
+     }
+     if (check_player_camera_collision(player, camera, (f32) D_80165580, (f32) D_80165582) == 1) {
+@@ -131,20 +152,6 @@ u16 check_player_camera_collision(Player* player, Camera* camera, f32 arg2, f32
+     if (CVarGetInteger("gNoCulling", 0) == 1) {
+         return true;
+     }
+-    // F12 panel: Kart draw distance. Other karts further from this view's camera
+-    // than the limit aren't drawn. The view's own kart is always drawn.
+-    {
+-        s32 percent = CVarGetInteger(CVAR_PERF_KART_DISTANCE, 100);
+-        if (percent < 100 && player != &gPlayers[camera->playerId]) {
+-            f32 limit = CM_GetProps()->FarPersp * (percent < 10 ? 10 : percent) / 100.0f;
+-            f32 dx = player->pos[0] - camera->pos[0];
+-            f32 dy = player->pos[1] - camera->pos[1];
+-            f32 dz = player->pos[2] - camera->pos[2];
+-            if ((dx * dx) + (dy * dy) + (dz * dz) > limit * limit) {
+-                return false;
+-            }
+-        }
+-    }
+     // Couch Party / LAN / 2-8 player races: karts out of view are skipped again,
+     // as in the stock game, but with twice the stock draw distance (the N64's
+     // limits made karts vanish a few hundred units ahead in big split-screen
+-- 
+2.43.0
+

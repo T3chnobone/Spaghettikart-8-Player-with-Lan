@@ -1,0 +1,89 @@
+From 527d41931b415642a50640b5856dac38c783fb10 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 14:04:20 +0000
+Subject: [PATCH] Pad-Hub: joining pads show the Pad-Hub picture straight away;
+ Pad-Hub status on the main menu
+
+- Each port remembers the last pad seen on it, so a frame where the port's pad
+  isn't known yet still draws its Pad-Hub picture, not the old gamepad.
+- The faint pad in the next free place is the Pad-Hub Xbox 360 picture in grey.
+- Bottom left of the main menu: PAD HUB CONNECTED (green) or PAD HUB NOT
+  CONNECTED (red).
+---
+ src/port/profiles/Profiles.cpp | 37 +++++++++++++++++++++++++++++++++-
+ 1 file changed, 36 insertions(+), 1 deletion(-)
+
+diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
+index 484ae0845..74995f761 100644
+--- a/src/port/profiles/Profiles.cpp
++++ b/src/port/profiles/Profiles.cpp
+@@ -1449,8 +1449,19 @@ void DrawPad(int x, int y, int w, int h, const u8* c, int alpha) {
+ // PS4 or PS5), the size of the gamepad picture, with the white plastic in the
+ // player's colour, the PS4/PS5 light bar in the colour it is lit, and the
+ // Xbox 360 ring showing the player number. False for the keyboard.
++// The last pad seen on each port, so a frame where the port's pad isn't known yet
++// (it has just been assigned) still shows its Pad-Hub picture, not the old one.
++std::array<PadHub::PadInfo, MAXCONTROLLERS> sPortPad;
++
+ bool DrawHubPad(int k, int port, int x, int y, int w, int h, int alpha) {
+     PadHub::PadInfo pad = PadHub::PadForPort(port);
++    if (port >= 0 && port < MAXCONTROLLERS) {
++        if (pad.type != PadHub::PadType::None) {
++            sPortPad[port] = pad;
++        } else {
++            pad = sPortPad[port];
++        }
++    }
+     CustomTextureId base, body, led = CUSTOM_TEX_COUNT;
+     bool ring = false;
+     switch (pad.type) {
+@@ -1513,6 +1524,22 @@ bool DrawHubPad(int k, int port, int x, int y, int w, int h, int alpha) {
+     return true;
+ }
+ 
++// The faint pad in the next free place, in the Pad-Hub style: the Xbox 360
++// picture in grey.
++bool DrawGhostPad(int x, int y, int w, int h) {
++    if (!custom_texture_present(CUSTOM_TEX_PADHUB_XBOX360) || !custom_texture_present(CUSTOM_TEX_PADHUB_XBOX360_BODY)) {
++        return false;
++    }
++    int tw = custom_texture_width(CUSTOM_TEX_PADHUB_XBOX360), th = custom_texture_height(CUSTOM_TEX_PADHUB_XBOX360);
++    int ph = std::max(1, (int) std::lround((double) w * th / tw));
++    int py = y + (h - ph) / 2;
++    gDisplayListHead =
++        custom_texture_draw(gDisplayListHead, CUSTOM_TEX_PADHUB_XBOX360, x, py, w, ph, 120, 120, 130, 110);
++    gDisplayListHead =
++        custom_texture_draw(gDisplayListHead, CUSTOM_TEX_PADHUB_XBOX360_BODY, x, py, w, ph, 90, 90, 100, 110);
++    return true;
++}
++
+ // A small smooth arrow, pointing left (dir -1) or right (dir 1), over the
+ // 4x7 cell at (x, y - 3).
+ void Arrow(int x, int y, int dir, int r, int g, int b, int a) {
+@@ -1537,6 +1564,12 @@ extern "C" void roster_render_main_menu(void) {
+         }
+     }
+     bool blink = (gGlobalTimer / 20) % 2 == 0;
++    // Bottom left, under OPTION and DATA.
++    if (PadHub::Connected()) {
++        Text(22, 233, "PAD HUB CONNECTED", TEXT_GREEN, 0.4f);
++    } else {
++        Text(22, 233, "PAD HUB NOT CONNECTED", TEXT_RED, 0.4f);
++    }
+     for (int k = 0; k < kSlots; k++) {
+         // Two rows of four in the bottom right: players 1-4 along the bottom,
+         // 5-8 above them, player 1 (and 5) on the right.
+@@ -1549,7 +1582,9 @@ extern "C" void roster_render_main_menu(void) {
+             if (k == nextFree) {
+                 // The next free place: a faint pad and "PUSH A".
+                 static const u8 kGrey[3] = { 90, 90, 100 };
+-                DrawPad(cx - kPadW / 2, padY, kPadW, kPadH, kGrey, 110);
++                if (!DrawGhostPad(cx - kPadW / 2, padY, kPadW, kPadH)) {
++                    DrawPad(cx - kPadW / 2, padY, kPadW, kPadH, kGrey, 110);
++                }
+                 if (blink) {
+                     Prompt(cx, padY + 25, "PUSH {A}", TEXT_YELLOW, 0.3f);
+                 }
+-- 
+2.43.0
+

@@ -1,0 +1,149 @@
+From 29be40beff5cc93879664c127111bf92eba5d591 Mon Sep 17 00:00:00 2001
+From: T3chnobone <98963290+T3chnobone@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 20:21:54 +0000
+Subject: [PATCH] Time Trials map select: show the leaderboards' record and
+ best lap
+
+The map select's RECORD and BEST LAP boxes read only the game's own save,
+which only 1-player Time Trials write. The DATA screen reads the local
+leaderboards, which 2-8 player Time Trials also fill. The boxes now show
+the leaderboards' time (with who set it) when it is faster or the save
+has none.
+---
+ libultraship                             |  2 +-
+ src/menu_items.c                         | 31 +++++++++++------
+ src/port/leaderboard/LeaderboardGame.cpp | 43 ++++++++++++++++++++++++
+ src/port/leaderboard/leaderboard_game.h  |  4 +++
+ 4 files changed, 69 insertions(+), 11 deletions(-)
+
+diff --git a/libultraship b/libultraship
+index 97bacb9fd..945d1e5ea 160000
+--- a/libultraship
++++ b/libultraship
+@@ -1 +1 @@
+-Subproject commit 97bacb9fd00589b35865d1fb24ddfc707e0c379a
++Subproject commit 945d1e5ea222223dab8246204aeee84ab680ae0d
+diff --git a/src/menu_items.c b/src/menu_items.c
+index 0c167869d..67d821c4a 100644
+--- a/src/menu_items.c
++++ b/src/menu_items.c
+@@ -10407,9 +10407,28 @@ void func_800A874C(MenuItem* arg0) {
+     UNUSED u32 var_v0;
+     u32 var_s2;
+ 
++    u32 boardTime;
++    s32 boardCharacter;
++    const char* boardName;
++    const char* who;
++
+     set_text_color(TEXT_GREEN);
++    // The game's own record (saved by 1-player Time Trials only).
+     var_s2 = arg0->type == MENU_ITEM_TYPE_065 ? func_800B4E24(0) : func_800B4F2C();
+     temp_s1 = var_s2 & 0xFFFFF;
++    var_s2 = (u32) temp_s1 < 0x927C0U ? var_s2 >> 0x14 : 8;
++    // Who set it (their profile name), from the local leaderboards, in
++    // place of the driver.
++    who = (var_s2 < 8) ? leaderboard_record_name((u32) temp_s1, (s32) var_s2, arg0->type != MENU_ITEM_TYPE_065, false)
++                       : NULL;
++    // The local leaderboards (what the DATA screen shows) also hold the
++    // times from 2-8 player Time Trials: show their record when it is faster.
++    if (leaderboard_menu_record(arg0->type != MENU_ITEM_TYPE_065, &boardTime, &boardCharacter, &boardName) &&
++        ((u32) temp_s1 >= 0x927C0U || boardTime < (u32) temp_s1)) {
++        temp_s1 = (s32) boardTime;
++        var_s2 = boardCharacter & 7;
++        who = boardName;
++    }
+     get_time_record_minutes((temp_s1 ^ 0), buffer);
+     text_draw(arg0->column + 5, arg0->row + 0x21, buffer, 0, 0.6f, 0.65f);
+     print_text_mode_1(arg0->column + 0xE, arg0->row + 0x21, "'", 0, 0.6f, 0.65f);
+@@ -10418,16 +10437,8 @@ void func_800A874C(MenuItem* arg0) {
+     print_text_mode_1(arg0->column + 0x20, arg0->row + 0x21, "\"", 0, 0.6f, 0.65f);
+     get_time_record_centiseconds(temp_s1, buffer);
+     text_draw(arg0->column + 0x29, arg0->row + 0x21, buffer, 0, 0.6f, 0.65f);
+-    var_s2 = (u32) temp_s1 < 0x927C0U ? var_s2 >> 0x14 : 8;
+-    {
+-        // Who set it (their profile name), from the local leaderboards, in
+-        // place of the driver.
+-        const char* who = (var_s2 < 8) ? leaderboard_record_name((u32) temp_s1, (s32) var_s2,
+-                                                                 arg0->type != MENU_ITEM_TYPE_065, false)
+-                                       : NULL;
+-        print_text1_left(arg0->column + 0x60, arg0->row + 0x21, who ? (char*) who : D_800E76A8[var_s2], 0,
+-                         who ? 0.5f : 0.6f, 0.65f);
+-    }
++    print_text1_left(arg0->column + 0x60, arg0->row + 0x21, who ? (char*) who : D_800E76A8[var_s2], 0,
++                     who ? 0.5f : 0.6f, 0.65f);
+ }
+ 
+ void func_800A890C(s32 arg0, MenuItem* arg1) {
+diff --git a/src/port/leaderboard/LeaderboardGame.cpp b/src/port/leaderboard/LeaderboardGame.cpp
+index 18ae09343..886731525 100644
+--- a/src/port/leaderboard/LeaderboardGame.cpp
++++ b/src/port/leaderboard/LeaderboardGame.cpp
+@@ -517,6 +517,49 @@ extern "C" const char* leaderboard_record_name(u32 timeCs, s32 character, bool l
+     return nullptr;
+ }
+ 
++extern "C" bool leaderboard_menu_record(bool lap, u32* timeCs, s32* character, const char** name) {
++    static char sName[2][kMaxNameLength + 1];
++    Cup* cup = GetWorld() ? GetWorld()->GetCurrentCup() : nullptr;
++    const Board* board = cup != nullptr ? GetStore().Get(cup->GetTrack()) : nullptr;
++    if (board == nullptr) {
++        return false;
++    }
++    std::string who;
++    uint32_t time = 0;
++    s32 driver = 0;
++    if (!lap) {
++        if (board->entries.empty() || board->entries[0].timeCs == 0) {
++            return false;
++        }
++        time = board->entries[0].timeCs;
++        driver = board->entries[0].character;
++        who = board->entries[0].name;
++    } else if (board->bestLap.timeCs > 0) {
++        time = board->bestLap.timeCs;
++        driver = board->bestLap.character;
++        who = board->bestLap.name;
++    } else {
++        for (const Entry& e : board->entries) {
++            for (uint32_t l : e.lapsCs) {
++                if (l > 0 && (time == 0 || l < time)) {
++                    time = l;
++                    driver = e.character;
++                    who = e.name;
++                }
++            }
++        }
++        if (time == 0) {
++            return false;
++        }
++    }
++    char* out = sName[lap ? 1 : 0];
++    std::snprintf(out, kMaxNameLength + 1, "%s", GameDraw::Printable(who).c_str());
++    *timeCs = time;
++    *character = driver & 7;
++    *name = out[0] != 0 ? out : nullptr;
++    return true;
++}
++
+ using namespace GameDraw;
+ 
+ // After a Time Trial: the track's best times, drawn over the race.
+diff --git a/src/port/leaderboard/leaderboard_game.h b/src/port/leaderboard/leaderboard_game.h
+index 341daf28b..ff539bb5e 100644
+--- a/src/port/leaderboard/leaderboard_game.h
++++ b/src/port/leaderboard/leaderboard_game.h
+@@ -27,6 +27,10 @@ void leaderboard_render_view(s32 player);
+ // The player's name for one of the game's own records (a race time, or the
+ // best lap), if the leaderboard has it; NULL otherwise.
+ const char* leaderboard_record_name(u32 timeCs, s32 character, bool lap, bool dataScreen);
++// Map select (Time Trials): the local leaderboards' record time (lap: the
++// best lap) for the track under the cursor, with its driver and who set it.
++// false when the leaderboards have none.
++bool leaderboard_menu_record(bool lap, u32* timeCs, s32* character, const char** name);
+ 
+ #ifdef __cplusplus
+ }
+-- 
+2.43.0
+

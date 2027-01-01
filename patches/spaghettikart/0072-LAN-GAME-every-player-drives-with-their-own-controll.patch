@@ -1,0 +1,408 @@
+From ba1e8061c12a3b83bb7b540db54b38ce4174c7e7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 14:32:52 +0000
+Subject: [PATCH] LAN GAME: every player drives with their own controller and
+ shows their own profile name
+
+- Each PC's players use the controllers they joined with on the main menu
+  (then the one that drove the menus), not always ports 1..n, so a client
+  whose pad isn't on port 1 can move on the character screen and race.
+- Each PC sends its players' profile names with the session; the character
+  screen, name tags, pause and results show every player's own name
+  instead of this PC's profile for everyone. The LAN setup's YOUR NAME
+  shows the profile name.
+---
+ src/port/couch/CouchParty.cpp    | 16 +++++++++
+ src/port/couch/LanSetup.cpp      | 35 ++++++++++++-------
+ src/port/couch/couch.h           |  2 ++
+ src/port/netplay/Netplay.cpp     | 49 ++++++++++++++++++++++++--
+ src/port/netplay/Netplay.h       |  2 ++
+ src/port/netplay/NetplayCore.cpp | 60 +++++++++++++++++++++++++++-----
+ src/port/netplay/NetplayCore.h   | 10 ++++++
+ src/port/ui/NetplayWindow.cpp    |  2 +-
+ 8 files changed, 153 insertions(+), 23 deletions(-)
+
+diff --git a/src/port/couch/CouchParty.cpp b/src/port/couch/CouchParty.cpp
+index 61d761214..7670e0449 100644
+--- a/src/port/couch/CouchParty.cpp
++++ b/src/port/couch/CouchParty.cpp
+@@ -6,6 +6,7 @@
+ #include "couch.h"
+ 
+ #include <algorithm>
++#include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
+ 
+@@ -459,6 +460,10 @@ extern "C" bool couch_enabled(void) {
+            (Netplay::Get().GetRole() == Netplay::Role::None || sLanMode);
+ }
+ 
++extern "C" s32 couch_menu_port(void) {
++    return sMenuPort;
++}
++
+ extern "C" bool couch_lan_mode(void) {
+     return sLanMode;
+ }
+@@ -954,6 +959,17 @@ extern "C" const char* couch_player_name(s32 playerId) {
+     if (!gCouchParty && !sLanMode) {
+         return roster_name(playerId); // one player: their main menu profile
+     }
++    if (sLanMode) {
++        // LAN GAME: players are numbered across every PC; each PC sent its
++        // players' profile names with the session.
++        const char* name = Netplay_PlayerName(playerId);
++        if (name[0] != '\0') {
++            return name;
++        }
++        static char sFallback[kMaxPlayers][12];
++        std::snprintf(sFallback[playerId], sizeof(sFallback[playerId]), "PLAYER %d", (int) playerId + 1);
++        return sFallback[playerId];
++    }
+     int port = (sCommitted && !couch_select_active()) ? sPorts[playerId] : sSlotPort[playerId];
+     return roster_name_for_port(port);
+ }
+diff --git a/src/port/couch/LanSetup.cpp b/src/port/couch/LanSetup.cpp
+index dd29c2ac9..ec93dc094 100644
+--- a/src/port/couch/LanSetup.cpp
++++ b/src/port/couch/LanSetup.cpp
+@@ -12,6 +12,7 @@
+ 
+ #include <libultraship/libultraship.h>
+ #include "port/netplay/NetplayCore.h"
++#include "port/profiles/profiles.h"
+ #include "port/ui/GameDraw.h"
+ 
+ extern "C" {
+@@ -64,9 +65,24 @@ Netplay::Session& S() {
+ }
+ 
+ // ---- settings (CVars) ----
++// The name this PC sends: the profile names of the players who joined on the
++// main menu, in player order (up to 4, split by Netplay::kNameSeparator), so
++// every PC shows each player's own profile name.
+ std::string Name() {
+-    std::string n = CVarGetString("gLan.Name", "PLAYER");
+-    return n.empty() ? std::string("PLAYER") : n.substr(0, kNameMax);
++    int n = std::clamp<int>(roster_count(), 1, 4);
++    std::string out;
++    for (int k = 0; k < n; k++) {
++        std::string part = roster_name(k);
++        part.erase(std::remove(part.begin(), part.end(), Netplay::kNameSeparator), part.end());
++        if (part.empty()) {
++            part = "PLAYER";
++        }
++        if (k > 0) {
++            out.push_back(Netplay::kNameSeparator);
++        }
++        out += part;
++    }
++    return out;
+ }
+ uint16_t Port() {
+     return (uint16_t) std::clamp(CVarGetInteger("gLan.Port", Netplay::kDefaultPort), 1024, 65535);
+@@ -260,13 +276,8 @@ void Change(int dir) {
+ void Activate() {
+     switch (sState.row) {
+         case kRowName:
+-            if (ClientBusy()) {
+-                break;
+-            }
+-            sState.edit = Edit::Name;
+-            sState.editText = Name();
+-            sState.editCursor = 0;
+-            play_sound2(SOUND_MENU_SELECT);
++            // The name is the profile picked on the main menu.
++            Message("Your name is your profile - change it on the main menu");
+             break;
+         case kRowAddress:
+             if (sState.mode == Mode::Join && !ClientBusy()) {
+@@ -645,7 +656,7 @@ extern "C" void lan_setup_render(void) {
+                 cx += 10;
+             }
+         } else {
+-            Text(valueX, y + 12, Name(), TEXT_BLUE, 0.6f);
++            Text(valueX, y + 12, Netplay::DisplayName(Name()), TEXT_BLUE, 0.6f);
+         }
+         y += rowH + 1;
+     }
+@@ -724,7 +735,7 @@ extern "C" void lan_setup_render(void) {
+             if (!players[i].connected) {
+                 continue;
+             }
+-            std::string entry = std::to_string(line + 1) + " " + players[i].name;
++            std::string entry = std::to_string(line + 1) + " " + Netplay::DisplayName(players[i].name);
+             if (players[i].localCount > 1) {
+                 entry += " X" + std::to_string(players[i].localCount);
+             }
+@@ -748,7 +759,7 @@ extern "C" void lan_setup_render(void) {
+             if (sel) {
+                 Box(x0 + 4, gy, x1 - 4, gy + 11, 255, 225, 74, 120);
+             }
+-            std::string entry = g.name + "  " + g.advert + "  " + std::to_string(g.players) + " OF 8  " + g.address;
++            std::string entry = Netplay::NamePart(g.name, 0) + "  " + g.advert + "  " + std::to_string(g.players) + " OF 8  " + g.address;
+             Text(x0 + 8, gy + 9, entry, sel ? TEXT_RED : TEXT_GREEN, 0.45f);
+         }
+     }
+diff --git a/src/port/couch/couch.h b/src/port/couch/couch.h
+index 0fc673d5d..2075f0ce2 100644
+--- a/src/port/couch/couch.h
++++ b/src/port/couch/couch.h
+@@ -43,6 +43,8 @@ bool couch_owns_big_race(void);
+ 
+ // LAN GAME: a couch-style match over several PCs.
+ bool couch_lan_mode(void);
++// The controller port that last pressed A or START on the menus (raw port).
++s32 couch_menu_port(void);
+ s32 couch_menu_column(void); // gPlayerCount for the couch/LAN column
+ void couch_lan_begin(s32 totalPlayers); // session start, every PC
+ void couch_lan_end(void);               // session over
+diff --git a/src/port/netplay/Netplay.cpp b/src/port/netplay/Netplay.cpp
+index 637814172..1f1d96ddb 100644
+--- a/src/port/netplay/Netplay.cpp
++++ b/src/port/netplay/Netplay.cpp
+@@ -1,6 +1,7 @@
+ #include "Netplay.h"
+ #include "NetplayCore.h"
+ 
++#include <array>
+ #include <cstring>
+ #include <string>
+ #include <vector>
+@@ -18,6 +19,7 @@ extern "C" {
+ #include "port/netplay/netrace.h"
+ #include "port/couch/couch.h"
+ #include "port/netplay/netsync.h"
++#include "port/profiles/profiles.h"
+ }
+ #include "port/textures/KartTexturePreload.h"
+ 
+@@ -442,11 +444,42 @@ void InstallGameHooks() {
+ }
+ } // namespace Netplay
+ 
++namespace {
++// This PC's players' controller ports, fixed when the match starts: the
++// controllers they joined with on the main menu (in player order), so a pad
++// that isn't on port 1 still drives its player. Any players beyond those use
++// the ports that are left, the one that drove the menus first.
++std::array<int, kMaxPlayers> sLocalPorts{};
++
++void PickLocalPorts() {
++    std::array<bool, MAXCONTROLLERS> used{};
++    int k = 0;
++    auto take = [&](int port) {
++        if (k < kMaxPlayers && port >= 0 && port < MAXCONTROLLERS && !used[port]) {
++            used[port] = true;
++            sLocalPorts[k++] = port;
++        }
++    };
++    int joined = roster_count();
++    for (int i = 0; i < joined; i++) {
++        take(roster_port(i));
++    }
++    take(couch_menu_port());
++    for (int port = 0; port < MAXCONTROLLERS; port++) {
++        take(port);
++    }
++    while (k < kMaxPlayers) {
++        sLocalPorts[k++] = -1;
++    }
++}
++} // namespace
++
+ extern "C" bool Netplay_Update(void) {
+     EnsureHooks();
+     bool started = Get().Update();
+     if (started) {
+         gNetViewPlayer = Get().LocalFirst(); // render-only: this PC's own kart
++        PickLocalPorts();
+     }
+     if (!Get().IsInGame() && Get().GetPhase() == Phase::Idle) {
+         RestoreOverrides(); // covers a client that applied START but dropped before frame 0
+@@ -469,13 +502,16 @@ extern "C" void Netplay_ExchangeInputs(OSContPad* pads) {
+         return;
+     }
+     FramePads all;
+-    // This PC's players use its controller ports 1..n.
++    // This PC's players use the controllers they joined with (PickLocalPorts).
+     Pad local[kMaxPlayers];
+     // Before a race each PC loads its kart pictures; a spare input bit tells the
+     // others it's still loading, so every PC starts the race on the same frame.
+     const bool loading = kart_preload_busy();
+     for (int i = 0; i < s.LocalCount() && i < kMaxPlayers; i++) {
+-        local[i] = FromOS(pads[i]);
++        int port = sLocalPorts[i];
++        if (port >= 0 && port < MAXCONTROLLERS) {
++            local[i] = FromOS(pads[port]);
++        }
+         if (loading) {
+             local[i].button |= kLoadingBit;
+         }
+@@ -524,3 +560,12 @@ extern "C" void Netplay_OnLocalReset(void) {
+         Get().Disconnect("Session ended: a player reset the game");
+     }
+ }
++
++extern "C" const char* Netplay_PlayerName(s32 player) {
++    static std::string sNames[kMaxPlayers];
++    if (!Get().IsInGame() || player < 0 || player >= kMaxPlayers) {
++        return "";
++    }
++    sNames[player] = Get().PlayerName(player);
++    return sNames[player].c_str();
++}
+diff --git a/src/port/netplay/Netplay.h b/src/port/netplay/Netplay.h
+index 5e349185f..18bc7741c 100644
+--- a/src/port/netplay/Netplay.h
++++ b/src/port/netplay/Netplay.h
+@@ -33,6 +33,8 @@ void Netplay_EndSession(const char* reason);
+ // In game: some PC was still loading its kart pictures in this frame's input
+ // (every PC sees the same answer on the same frame).
+ bool Netplay_AnyoneLoading(void);
++// In game: global player `player`'s profile name as their PC sent it ("" if none).
++const char* Netplay_PlayerName(s32 player);
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/src/port/netplay/NetplayCore.cpp b/src/port/netplay/NetplayCore.cpp
+index 76a5b7af4..d694e5966 100644
+--- a/src/port/netplay/NetplayCore.cpp
++++ b/src/port/netplay/NetplayCore.cpp
+@@ -211,18 +211,27 @@ double NowSeconds() {
+     return duration<double>(steady_clock::now().time_since_epoch()).count();
+ }
+ 
++// A PC's name is its players' names, one per player on that PC, split by
++// kNameSeparator (e.g. "TONY|SAM"). Each part is at most 16 letters.
+ std::string CleanName(const std::string& name, int slot) {
+     std::string out;
++    int parts = 1;
++    size_t partLen = 0;
+     for (char ch : name) {
+-        if (ch >= 32 && ch < 127) {
++        if (ch == kNameSeparator) {
++            if (parts >= kMaxPlayers) {
++                break;
++            }
+             out.push_back(ch);
+-        }
+-        if (out.size() >= 16) {
+-            break;
++            parts++;
++            partLen = 0;
++        } else if (ch >= 32 && ch < 127 && partLen < 16) {
++            out.push_back(ch);
++            partLen++;
+         }
+     }
+-    if (out.empty()) {
+-        out = "Player " + std::to_string(slot + 1);
++    if (out.empty() || out[0] == kNameSeparator) {
++        out = "Player " + std::to_string(slot + 1) + out;
+     }
+     return out;
+ }
+@@ -838,7 +847,7 @@ bool Session::Update() {
+                     return false;
+                 }
+                 bool wasPlayer = c->handshaken;
+-                std::string who = mPlayers[i].name;
++                std::string who = DisplayName(mPlayers[i].name);
+                 delete c;
+                 mConns[i] = nullptr;
+                 mPlayers[i] = {};
+@@ -1097,7 +1106,7 @@ bool Session::ExchangeInputs(const Pad* local, FramePads& out) {
+             for (int i = 0; i < mPlayerCount; i++) {
+                 if (!(s.haveMask & (1u << i))) {
+                     int pc = mOwner[i];
+-                    who = mPlayers[pc].name.empty() ? "player " + std::to_string(i + 1) : mPlayers[pc].name;
++                    who = mPlayers[pc].name.empty() ? "player " + std::to_string(i + 1) : DisplayName(mPlayers[pc].name);
+                     break;
+                 }
+             }
+@@ -1297,4 +1306,39 @@ std::string LocalAddress() {
+     return result;
+ }
+ 
++
++std::string NamePart(const std::string& pcName, int index) {
++    size_t start = 0;
++    for (int i = 0; i < index; i++) {
++        size_t bar = pcName.find(kNameSeparator, start);
++        if (bar == std::string::npos) {
++            return {};
++        }
++        start = bar + 1;
++    }
++    size_t end = pcName.find(kNameSeparator, start);
++    return pcName.substr(start, end == std::string::npos ? std::string::npos : end - start);
++}
++
++std::string DisplayName(const std::string& pcName) {
++    std::string out;
++    for (char ch : pcName) {
++        if (ch == kNameSeparator) {
++            out += ", ";
++        } else {
++            out.push_back(ch);
++        }
++    }
++    return out;
++}
++
++std::string Session::PlayerName(int player) const {
++    if (player < 0 || player >= kMaxPlayers) {
++        return {};
++    }
++    int pc = OwnerOf(player);
++    int index = std::max(0, player - (int) mFirst[pc]);
++    return NamePart(mPlayers[pc].name, index);
++}
++
+ } // namespace Netplay
+diff --git a/src/port/netplay/NetplayCore.h b/src/port/netplay/NetplayCore.h
+index da45345bc..629275d37 100644
+--- a/src/port/netplay/NetplayCore.h
++++ b/src/port/netplay/NetplayCore.h
+@@ -72,6 +72,13 @@ struct Hooks {
+     std::function<void()> onSessionEnd;
+ };
+ 
++// Splits the names of the players on one PC in PlayerInfo::name.
++constexpr char kNameSeparator = '|';
++// Part `index` of a PC's name ("" if it has fewer names).
++std::string NamePart(const std::string& pcName, int index);
++// A PC's name for lists: its players' names split by ", ".
++std::string DisplayName(const std::string& pcName);
++
+ // One entry per PC (connection slot).
+ struct PlayerInfo {
+     bool connected = false;
+@@ -170,6 +177,9 @@ class Session {
+     int InputDelay() const { return mInputDelay; }
+     uint32_t CurrentFrame() const { return mFrame; }
+     const std::array<PlayerInfo, kMaxPlayers>& Players() const { return mPlayers; }
++    // In game: global player `player`'s own name (the profile name they sent
++    // from their PC), or "" if their PC didn't send one for them.
++    std::string PlayerName(int player) const;
+     const std::string& StatusText() const { return mStatus; }
+     const std::string& LastError() const { return mLastError; }
+     bool HasDesynced() const { return mDesyncFrame != UINT32_MAX; }
+diff --git a/src/port/ui/NetplayWindow.cpp b/src/port/ui/NetplayWindow.cpp
+index e155aa731..6904de2d6 100644
+--- a/src/port/ui/NetplayWindow.cpp
++++ b/src/port/ui/NetplayWindow.cpp
+@@ -67,7 +67,7 @@ void DrawPlayers(const Netplay::Session& s) {
+         ImGui::TableNextColumn();
+         if (players[i].connected) {
+             bool you = s.GetPhase() != Netplay::Phase::Connecting && i == s.LocalSlot();
+-            ImGui::Text("%s%s%s", players[i].name.c_str(), you ? "  (you)" : "", i == 0 ? "  [host]" : "");
++            ImGui::Text("%s%s%s", Netplay::DisplayName(players[i].name).c_str(), you ? "  (you)" : "", i == 0 ? "  [host]" : "");
+             ImGui::TableNextColumn();
+             if (!bigRace || i == 0) {
+                 ImGui::TextColored(kGrey, "game menu");
+-- 
+2.43.0
+

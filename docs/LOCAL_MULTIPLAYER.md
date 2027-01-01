@@ -39,8 +39,11 @@ settings. This page's "Playing" section is the 8-player Grand Prix.
   the ones to use and turn on **Span the game window across the ticked
   monitors**: the window becomes borderless and covers them. Views are shared
   out over the ticked monitors (earlier monitors take any extra) and arranged
-  in a grid on each, so each monitor keeps its own resolution. The preview in
-  the window shows where every player will be.
+  in a grid on each, so each monitor keeps its own resolution. **Players per
+  monitor** (also PER DISPLAY in the game's VIDEO SETTINGS) fills each monitor
+  with that many views before the next one is used instead; it is greyed out
+  with one monitor or when not spanning. The preview in the window shows where
+  every player will be.
 - **View render scale (25–200%):** resolution each view is drawn at, relative to
   its size on screen. Lower it if 8 views run slowly.
 - **Window size:** preset sizes (and each monitor's own size) when not spanning.

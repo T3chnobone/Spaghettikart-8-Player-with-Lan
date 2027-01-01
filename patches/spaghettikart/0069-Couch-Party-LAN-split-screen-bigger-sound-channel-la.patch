@@ -1,0 +1,190 @@
+From a2cfab9841fdcad007e77fa6c08dd50b7144948e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 19:14:41 +0000
+Subject: [PATCH] Couch Party / LAN split-screen: bigger sound channel layout
+ for the karts
+
+The 1P sound layout gives every player's engine and skid sounds only 4
+channels. In split-screen races (a 1P race underneath) use the stock game's
+2-player layout (6 kart channels) for 2 players on this PC, and its 3-4 player
+layout (8 kart channels, none for the CPU karts' engines, as in the stock
+game) for 3 or more. Panning and everything else stay the 1P session's.
+Players 5-8's engines rank just below skid sounds, so players 1-4's engines
+and the skids get the channels first. Players 2-8 also get the underwater
+engine sound.
+---
+ src/audio/external.c | 58 ++++++++++++++++++++++++++++++++++++++------
+ src/audio/external.h |  2 ++
+ 2 files changed, 52 insertions(+), 8 deletions(-)
+
+diff --git a/src/audio/external.c b/src/audio/external.c
+index 282c5d605..0dd618bb7 100644
+--- a/src/audio/external.c
++++ b/src/audio/external.c
+@@ -118,6 +118,15 @@ u8 D_800EA1A0[][6] = { { 4, 1, 1, 2, 2, 1 }, { 3, 1, 1, 2, 2, 1 }, { 3, 1, 1, 0,
+ u8 sSoundRequestCount = 0;
+ u8 sNumProcessedSoundRequests = 0;
+ u8 D_800EA1C0 = 0;
++// Which row of D_800EA188 / D_800EA1A0 (how many sound channels each sound
++// bank gets) the sound effects sequence uses. Normally the session (players
++// - 1), but Couch Party / LAN split-screen races run as a 1P race and use the
++// 2-4 player layout so each player's engine gets a channel. See
++// audio_sfx_layout_for_race().
++u8 gAudioSfxLayout = 0;
++// Kart engine sounds of this player and later rank below skid sounds when
++// the channels run out (players 1-4 on this PC keep theirs).
++static u8 sViewEngineLowFrom = NUM_PLAYERS;
+ u16 D_800EA1C4 = 0;
+ Vec3f D_800EA1C8 = { 0.0f, 0.0f, 0.0f };
+ f32 D_800EA1D4 = 1.0f;
+@@ -725,6 +734,27 @@ void func_800C29B4(u8 arg0, u16 arg1) {
+     D_801930D0[arg0].unk_248 = 0xFFFF;
+ }
+ 
++// Couch Party / LAN split-screen race (a 1P race underneath): the 1P layout
++// has only 4 kart sound channels for every player's engine and skids. Use the
++// stock game's 2-player layout (6) for 2 players on this PC, and the 3-4 player
++// layout (8, but none for the CPU karts' engines) for 3 or more. Everything
++// else (panning, which sounds play) stays the 1P session's.
++u8 audio_sfx_layout_for_race(u8 session, u8 seqId) {
++    s32 first = 0;
++    s32 count = gNetHumanCount;
++
++    if ((seqId == 0) || (session != 0) || !gNetLocalViews || !netrace_active() || (gNetHumanCount < 2)) {
++        return session; // menus, stock races
++    }
++    if (!couch_local_players(&first, &count)) {
++        count = gNetHumanCount;
++    }
++    if (count < 2) {
++        return session;
++    }
++    return (count >= 4) ? 3 : (u8) (count - 1);
++}
++
+ void func_800C2A2C(u32 cmd) {
+     f32 freqScaleTarget;
+     u16 channelMaskDisable;
+@@ -949,9 +979,11 @@ void func_800C2A2C(u32 cmd) {
+             seqId = cmd & 0xFF;
+             subArgs = (cmd & 0xFF00) >> 8;
+             D_800EA1C0 = subArgs;
++            gAudioSfxLayout = audio_sfx_layout_for_race(subArgs, seqId);
+             //audio_reset_session_eu((void*) seqId);
+             D_800EA1F4[0] = seqId;
+-            func_800CBBE8(0x46020000, subArgs);
++            // The sound effects sequence lays out its channels from this.
++            func_800CBBE8(0x46020000, gAudioSfxLayout);
+             func_800C5C40();
+             break;
+ 
+@@ -1380,7 +1412,7 @@ void func_800C4398(void) {
+     while ((soundIndex != 0xFF) && (soundIndex != 0)) {
+         if (var_a2->position == sSoundBanks[bank][soundIndex].unk00) {
+             if (var_a2->soundBits == sSoundBanks[bank][soundIndex].soundBits) {
+-                var_a3 = D_800EA1A0[D_800EA1C0][bank];
++                var_a3 = D_800EA1A0[gAudioSfxLayout][bank];
+             } else {
+                 if (var_a3 == 0) {
+                     var_t2 = soundIndex;
+@@ -1390,7 +1422,7 @@ void func_800C4398(void) {
+                     var_t3 = sSoundBanks[bank][soundIndex].soundBits;
+                 }
+                 var_a3++;
+-                if (var_a3 == D_800EA1A0[D_800EA1C0][bank]) {
++                if (var_a3 == D_800EA1A0[gAudioSfxLayout][bank]) {
+                     if ((u32) (var_a2->soundBits & 0xFF00) >= (u32) (var_t3 & 0xFF00)) {
+                         soundIndex = var_t2;
+                     } else {
+@@ -1398,7 +1430,7 @@ void func_800C4398(void) {
+                     }
+                 }
+             }
+-            if (var_a3 == D_800EA1A0[D_800EA1C0][bank]) {
++            if (var_a3 == D_800EA1A0[gAudioSfxLayout][bank]) {
+                 if ((var_a2->soundBits & 0x08000000) || (var_a2->soundBits & 0x40000) || (soundIndex == var_t2)) {
+                     if ((sSoundBanks[bank][soundIndex].soundBits & 0x80000) &&
+                         (sSoundBanks[bank][soundIndex].soundStatus != 1)) {
+@@ -1523,6 +1555,13 @@ void func_800C4888(u8 bankId) {
+                     temp_t2->priority += (s32) (*temp_t2->unk08 * 6.0f);
+                 }
+             }
++            // Split-screen: players 5-8's engines (priority 0xFF) rank just below
++            // the skid sounds (0xF0-0xF9), so players 1-4's engines and the
++            // skids get the channels first.
++            if ((bankId == 0) && (temp_t2->cameraId >= sViewEngineLowFrom) &&
++                ((temp_t2->soundBits & 0xFF00) == 0xFF00)) {
++                temp_t2->priority += 400000;
++            }
+             temp_t8 = ((u32) (temp_t2->soundBits & 0x30000) >> 0x10) & 0xFF;
+             if (temp_t8 != 0) {
+                 var_f0 = 4000000.0f / (f32) (temp_t8 * temp_t8);
+@@ -1538,7 +1577,7 @@ void func_800C4888(u8 bankId) {
+                     }
+                 }
+             } else {
+-                var_t1 = D_800EA188[D_800EA1C0][bankId];
++                var_t1 = D_800EA188[gAudioSfxLayout][bankId];
+                 for (i = 0; i < var_t1; i++) {
+                     if (sp7C[i].priority >= temp_t2->priority) {
+                         if (var_s2 < var_t1) {
+@@ -1558,7 +1597,7 @@ void func_800C4888(u8 bankId) {
+         }
+         soundIndex = sSoundBanks[bankId][latestSoundIndex].next;
+     }
+-    var_t1 = D_800EA188[D_800EA1C0][bankId];
++    var_t1 = D_800EA188[gAudioSfxLayout][bankId];
+     for (i = 0; i < var_s2; i++) {
+         someTemp = sSoundBanks[bankId][sp7C[i].soundIndex].soundStatus;
+         if (someTemp == 1) {
+@@ -1633,7 +1672,7 @@ void func_800C4FE4(u8 bankId) {
+     struct SoundCharacteristics* temp_s0;
+     struct SequenceChannel* thing;
+ 
+-    for (var_s4 = 0; var_s4 < D_800EA188[D_800EA1C0][bankId]; var_s4++) {
++    for (var_s4 = 0; var_s4 < D_800EA188[gAudioSfxLayout][bankId]; var_s4++) {
+         soundId = D_80192AB8[bankId][var_s4][4];
+         if (soundId != 0xFF) {
+             temp_s0 = &sSoundBanks[bankId][soundId];
+@@ -2971,6 +3010,7 @@ void audio_update_view_kart_sounds(void) {
+             count = gNetHumanCount;
+         }
+     }
++    sViewEngineLowFrom = active ? (u8) (first + 4) : NUM_PLAYERS;
+     for (p = D_800EA1C0 + 1; p < NUM_PLAYERS; p++) {
+         Player* player = &gPlayers[p];
+         bool engine = active && (p >= first) && (p < first + count) && (p < gNetHumanCount) &&
+@@ -3000,6 +3040,7 @@ void audio_update_view_kart_sounds(void) {
+             continue;
+         }
+         sViewSkidActive[p] = 1;
++        func_800C847C((u8) p); // underwater engine
+         func_800C64A0((u8) p); // volume
+         func_800C6758((u8) p); // pitch
+         func_800C683C((u8) p); // start / switch the sound
+@@ -3284,7 +3325,8 @@ void func_800C9A88(u8 playerId) {
+                         D_800EA06C[playerId].unk00[0] = 0.4f;
+                         D_800EA06C[playerId].unk00[1] = 1922.0f;
+                 }
+-                if (D_800EA1C0 < 2) {
++                // (The 3-4 player channel layout has none for these.)
++                if ((D_800EA1C0 < 2) && (gAudioSfxLayout < 2)) {
+                     for (var_s0 = 0; var_s0 < D_800EA1C0 + 1; var_s0++) {
+                         soundBits = gPlayers[playerId].characterId + SOUND_ARG_LOAD(0x31, 0x02, 0x80, 0x00);
+                         temp_v0_6 = func_800C1C88(playerId, gPlayers[playerId].pos, gPlayers[playerId].velocity,
+diff --git a/src/audio/external.h b/src/audio/external.h
+index ab4c394a4..d6e6cebb7 100644
+--- a/src/audio/external.h
++++ b/src/audio/external.h
+@@ -422,6 +422,8 @@ extern u16 D_800EA184;
+ extern u8 D_800EA188[][6];
+ extern u8 D_800EA1A0[][6];
+ extern u8 D_800EA1C0; // = 0;
++extern u8 gAudioSfxLayout;
++u8 audio_sfx_layout_for_race(u8 session, u8 seqId);
+ extern u16 D_800EA1C4;
+ // Most similar to gGlobalSoundSource from SM64, but I don't know if its really
+ // a sound source, its usage makes it look like a 0'd Vec3f for general usage
+-- 
+2.43.0
+

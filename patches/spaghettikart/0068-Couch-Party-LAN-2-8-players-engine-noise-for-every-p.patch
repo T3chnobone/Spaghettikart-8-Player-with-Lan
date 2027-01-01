@@ -1,0 +1,153 @@
+From d8328e1792ca6a7305b8a50d23010fb0af3c105a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 11:48:39 +0000
+Subject: [PATCH] Couch Party / LAN, 2-8 players: engine noise for every player
+
+The race runs as a 1P race, so only player 1's engine sound had its volume
+and pitch updated. Players 2-8's engines were started at the race start but
+stayed at volume 0, so only player 1 had engine noise. Run the engine part
+of the kart sounds (throttle, volume, pitch, star) for every player on this
+PC too (on LAN, only this PC's players), alongside their skid sounds.
+---
+ src/audio/external.c | 60 +++++++++++++++++++++++++++++---------------
+ src/audio/external.h |  4 +--
+ 2 files changed, 42 insertions(+), 22 deletions(-)
+
+diff --git a/src/audio/external.c b/src/audio/external.c
+index 759b6ba68..282c5d605 100644
+--- a/src/audio/external.c
++++ b/src/audio/external.c
+@@ -50,7 +50,7 @@ struct_D_801930D0_entry D_801930D0[3];
+ u8 D_800E9DA0 = 0;
+ UNUSED s32 D_800E9DA4[] = { 0, 0, 0, 0 };
+ s32 D_800E9DB4[] = { 0, 0, 0, 0 };
+-f32 D_800E9DC4[] = { 1.0f, 1.0f, 1.0f, 1.0f };
++f32 D_800E9DC4[NUM_PLAYERS] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+ f32 D_800E9DD4[] = { 0.0f, 0.0f, 0.0f, 0.0f };
+ f32 D_800E9DE4[] = { 0.0f, 0.0f, 0.0f, 0.0f };
+ f32 D_800E9DF4[] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+@@ -67,9 +67,9 @@ f32 D_800E9EB4[] = { 0.0f, 0.0f, 0.0f, 0.0f };
+ f32 D_800E9EC4[] = { 0.0f, 0.0f, 0.0f, 0.0f };
+ f32 D_800E9ED4[] = { 0.0f, 0.0f, 0.0f, 0.0f };
+ f32 D_800E9EE4[] = { 0.0f, 0.0f, 0.0f, 0.0f };
+-f32 D_800E9EF4[] = { 1.0f, 1.0f, 1.0f, 1.0f };
++f32 D_800E9EF4[NUM_PLAYERS] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+ f32 D_800E9F04[] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+-f32 D_800E9F14[] = { 1.0f, 1.0f, 1.0f, 1.0f };
++f32 D_800E9F14[NUM_PLAYERS] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+ u8 D_800E9F24[] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+ u8 D_800E9F2C[NUM_PLAYERS] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+ f32 D_800E9F34[] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+@@ -655,7 +655,10 @@ void func_800C2474(void) {
+         D_800E9F78[var_v0] = 0;
+     }
+     for (var_v0 = 4; var_v0 < NUM_PLAYERS; var_v0++) {
+-        // Players 5-8: their skid sounds (audio_update_view_kart_skids) start afresh.
++        // Players 5-8: their engine and skid sounds (audio_update_view_kart_sounds) start afresh.
++        D_800E9DB4[var_v0] = 0;
++        D_800E9DF4[var_v0] = 0.0f;
++        D_800EA10C[var_v0] = 0;
+         D_800EA0EC[var_v0] = 0;
+         D_800E9E74[var_v0] = 0;
+         D_800E9E84[var_v0] = 0;
+@@ -2928,20 +2931,22 @@ void func_800C8CCC() {
+             func_800C8C7C(var_s0);
+         }
+     }
+-    audio_update_view_kart_skids();
++    audio_update_view_kart_sounds();
+     func_800C8920();
+     func_800C89E4();
+     func_800C8AE4();
+ }
+ 
+ // Couch Party / LAN / 2-8 player GP and Time Trial: the race runs as a 1P race
+-// (the sound session too), so the loop above only gave player 1's kart its
+-// skid, drift and surface sounds (tyre squeal, drift, grass, dirt, sand, snow,
+-// spin out...). Every other player on this PC drove in silence. Run that part
+-// of the kart sounds for each of them as well. The engine and the other
+-// per-kart sounds stay player 1's, as before.
+-// The 1P sound session keeps 2 channels for these sounds and plays the most
+-// important ones, so 8 karts skidding at once still can't flood the mix.
++// (the sound session too), so the loop above only ran the kart sounds for
++// player 1. Every other player's engine was started at the race start
++// (func_800C94A4) but its volume and pitch were never updated, so it stayed
++// silent, and they had no skid, drift or surface sounds either. Run the
++// engine and skid parts of the kart sounds for each player on this PC.
++// The finish music and voices stay player 1's, as before.
++// The 1P sound session's channels still cap how many play at once (engines
++// first, then the most important skids), so 8 karts can't flood the mix.
++static u8 sViewEngineActive[NUM_PLAYERS];
+ static u8 sViewSkidActive[NUM_PLAYERS];
+ 
+ static void audio_stop_view_kart_skid(u8 playerId) {
+@@ -2952,7 +2957,7 @@ static void audio_stop_view_kart_skid(u8 playerId) {
+     sViewSkidActive[playerId] = 0;
+ }
+ 
+-void audio_update_view_kart_skids(void) {
++void audio_update_view_kart_sounds(void) {
+     s32 first = 0;
+     s32 count = 0;
+     s32 p;
+@@ -2966,20 +2971,35 @@ void audio_update_view_kart_skids(void) {
+             count = gNetHumanCount;
+         }
+     }
+-    for (p = 1; p < NUM_PLAYERS; p++) {
++    for (p = D_800EA1C0 + 1; p < NUM_PLAYERS; p++) {
+         Player* player = &gPlayers[p];
+-        bool wanted = active && (p >= first) && (p < first + count) && (p < gNetHumanCount) &&
+-                      (player->type & PLAYER_EXISTS) && !(player->type & PLAYER_CINEMATIC_MODE);
+-
+-        if (!wanted) {
++        bool engine = active && (p >= first) && (p < first + count) && (p < gNetHumanCount) &&
++                      (player->type & PLAYER_EXISTS);
++        bool skids = engine && !(player->type & PLAYER_CINEMATIC_MODE);
++
++        if (engine) {
++            sViewEngineActive[p] = 1;
++            func_800C5D04((u8) p); // throttle: (re)start the engine sound
++            func_800C5E38((u8) p); // engine volume, letting off the throttle
++            func_800C6108((u8) p); // engine pitch, how hard the kart is turning
++            if (gModeSelection != GRAND_PRIX) {
++                // Star: engine pitch and volume (Grand Prix already does all 8 karts).
++                func_800C8770((u8) p);
++                func_800C8C7C((u8) p);
++            }
++        } else if (sViewEngineActive[p]) {
++            // Not this PC's view any more: quiet again, as before.
++            D_800E9F7C[p].unk_10 = 0.0f;
++            sViewEngineActive[p] = 0;
++        }
++
++        if (!skids) {
+             if (sViewSkidActive[p]) {
+                 audio_stop_view_kart_skid((u8) p);
+             }
+             continue;
+         }
+         sViewSkidActive[p] = 1;
+-        // How hard the kart is turning (func_800C6108 does this for player 1).
+-        D_800E9E54[p] = (player->unk_0C0 > 0) ? (f32) player->unk_0C0 : (f32) -player->unk_0C0;
+         func_800C64A0((u8) p); // volume
+         func_800C6758((u8) p); // pitch
+         func_800C683C((u8) p); // start / switch the sound
+diff --git a/src/audio/external.h b/src/audio/external.h
+index 90e1468a0..ab4c394a4 100644
+--- a/src/audio/external.h
++++ b/src/audio/external.h
+@@ -274,8 +274,8 @@ void func_800C8AE4(void);
+ void func_800C8C7C(u8);
+ void func_800C8CCC(void);
+ void play_sound2(s32);
+-// Skid, drift and surface sounds for players 2-8 in multi-view races.
+-void audio_update_view_kart_skids(void);
++// Engine, skid, drift and surface sounds for players 2-8 in multi-view races.
++void audio_update_view_kart_sounds(void);
+ void play_sequence(u16);
+ void play_sequence2(u16);
+ void func_800C8F44(u8);
+-- 
+2.43.0
+

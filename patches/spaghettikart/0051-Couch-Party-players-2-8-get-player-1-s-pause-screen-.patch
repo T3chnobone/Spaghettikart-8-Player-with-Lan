@@ -1,0 +1,275 @@
+From 836ca0086ff5b1cbc72a7faaa301ed9e2b856280 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 09:11:32 +0000
+Subject: [PATCH] Couch Party: players 2-8 get player 1's pause screen, with
+ CONTINUE GAME and RETIRE
+
+Players who don't drive the menus had their own PAUSE / RETIRE screen with
+a RETIRE? yes/no step. They now get the same pause screen as player 1: the
+same dark background, the same header for the mode (cup, course, records)
+and the same list with the rainbow cursor, laid out like player 1's view.
+Their list is CONTINUE GAME and RETIRE. Up/down moves, A or START picks,
+B goes back to CONTINUE GAME, exactly as player 1's menu works.
+
+A Couch Party race is one full-window view, so the pause layout always
+uses view 1's position (players 5-8 read past the 4-entry tables before).
+---
+ src/menu_items.c | 131 +++++++++++++++++++----------------------------
+ 1 file changed, 53 insertions(+), 78 deletions(-)
+
+diff --git a/src/menu_items.c b/src/menu_items.c
+index 46b07bfe4..457751c80 100644
+--- a/src/menu_items.c
++++ b/src/menu_items.c
+@@ -8623,9 +8623,7 @@ void render_menu_item_announce_ghost(MenuItem* arg0) {
+     print_text1_center_mode_1(arg0->column - 3, arg0->row, gTextMenuAnnounceGhost, 0, 0.85f, 0.85f);
+ }
+ 
+-// Top left of the pause screen: whose profile paused the game.
+-static bool sRetireConfirm = false; // RETIRE picked: "RETIRE?" yes/no showing
+-
++// Top of the pause screen: whose profile paused the game.
+ static void render_paused_by(void) {
+     char text[32];
+     const char* name;
+@@ -8645,28 +8643,30 @@ static void render_paused_by(void) {
+     print_text1_center_mode_1(160, 40, text, 0, 0.8f, 0.8f);
+ }
+ 
+-// Couch Party, paused by someone who doesn't drive the menus: just RETIRE.
+-static void render_pause_retire_only(MenuItem* arg0) {
+-    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 0x13F, 0xEF, 0, 0, 0, 140);
+-    set_text_color(TEXT_BLUE_GREEN_RED_CYCLE_1);
+-    print_text1_center_mode_1(160, 104, "PAUSE", 0, 1.0f, 1.0f);
+-    if (sRetireConfirm) {
+-        text_rainbow_effect(0, 0, TEXT_GREEN);
+-        print_text1_center_mode_1(160, 134, "RETIRE?", 0, 0.9f, 0.9f);
+-        game_draw_prompt(160.0f, 163, "{A} YES   {B} NO", TEXT_YELLOW, 0.5f);
+-        return;
+-    }
+-    text_rainbow_effect(0, 0, TEXT_GREEN);
+-    print_text1_center_mode_1(160, 134, "RETIRE", 0, 0.9f, 0.9f);
+-    game_draw_prompt(160.0f, 163, "{A} RETIRE   {START} CONTINUE", TEXT_YELLOW, 0.5f);
++// Couch Party: whoever doesn't drive the menus gets the same pause screen as
++// player 1, with their own choices: CONTINUE GAME and RETIRE.
++static char* sLimitedPauseText[] = { "CONTINUE GAME", "RETIRE" };
++
++static bool pause_limited(void) {
++    return (gIsGamePaused != 0) && couch_pause_limited(gIsGamePaused - 1);
++}
++
++// Which view's layout the pause screen uses. A Couch Party race is one
++// full-window view, so every player's pause is laid out like player 1's.
++static s32 pause_layout_index(void) {
++    return couch_race_active() ? 0 : (gIsGamePaused - 1);
++}
++
++// Text of pause choice i (stockIndex into the stock list), or the limited list.
++static char* pause_choice_text(s32 i, s32 stockIndex) {
++    return pause_limited() ? sLimitedPauseText[i] : gTextPauseButton[stockIndex];
++}
++
++static s32 pause_choice_count(s32 stockCount) {
++    return pause_limited() ? 2 : stockCount;
+ }
+ 
+ void render_pause_menu(MenuItem* arg0) {
+-    if ((gIsGamePaused != 0) && couch_pause_limited(gIsGamePaused - 1)) {
+-        render_pause_retire_only(arg0);
+-        render_paused_by();
+-        return;
+-    }
+     if (gIsGamePaused != 0) {
+         switch (gModeSelection) {
+             case TIME_TRIALS:
+@@ -8718,10 +8718,10 @@ void render_pause_menu_time_trials(MenuItem* arg0) {
+     print_text_mode_1(0x000000A7, 0x00000089, "\"", 0, 0.8f, 0.8f);
+     get_time_record_centiseconds(temp_a0, sp68);
+     func_800939C8(0x000000B3, 0x00000089, sp68, 0, 0.8f, 0.8f);
+-    for (var_s0 = 0; var_s0 < 5; var_s0++) {
++    for (var_s0 = 0; var_s0 < pause_choice_count(5); var_s0++) {
+         text_rainbow_effect(arg0->state - 11, var_s0, TEXT_GREEN);
+-        print_text_mode_1(D_800E8538[zero].column, D_800E8538[zero].row + (13 * var_s0), gTextPauseButton[var_s0], 0,
+-                          0.75f, 0.75f);
++        print_text_mode_1(D_800E8538[zero].column, D_800E8538[zero].row + (13 * var_s0),
++                          pause_choice_text(var_s0, var_s0), 0, 0.75f, 0.75f);
+     }
+ }
+ 
+@@ -8737,7 +8737,7 @@ void render_pause_menu_versus(MenuItem* arg0) {
+     Unk_D_800E70A0* temp_s3;
+     ScreenContext* temp_v0;
+ 
+-    temp_v0 = &gScreenContexts[gIsGamePaused - 1];
++    temp_v0 = &gScreenContexts[pause_layout_index()];
+     temp_v1 = temp_v0->screenStartX;
+     temp_t0 = temp_v0->screenStartY;
+     temp_t3 = temp_v0->screenWidth / 2;
+@@ -8784,15 +8784,16 @@ void render_pause_menu_versus(MenuItem* arg0) {
+             break;
+     }
+ 
+-    temp_s3 = &D_800E8540[(gScreenModeSelection * 4) + (gIsGamePaused - 1)];
+-    for (var_s0 = 0; var_s0 < 4; var_s0++) {
++    temp_s3 = &D_800E8540[(gScreenModeSelection * 4) + pause_layout_index()];
++    for (var_s0 = 0; var_s0 < pause_choice_count(4); var_s0++) {
+         if (var_s0 > 0) {
+             var_s1 = var_s0 + 1;
+         } else {
+             var_s1 = var_s0;
+         }
+         text_rainbow_effect(arg0->state - 0x15, var_s0, TEXT_YELLOW);
+-        print_text_mode_1(temp_s3->column - 2, temp_s3->row + (13 * var_s0), gTextPauseButton[var_s1], 0, 0.75f, 0.75f);
++        print_text_mode_1(temp_s3->column - 2, temp_s3->row + (13 * var_s0), pause_choice_text(var_s0, var_s1), 0,
++                          0.75f, 0.75f);
+     }
+ }
+ 
+@@ -8808,7 +8809,7 @@ void render_pause_grand_prix(MenuItem* arg0) {
+     ScreenContext* temp_v0;
+     f32 one = 1.0f;
+ 
+-    temp_v0 = &gScreenContexts[gIsGamePaused - 1];
++    temp_v0 = &gScreenContexts[pause_layout_index()];
+     temp_v1 = temp_v0->screenStartX;
+     temp_t0 = temp_v0->screenStartY;
+     temp_t3 = temp_v0->screenWidth / 2;
+@@ -8833,7 +8834,7 @@ void render_pause_grand_prix(MenuItem* arg0) {
+             break;
+     }
+ 
+-    temp_s3 = &D_800E85C0[(gScreenModeSelection * 4) + (gIsGamePaused - 1)];
++    temp_s3 = &D_800E85C0[(gScreenModeSelection * 4) + pause_layout_index()];
+     temp_s0 = ((get_string_width(gCupNames[GetCupIndex()]) * one) + 10.0f) / 2;
+     temp_s1 = ((get_string_width(D_800E76CC[gCCSelection]) * one) + 10.0f) / 2;
+     set_text_color(TEXT_YELLOW);
+@@ -8844,7 +8845,8 @@ void render_pause_grand_prix(MenuItem* arg0) {
+     print_text1_center_mode_1(160, temp_s3->row - 30, CM_GetProps()->Name, 0, 1.0f, 1.0f);
+     for (var_s0 = 0; var_s0 < 2; var_s0++) {
+         text_rainbow_effect(arg0->state - 31, var_s0, TEXT_YELLOW);
+-        print_text_mode_1(temp_s3->column, temp_s3->row + (var_s0 * 13), gTextPauseButton[var_s0 * 4], 0, 0.75f, 0.75f);
++        print_text_mode_1(temp_s3->column, temp_s3->row + (var_s0 * 13), pause_choice_text(var_s0, var_s0 * 4), 0,
++                          0.75f, 0.75f);
+     }
+ }
+ 
+@@ -8860,7 +8862,7 @@ void render_pause_battle(MenuItem* arg0) {
+     s32 rightEdge;
+     Unk_D_800E70A0* temp_s3;
+ 
+-    temp_v0 = &gScreenContexts[gIsGamePaused - 1];
++    temp_v0 = &gScreenContexts[pause_layout_index()];
+     temp_v1 = temp_v0->screenStartX;
+     temp_t0 = temp_v0->screenStartY;
+     temp_t3 = temp_v0->screenWidth / 2;
+@@ -8907,15 +8909,16 @@ void render_pause_battle(MenuItem* arg0) {
+             break;
+     }
+ 
+-    temp_s3 = &D_800E8600[(gScreenModeSelection * 4) + (gIsGamePaused - 1)];
+-    for (var_a1 = 0; var_a1 < 4; var_a1++) {
++    temp_s3 = &D_800E8600[(gScreenModeSelection * 4) + pause_layout_index()];
++    for (var_a1 = 0; var_a1 < pause_choice_count(4); var_a1++) {
+         if (var_a1 > 0) {
+             var_s1 = var_a1 + 1;
+         } else {
+             var_s1 = var_a1;
+         }
+         text_rainbow_effect(arg0->state - 41, var_a1, TEXT_YELLOW);
+-        print_text_mode_1(temp_s3->column - 2, temp_s3->row + 13 * var_a1, gTextPauseButton[var_s1], 0, 0.75f, 0.75f);
++        print_text_mode_1(temp_s3->column - 2, temp_s3->row + 13 * var_a1, pause_choice_text(var_a1, var_s1), 0,
++                          0.75f, 0.75f);
+     }
+ }
+ 
+@@ -8947,13 +8950,13 @@ void func_800A54EC(void) {
+             var_v1 = &D_800E8538[0];
+             break;
+         case 2:
+-            var_v1 = &D_800E8540[(gScreenModeSelection * 4) + (gIsGamePaused - 1)];
++            var_v1 = &D_800E8540[(gScreenModeSelection * 4) + pause_layout_index()];
+             break;
+         case 0:
+-            var_v1 = &D_800E85C0[(gScreenModeSelection * 4) + (gIsGamePaused - 1)];
++            var_v1 = &D_800E85C0[(gScreenModeSelection * 4) + pause_layout_index()];
+             break;
+         case 3:
+-            var_v1 = &D_800E8600[(gScreenModeSelection * 4) + (gIsGamePaused - 1)];
++            var_v1 = &D_800E8600[(gScreenModeSelection * 4) + pause_layout_index()];
+             break;
+     }
+     whyTheSequel = D_800F0B50[why];
+@@ -13068,44 +13071,6 @@ void func_800ADF48(MenuItem* arg0) {
+     UNUSED s32 stackPadding;
+     struct Controller* controller;
+ 
+-    // Couch Party: someone who doesn't drive the menus only gets RETIRE.
+-    // A retires (their race ends, the others go on); START or B carries on.
+-    if ((gIsGamePaused != 0) && couch_pause_limited(gIsGamePaused - 1)) {
+-        if (arg0->state == 0) {
+-            arg0->state = D_800F0B50[gModeSelection];
+-            return;
+-        }
+-        if (is_screen_being_faded() != 0) {
+-            return;
+-        }
+-        controller = get_player_controller(gIsGamePaused - 1);
+-        if (sRetireConfirm) {
+-            // "RETIRE?": A yes, B no (back to the RETIRE choice).
+-            if (controller->buttonPressed & A_BUTTON) {
+-                sRetireConfirm = false;
+-                race_retire_player(gIsGamePaused - 1);
+-                play_sound2(SOUND_MENU_OK_CLICKED);
+-            } else if (controller->buttonPressed & B_BUTTON) {
+-                sRetireConfirm = false;
+-                play_sound2(SOUND_MENU_GO_BACK);
+-                return;
+-            } else {
+-                return;
+-            }
+-        } else if (controller->buttonPressed & A_BUTTON) {
+-            sRetireConfirm = true; // ask first
+-            play_sound2(SOUND_MENU_SELECT);
+-            return;
+-        } else if (!(controller->buttonPressed & (START_BUTTON | B_BUTTON))) {
+-            return;
+-        }
+-        sRetireConfirm = false;
+-        arg0->state = 0;
+-        gIsGamePaused = 0;
+-        func_8028DF38();
+-        func_800C9F90(0U);
+-        return;
+-    }
+     if (gIsGamePaused != 0) {
+         switch (arg0->state) {
+             case 0:
+@@ -13139,7 +13104,9 @@ void func_800ADF48(MenuItem* arg0) {
+                         }
+                     }
+                     if ((controller->buttonPressed | controller->stickPressed) & 0x400) {
+-                        if (arg0->state < D_800F0B54[gModeSelection]) {
++                        // Couch Party players who don't drive the menus: two choices.
++                        if (arg0->state < (pause_limited() ? D_800F0B50[gModeSelection] + 1
++                                                           : D_800F0B54[gModeSelection])) {
+                             arg0->state++;
+                             play_sound2(SOUND_MENU_CURSOR_MOVE);
+                             if (arg0->paramf < 4.2) {
+@@ -13161,6 +13128,14 @@ void func_800ADF48(MenuItem* arg0) {
+                             gIsGamePaused = 0;
+                             func_8028DF38();
+                             func_800C9F90(0U);
++                        } else if (pause_limited()) {
++                            // RETIRE: this player's race ends, the others go on.
++                            race_retire_player(gIsGamePaused - 1);
++                            play_sound2(SOUND_MENU_OK_CLICKED);
++                            arg0->state = 0;
++                            gIsGamePaused = 0;
++                            func_8028DF38();
++                            func_800C9F90(0U);
+                         } else {
+                             func_8009DFE0(30);
+                             play_sound2(SOUND_ACTION_CONTINUE_UNKNOWN);
+-- 
+2.43.0
+

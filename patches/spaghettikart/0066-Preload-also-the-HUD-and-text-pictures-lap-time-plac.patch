@@ -1,0 +1,36 @@
+From 9cc74fe22faf50b5bb1db7fcd058b19bb27a8bd3 Mon Sep 17 00:00:00 2001
+From: b <a@b>
+Date: Wed, 23 Dec 2026 11:58:20 +0000
+Subject: [PATCH 66/68] Preload: also the HUD and text pictures (lap, time,
+ places, FINAL LAP, finish)
+
+They're in the texture pack too, and some only show for the first time on lap 2
+or at the finish, which is when a hitch is most noticed.
+---
+ src/port/textures/KartTexturePreload.cpp | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/port/textures/KartTexturePreload.cpp b/src/port/textures/KartTexturePreload.cpp
+index 8a2d6e5b4..7b5bf3979 100644
+--- a/src/port/textures/KartTexturePreload.cpp
++++ b/src/port/textures/KartTexturePreload.cpp
+@@ -113,7 +113,7 @@ void LetGoOfOtherDrivers() {
+ }
+ 
+ // The other big pictures a race uses: Lakitu (every sign and light), shells,
+-// bananas, Boos, smoke, the skies and every course's own pictures. Only those the
++// bananas, Boos, smoke, the skies, every course's own pictures and the HUD text. Only those the
+ // texture pack replaces (the game's own are small and quick to load).
+ std::vector<std::string> ExtraPaths() {
+     std::vector<std::string> out;
+@@ -124,6 +124,7 @@ std::vector<std::string> ExtraPaths() {
+     static const char* const kFolders[] = {
+         "textures/other_textures/*", "textures/common_data/*", "textures/boo_frames/*",
+         "textures/texture_tkmk00/*", "textures/tracks/*",
++        "textures/texture_data_2/*", // HUD and text: lap, time, places, FINAL LAP, finish
+     };
+     for (const char* folder : kFolders) {
+         auto files = am->ListFiles(folder);
+-- 
+2.43.0
+
