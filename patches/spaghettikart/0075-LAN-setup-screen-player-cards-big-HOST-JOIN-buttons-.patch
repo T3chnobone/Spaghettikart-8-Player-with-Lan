@@ -1,0 +1,634 @@
+From 64df15b7eb58c7c796828235f95fbe0f585175a1 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 16:41:19 +0000
+Subject: [PATCH] LAN setup screen: player cards, big HOST / JOIN buttons,
+ address and port behind Z SETTINGS
+
+---
+ src/port/couch/LanSetup.cpp | 465 +++++++++++++++++++++---------------
+ 1 file changed, 274 insertions(+), 191 deletions(-)
+
+diff --git a/src/port/couch/LanSetup.cpp b/src/port/couch/LanSetup.cpp
+index d933afad8..deb9c3e2d 100644
+--- a/src/port/couch/LanSetup.cpp
++++ b/src/port/couch/LanSetup.cpp
+@@ -9,6 +9,7 @@
+ #include <cstdio>
+ #include <cstring>
+ #include <string>
++#include <vector>
+ 
+ #include <libultraship/libultraship.h>
+ #include "port/netplay/NetplayCore.h"
+@@ -41,8 +42,9 @@ const char kNameCharset[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.!";
+ struct State {
+     bool active = false;
+     Mode mode = Mode::Host;
+-    int row = kRowGame;
+-    int listIndex = -1; // join: highlighted found game (-1: on the rows)
++    int row = kRowGame; // kRowGame on the main screen; a settings row while the panel is open
++    int listIndex = -1; // join: highlighted found game (-1: on the HOST / JOIN buttons)
++    bool settings = false; // the Z SETTINGS panel (address, port, connect by address) is open
+     Edit edit = Edit::None;
+     int editCursor = 0;
+     std::string editText;   // name being edited
+@@ -173,6 +175,9 @@ void Enter() {
+     sState.mode = CVarGetInteger("gLan.Mode", 0) == 1 ? Mode::Join : Mode::Host;
+     sState.prevButtons.fill(0xFFFF); // the A that got us here doesn't count
+     sState.myAddress = Netplay::LocalAddress();
++    if (roster_count() > 4) {
++        Message("Only the first 4 players on each PC can play");
++    }
+     if (sState.mode == Mode::Host) {
+         StartHosting();
+     } else {
+@@ -203,42 +208,37 @@ void SwitchMode(Mode m) {
+     }
+ }
+ 
+-// Rows the cursor can stop on in this mode.
++// Rows the cursor can stop on in the settings panel.
+ bool RowUsed(int row) {
+-    if (row == kRowName || row == kRowPlayers || row == kRowDelay) {
+-        return false; // just shown (players) or not shown at all (delay)
+-    }
+     if (sState.mode == Mode::Host) {
+-        return row != kRowAddress; // your own address is just shown
++        return row == kRowPort; // your own address is just shown
+     }
+-    return row != kRowDelay; // the host sets the delay
++    return row == kRowAddress || row == kRowPort || row == kRowButton;
++}
++
++void OpenSettings(bool open) {
++    sState.settings = open;
++    sState.listIndex = -1;
++    sState.row = open ? (sState.mode == Mode::Host ? kRowPort : kRowAddress) : kRowGame;
++    play_sound2(open ? SOUND_MENU_SELECT : SOUND_MENU_GO_BACK);
+ }
+ 
+ void MoveRow(int dir) {
+-    if (sState.listIndex >= 0) {
+-        int n = (int) sDiscovery.Games().size();
+-        sState.listIndex += dir;
+-        if (sState.listIndex < 0) {
+-            sState.listIndex = -1;
+-            sState.row = kRowButton;
+-        } else if (sState.listIndex >= n) {
+-            sState.listIndex = n - 1;
+-        }
+-        play_sound2(SOUND_MENU_CURSOR_MOVE);
++    if (!sState.settings) {
++        // Main screen: the HOST / JOIN buttons, then (joining) the games found.
++        int n = (sState.mode == Mode::Join && !ClientBusy()) ? (int) sDiscovery.Games().size() : 0;
++        int i = std::clamp(sState.listIndex + dir, -1, n - 1);
++        if (i != sState.listIndex) {
++            sState.listIndex = i;
++            play_sound2(SOUND_MENU_CURSOR_MOVE);
++        }
+         return;
+     }
+     int r = sState.row;
+     do {
+         r += dir;
+     } while (r >= 0 && r < kNumRows && !RowUsed(r));
+-    if (r >= kNumRows) {
+-        if (sState.mode == Mode::Join && !sDiscovery.Games().empty()) {
+-            sState.listIndex = 0;
+-            play_sound2(SOUND_MENU_CURSOR_MOVE);
+-        }
+-        return;
+-    }
+-    if (r < 0) {
++    if (r < 0 || r >= kNumRows) {
+         return;
+     }
+     sState.row = r;
+@@ -247,12 +247,15 @@ void MoveRow(int dir) {
+ 
+ void Change(int dir) {
+     switch (sState.row) {
+-        case kRowGame:
+-            if (!ClientBusy()) {
+-                SwitchMode(sState.mode == Mode::Host ? Mode::Join : Mode::Host);
++        case kRowGame: {
++            // Left: HOST, right: JOIN.
++            Mode m = dir < 0 ? Mode::Host : Mode::Join;
++            if (!ClientBusy() && m != sState.mode) {
++                SwitchMode(m);
+                 play_sound2(SOUND_MENU_CURSOR_MOVE);
+             }
+             break;
++        }
+         case kRowPlayers: {
+             if (ClientBusy() && S().GetPhase() != Phase::Lobby) {
+                 break;
+@@ -303,7 +306,8 @@ void Activate() {
+                 play_sound2(SOUND_MENU_SELECT);
+             }
+             break;
+-        case kRowButton:
++        case kRowGame:
++            // A on the HOST / JOIN buttons.
+             if (sState.mode == Mode::Host) {
+                 if (S().GetRole() != Role::Host) {
+                     StartHosting();
+@@ -315,12 +319,24 @@ void Activate() {
+                     play_sound2(SOUND_MENU_OK_CLICKED);
+                 }
+             } else if (!ClientBusy()) {
++                if (!sDiscovery.Games().empty()) {
++                    sState.listIndex = 0;
++                    play_sound2(SOUND_MENU_CURSOR_MOVE);
++                } else {
++                    Message("No games found - press Z to type an address");
++                }
++            }
++            break;
++        case kRowButton:
++            // Settings panel: connect to the typed address.
++            if (sState.mode == Mode::Join && !ClientBusy()) {
+                 JoinGame(HostAddress(), Port());
+                 play_sound2(SOUND_MENU_SELECT);
++                sState.settings = false;
++                sState.row = kRowGame;
+             }
+             break;
+         default:
+-            Change(1);
+             break;
+     }
+ }
+@@ -432,16 +448,6 @@ using GameDraw::Text;
+ using GameDraw::TextCentered;
+ using GameDraw::Prompt;
+ 
+-// A small filled triangle pointing left (dir < 0) or right.
+-void Arrow(int x, int yMid, int dir, int r, int g, int b) {
+-    GameDraw::SmoothArrow(x - 1, yMid - 6, 8, 12, dir, r, g, b);
+-}
+-
+-std::string DelayText() {
+-    int d = Delay();
+-    return d < 0 ? std::string("AUTO") : std::to_string(d);
+-}
+-
+ } // namespace
+ 
+ // ------------------------------------------------------------------ C API
+@@ -468,10 +474,7 @@ extern "C" void lan_setup_tick(void) {
+     if (sDiscovery.Active()) {
+         sDiscovery.Poll();
+         if (sState.listIndex >= (int) sDiscovery.Games().size()) {
+-            sState.listIndex = (int) sDiscovery.Games().size() - 1;
+-            if (sState.listIndex < 0) {
+-                sState.row = kRowButton;
+-            }
++            sState.listIndex = (int) sDiscovery.Games().size() - 1; // -1: back on the buttons
+         }
+     }
+     if (S().GetRole() == Role::Host) {
+@@ -537,6 +540,19 @@ extern "C" void lan_setup_input(const OSContPad* pads) {
+         EditInput(pressed, dirX, dirY);
+         return;
+     }
++    if (sState.settings) {
++        if (pressed & (B_BUTTON | Z_TRIG)) {
++            OpenSettings(false);
++            return;
++        }
++        if (dirY != 0) {
++            MoveRow(dirY > 0 ? -1 : 1);
++        }
++        if (pressed & A_BUTTON) {
++            Activate();
++        }
++        return;
++    }
+     if (pressed & B_BUTTON) {
+         if (ClientBusy()) {
+             S().Disconnect("Left the lobby");
+@@ -544,6 +560,11 @@ extern "C" void lan_setup_input(const OSContPad* pads) {
+             play_sound2(SOUND_MENU_GO_BACK);
+             return;
+         }
++        if (sState.listIndex >= 0) {
++            sState.listIndex = -1; // back up to the HOST / JOIN buttons
++            play_sound2(SOUND_MENU_GO_BACK);
++            return;
++        }
+         Leave();
+         func_8009E208(); // back to the main menu
+         play_sound2(SOUND_MENU_GO_BACK);
+@@ -552,6 +573,7 @@ extern "C" void lan_setup_input(const OSContPad* pads) {
+     if (dirY != 0) {
+         MoveRow(dirY > 0 ? -1 : 1);
+     } else if (dirX != 0 && sState.listIndex < 0) {
++        sState.row = kRowGame;
+         Change(dirX);
+     }
+     if (pressed & A_BUTTON) {
+@@ -562,20 +584,184 @@ extern "C" void lan_setup_input(const OSContPad* pads) {
+                 play_sound2(SOUND_MENU_SELECT);
+             }
+         } else {
++            sState.row = kRowGame;
+             Activate();
+         }
+     }
+     if ((pressed & START_BUTTON) && sState.mode == Mode::Host) {
+-        sState.row = kRowButton;
++        sState.row = kRowGame;
+         sState.listIndex = -1;
+         Activate();
+     }
+-    if ((pressed & Z_TRIG) && sState.mode == Mode::Join && !ClientBusy()) {
+-        StartJoinMode(); // look again
+-        Message("Looking for games...");
++    if ((pressed & Z_TRIG) && !ClientBusy()) {
++        OpenSettings(true);
++    }
++}
++
++namespace {
++
++// One player card on the setup screen.
++struct Card {
++    std::string name;
++    int pc = 1;         // which PC they play on (the host is PC 1)
++    bool thisPc = true; // on this PC
++};
++
++// Everyone in the game: every connected PC's players (from the host's lobby),
++// or just this PC's main menu lobby before anyone has connected.
++std::vector<Card> Cards() {
++    std::vector<Card> cards;
++    if (S().GetRole() != Role::None) {
++        const auto& players = S().Players();
++        int pc = 0;
++        for (int i = 0; i < Netplay::kMaxPlayers; i++) {
++            if (!players[i].connected) {
++                continue;
++            }
++            pc++;
++            for (int k = 0; k < std::max<int>(1, players[i].localCount); k++) {
++                std::string n = Netplay::NamePart(players[i].name, k);
++                cards.push_back({ n.empty() ? std::string("PLAYER") : n, pc, i == S().LocalSlot() });
++            }
++        }
++    }
++    if (cards.empty()) {
++        for (int k = 0; k < LocalPlayers(); k++) {
++            std::string n = roster_name(k);
++            cards.push_back({ n.empty() ? std::string("PLAYER") : n, 1, true });
++        }
++    }
++    if (cards.size() > 8) {
++        cards.resize(8);
+     }
++    return cards;
+ }
+ 
++// A bordered box: (br, bg, bb) border `t` wide around a (fr, fg, fb) fill.
++void Frame(int x0, int y0, int x1, int y1, int t, int br, int bg, int bb, int fr, int fg, int fb, int fa = 255) {
++    Box(x0, y0, x1, y1, br, bg, bb, 255);
++    Box(x0 + t, y0 + t, x1 - t, y1 - t, fr, fg, fb, fa);
++}
++
++// A dashed outline for an empty card.
++void Dashed(int x0, int y0, int x1, int y1, int r, int g, int b) {
++    for (int x = x0; x < x1; x += 6) {
++        int e = std::min(x + 3, x1);
++        Box(x, y0, e, y0 + 1, r, g, b, 255);
++        Box(x, y1 - 1, e, y1, r, g, b, 255);
++    }
++    for (int y = y0; y < y1; y += 6) {
++        int e = std::min(y + 3, y1);
++        Box(x0, y, x0 + 1, e, r, g, b, 255);
++        Box(x1 - 1, y, x1, e, r, g, b, 255);
++    }
++}
++
++void DrawCards(int top) {
++    const std::vector<Card> cards = Cards();
++    const int x0 = 22, w = 66, gap = 4, h = 44, vgap = 4;
++    for (int i = 0; i < 8; i++) {
++        int x = x0 + (i % 4) * (w + gap);
++        int y = top + (i / 4) * (h + vgap);
++        if (i >= (int) cards.size()) {
++            Box(x, y, x + w, y + h, 20, 32, 84, 255);
++            Dashed(x, y, x + w, y + h, 70, 84, 140);
++            TextCentered(x + w / 2, y + 27, "OPEN", TEXT_BLUE, 0.55f);
++            continue;
++        }
++        u8 r = 255, g = 255, b = 255;
++        roster_slot_color(i, &r, &g, &b);
++        // Player colour border, with a wider colour strip on the left holding the number.
++        Frame(x, y, x + w, y + h, 2, r, g, b, 14, 16, 24);
++        Box(x, y, x + 14, y + h, r, g, b, 255);
++        Box(x + 2, y + 15, x + 12, y + 29, 14, 16, 24, 255);
++        TextCentered(x + 7, y + 27, std::to_string(i + 1), TEXT_YELLOW, 0.6f);
++        const Card& c = cards[i];
++        TextCentered(x + 40, y + 20, c.name, TEXT_YELLOW, 0.5f);
++        // PC tag: green for this PC, blue for the others.
++        int tx = x + 27, ty = y + 27;
++        if (c.thisPc) {
++            Box(tx, ty, tx + 26, ty + 11, 30, 140, 60, 255);
++        } else {
++            Box(tx, ty, tx + 26, ty + 11, 40, 90, 200, 255);
++        }
++        TextCentered(tx + 13, ty + 9, "PC " + std::to_string(c.pc), TEXT_YELLOW, 0.4f);
++    }
++}
++
++// A big HOST / JOIN button: red with a yellow edge when it's the mode in use,
++// dark otherwise (dimmer when it can't be picked).
++void BigButton(int x0, int y0, int x1, int y1, const std::string& text, bool on, bool focus, bool dim) {
++    if (on) {
++        Frame(x0, y0, x1, y1, 2, focus ? 255 : 200, focus ? 216 : 160, focus ? 0 : 40, 206, 32, 32);
++        TextCentered((x0 + x1) / 2, y1 - 7, text, TEXT_YELLOW, 0.9f);
++    } else {
++        Frame(x0, y0, x1, y1, 2, 90, 90, 100, 14, 16, 24, dim ? 150 : 255);
++        TextCentered((x0 + x1) / 2, y1 - 7, text, dim ? TEXT_BLUE : TEXT_BLUE, 0.9f);
++    }
++}
++
++void DrawSettings() {
++    const bool host = sState.mode == Mode::Host;
++    const int x0 = 50, x1 = 270, y0 = 58;
++    const int rows = host ? 2 : 3;
++    const int y1 = y0 + 26 + rows * 18 + 6;
++    GameDraw::Panel(x0, y0, x1, y1, 245);
++    TextCentered(160, y0 + 16, "SETTINGS", TEXT_YELLOW, 0.65f);
++    int y = y0 + 24;
++    const int valueX = 150;
++    auto row = [&](int r, const std::string& name) {
++        bool sel = sState.row == r && sState.edit == Edit::None;
++        Box(x0 + 6, y, x1 - 6, y + 15, sel ? 255 : 16, sel ? 246 : 16, sel ? 220 : 16, sel ? 255 : 230);
++        Text(x0 + 12, y + 12, name, sel ? TEXT_RED : TEXT_YELLOW, 0.55f);
++    };
++    // Address: this PC's (hosting) or the host's (joining, A to type it).
++    row(host ? -1 : kRowAddress, host ? "YOUR ADDRESS" : "HOST ADDRESS");
++    if (host) {
++        Text(valueX, y + 12, sState.myAddress.empty() ? "UNKNOWN" : sState.myAddress, TEXT_GREEN, 0.55f);
++    } else if (sState.edit == Edit::Address) {
++        // 192.168.001.023 with the cursor digit highlighted.
++        int cx = valueX;
++        for (int i = 0; i < 12; i++) {
++            std::string d(1, (char) ('0' + sState.addrDigits[i]));
++            if (i == sState.editCursor) {
++                Box(cx - 1, y + 2, cx + 7, y + 14, 255, 225, 74, 255);
++            }
++            Text(cx - 2, y + 12, d, i == sState.editCursor ? TEXT_RED : TEXT_GREEN, 0.55f); // letters lean right
++            cx += 8;
++            if (i % 3 == 2 && i < 11) {
++                Text(cx, y + 12, ".", TEXT_GREEN, 0.55f);
++                cx += 5;
++            }
++        }
++    } else {
++        Text(valueX, y + 12, HostAddress(), TEXT_GREEN, 0.55f);
++    }
++    y += 18;
++    row(kRowPort, "PORT");
++    if (sState.edit == Edit::Port) {
++        int cx = valueX;
++        for (int i = 0; i < 5; i++) {
++            if (i == sState.editCursor) {
++                Box(cx - 1, y + 2, cx + 7, y + 14, 255, 225, 74, 255);
++            }
++            Text(cx - 2, y + 12, std::string(1, (char) ('0' + sState.portDigits[i])),
++                 i == sState.editCursor ? TEXT_RED : TEXT_GREEN, 0.55f);
++            cx += 8;
++        }
++    } else {
++        Text(valueX, y + 12, std::to_string(Port()), TEXT_GREEN, 0.55f);
++    }
++    y += 18;
++    if (!host) {
++        bool sel = sState.row == kRowButton && sState.edit == Edit::None;
++        Frame(110, y, 210, y + 15, 2, sel ? 255 : 80, sel ? 216 : 80, sel ? 0 : 80, 16, 16, 16);
++        TextCentered(160, y + 12, "CONNECT", sel ? TEXT_BLUE_GREEN_RED_CYCLE_1 : TEXT_GREEN, 0.55f);
++    }
++}
++
++} // namespace
++
+ extern "C" void lan_setup_render(void) {
+     if (!lan_setup_active() || !sState.active) {
+         return;
+@@ -583,7 +769,6 @@ extern "C" void lan_setup_render(void) {
+     const bool host = sState.mode == Mode::Host;
+     const bool busy = ClientBusy();
+ 
+-    // Backdrop over the character screen.
+     // The backdrop fills the whole window (widescreen too).
+     gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 320, 240, 18, 40, 120, 255);
+     gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 120, 320, 240, 12, 26, 84, 255);
+@@ -593,164 +778,62 @@ extern "C" void lan_setup_render(void) {
+     Box(72, 8, 248, 26, 208, 32, 32, 255);
+     TextCentered(160, 23, "LAN GAME  " + Advert(), TEXT_YELLOW, 0.7f);
+ 
+-    const int x0 = 22, x1 = 298, valueX = 168, rowH = 16;
+-    int y = 34;
+-    auto rowBack = [&](int row) {
+-        bool sel = sState.listIndex < 0 && sState.row == row && sState.edit == Edit::None;
+-        if (sel) {
+-            Box(x0, y, x1, y + rowH - 1, 255, 246, 220, 255);
+-        } else {
+-            Box(x0, y, x1, y + rowH - 1, 16, 16, 16, 230);
+-        }
+-        return sel;
+-    };
+-    auto label = [&](const std::string& s, bool sel) { Text(x0 + 6, y + 12, s, sel ? TEXT_RED : TEXT_YELLOW, 0.6f); };
+-
+-    // GAME: HOST / JOIN
+-    {
+-        bool sel = rowBack(kRowGame);
+-        label("GAME", sel);
+-        Arrow(valueX, y + 7, -1, 230, 60, 50);
+-        Text(valueX + 10, y + 12, host ? "HOST" : "JOIN", TEXT_RED, 0.6f);
+-        Arrow(valueX + 58, y + 7, 1, 230, 60, 50);
+-        y += rowH + 1;
+-    }
+-    // ADDRESS
+-    {
+-        bool sel = rowBack(kRowAddress);
+-        label(host ? "YOUR ADDRESS" : "HOST ADDRESS", sel);
+-        if (host) {
+-            Text(valueX, y + 12, sState.myAddress.empty() ? "UNKNOWN" : sState.myAddress, TEXT_GREEN, 0.6f);
+-        } else if (sState.edit == Edit::Address) {
+-            // 192.168.001.023 with the cursor digit highlighted.
+-            int cx = valueX;
+-            for (int i = 0; i < 12; i++) {
+-                std::string d(1, (char) ('0' + sState.addrDigits[i]));
+-                if (i == sState.editCursor) {
+-                    Box(cx - 1, y + 2, cx + 7, y + 14, 255, 225, 74, 255);
+-                }
+-                Text(cx - 2, y + 12, d, i == sState.editCursor ? TEXT_RED : TEXT_GREEN, 0.6f); // letters lean right
+-                cx += 8;
+-                if (i % 3 == 2 && i < 11) {
+-                    Text(cx, y + 12, ".", TEXT_GREEN, 0.6f);
+-                    cx += 5;
+-                }
+-            }
++    // Who's in: eight cards, the empty ones marked OPEN.
++    int count = (int) Cards().size();
++    TextCentered(160, 42, "PLAYERS  " + std::to_string(count) + " OF 8", TEXT_YELLOW, 0.6f);
++    DrawCards(47);
++
++    // HOST / JOIN.
++    const bool onButtons = sState.listIndex < 0 && !sState.settings;
++    BigButton(48, 146, 154, 172, "HOST", host, onButtons && host, busy);
++    BigButton(166, 146, 272, 172, "JOIN", !host, onButtons && !host, false);
++
++    // One line on what's happening, or (joining) the games found.
++    if (host) {
++        if (S().GetRole() != Role::Host) {
++            TextCentered(160, 192, "PRESS A TO OPEN THE GAME", TEXT_GREEN, 0.55f);
++        } else if (S().PlayerCount() < 2) {
++            TextCentered(160, 192, "WAITING FOR PLAYERS...", TEXT_GREEN, 0.55f);
+         } else {
+-            Text(valueX, y + 12, HostAddress(), TEXT_GREEN, 0.6f);
+-        }
+-        y += rowH + 1;
+-    }
+-    // PLAYERS ON THIS PC: everyone who joined in the main menu lobby.
+-    {
+-        rowBack(kRowName);
+-        label("PLAYERS ON THIS PC", false);
+-        Text(valueX, y + 12, std::to_string(LocalPlayers()), TEXT_BLUE, 0.6f);
+-        y += rowH + 1;
+-        // Their names, in player order, under the row.
+-        Box(x0, y, x1, y + 12, 16, 16, 16, 230);
+-        TextCentered(160, y + 10, Netplay::DisplayName(Name()), TEXT_GREEN, 0.5f);
+-        y += 13;
+-        if (roster_count() > 4) {
+-            TextCentered(160, y + 9, "ONLY THE FIRST 4 PLAYERS ON EACH PC CAN PLAY", TEXT_RED, 0.4f);
+-            y += 11;
+-        }
+-    }
+-    // PORT
+-    {
+-        bool sel = rowBack(kRowPort);
+-        label("PORT", sel);
+-        if (sState.edit == Edit::Port) {
+-            int cx = valueX;
+-            for (int i = 0; i < 5; i++) {
+-                if (i == sState.editCursor) {
+-                    Box(cx - 1, y + 2, cx + 7, y + 14, 255, 225, 74, 255);
+-                }
+-                Text(cx - 2, y + 12, std::string(1, (char) ('0' + sState.portDigits[i])),
+-                     i == sState.editCursor ? TEXT_RED : TEXT_GREEN, 0.6f);
+-                cx += 8;
+-            }
+-        } else {
+-            Text(valueX, y + 12, std::to_string(Port()), TEXT_GREEN, 0.6f);
+-        }
+-        y += rowH + 4;
+-    }
+-    // Button
+-    {
+-        bool sel = sState.listIndex < 0 && sState.row == kRowButton && sState.edit == Edit::None;
+-        Box(100, y, 220, y + 16, sel ? 255 : 80, sel ? 246 : 80, sel ? 220 : 80, 255);
+-        Box(102, y + 2, 218, y + 14, 16, 16, 16, 255);
+-        std::string text;
+-        if (host) {
+-            text = S().GetRole() == Role::Host ? "START RACE" : "OPEN GAME";
+-        } else {
+-            text = busy ? (S().GetPhase() == Phase::Lobby ? "CONNECTED" : "CONNECTING...") : "CONNECT";
+-        }
+-        TextCentered(160, y + 13, text, sel ? TEXT_BLUE_GREEN_RED_CYCLE_1 : TEXT_GREEN, 0.6f);
+-        y += 20;
+-    }
+-
+-    // Panel: who's in (host / connected client) or games found (joining).
+-    const int py = y;
+-    Box(x0, py, x1, 222, 255, 216, 0, 255);
+-    Box(x0 + 2, py + 2, x1 - 2, 220, 0, 0, 0, 200);
+-    if (host || busy) {
+-        const auto& players = S().Players();
+-        int total = S().PlayerCount();
+-        std::string head = "PLAYERS " + std::to_string(total) + " OF 8";
+-        if (host && total < 2) {
+-            head += "  - WAITING FOR MORE";
+-        } else if (busy && S().GetPhase() == Phase::Lobby) {
+-            head += "  - WAITING FOR THE HOST";
+-        }
+-        Text(x0 + 8, py + 13, head, TEXT_YELLOW, 0.5f);
+-        int line = 0;
+-        for (int i = 0; i < Netplay::kMaxPlayers; i++) {
+-            if (!players[i].connected) {
+-                continue;
+-            }
+-            std::string entry = std::to_string(line + 1) + " " + Netplay::DisplayName(players[i].name);
+-            if (players[i].localCount > 1) {
+-                entry += " X" + std::to_string(players[i].localCount);
+-            }
+-            if (i == 0) {
+-                entry += " HOST";
+-            }
+-            int col = line % 2, r = line / 2;
+-            Text(x0 + 8 + col * 136, py + 26 + r * 11, entry, i == S().LocalSlot() ? TEXT_GREEN : TEXT_BLUE, 0.5f);
+-            line++;
++            TextCentered(160, 192, "READY - PRESS START TO RACE", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.55f);
+         }
++    } else if (busy) {
++        TextCentered(160, 192, S().GetPhase() == Phase::Lobby ? "IN THE GAME - WAITING FOR THE HOST" : "CONNECTING...",
++                     TEXT_GREEN, 0.55f);
+     } else {
+-        Text(x0 + 8, py + 13, "GAMES FOUND ON THIS NETWORK", TEXT_YELLOW, 0.5f);
+         const auto& games = sDiscovery.Games();
+         if (games.empty()) {
+-            Text(x0 + 8, py + 27, "LOOKING... OR TYPE THE HOST ADDRESS ABOVE", TEXT_BLUE, 0.45f);
++            TextCentered(160, 192, "LOOKING FOR GAMES...", TEXT_GREEN, 0.55f);
+         }
+-        for (int i = 0; i < (int) games.size() && i < 4; i++) {
++        for (int i = 0; i < (int) games.size() && i < 3; i++) {
+             const auto& g = games[i];
+-            int gy = py + 18 + i * 12;
+-            bool sel = sState.listIndex == i;
+-            if (sel) {
+-                Box(x0 + 4, gy, x1 - 4, gy + 11, 255, 225, 74, 120);
+-            }
+-            std::string entry = Netplay::NamePart(g.name, 0) + "  " + g.advert + "  " + std::to_string(g.players) + " OF 8  " + g.address;
+-            Text(x0 + 8, gy + 9, entry, sel ? TEXT_RED : TEXT_GREEN, 0.45f);
++            int gy = 178 + i * 12;
++            bool sel = sState.listIndex == i && !sState.settings;
++            Box(60, gy, 260, gy + 11, sel ? 255 : 16, sel ? 225 : 16, sel ? 74 : 16, sel ? 255 : 200);
++            std::string entry = Netplay::NamePart(g.name, 0) + "  " + g.advert + "  " + std::to_string(g.players) + " OF 8";
++            TextCentered(160, gy + 9, entry, sel ? TEXT_RED : TEXT_GREEN, 0.45f);
+         }
+     }
+ 
++    if (sState.settings) {
++        DrawSettings();
++    }
++
+     // Message / controls.
+     if (!sState.message.empty()) {
+-        TextCentered(160, 218, sState.message, TEXT_RED, 0.45f);
++        TextCentered(160, 220, sState.message, TEXT_RED, 0.45f);
+     }
+     std::string hint;
+-    if (sState.edit == Edit::Name) {
+-        hint = "{UD} LETTER   {LR} MOVE   {B} DELETE   {START} DONE";
+-    } else if (sState.edit != Edit::None) {
++    if (sState.edit != Edit::None) {
+         hint = "{UD} DIGIT   {LR} MOVE   {A} DONE   {B} CANCEL";
++    } else if (sState.settings) {
++        hint = "{UD} CHOOSE   {A} OK   {B} CLOSE";
++    } else if (busy) {
++        hint = "{B} LEAVE";
+     } else if (host) {
+-        hint = "{UD} CHOOSE   {LR} CHANGE   {A} OK   {B} BACK   {START} RACE";
++        hint = "{A} OK   {B} BACK   {Z} SETTINGS   {START} RACE";
+     } else {
+-        hint = "{UD} CHOOSE   {A} OK   {B} BACK   {Z} LOOK AGAIN";
++        hint = "{UD} CHOOSE   {A} JOIN   {B} BACK   {Z} SETTINGS";
+     }
+     Prompt(160, 234, hint, TEXT_YELLOW, 0.42f);
+ }
+-- 
+2.43.0
+

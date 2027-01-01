@@ -14,17 +14,19 @@ The easy way: on the main menu go right to **LAN GAME** (the 4th column), pick
 **VS** (and a class) or **BATTLE**, and the LAN setup screen opens. It's all
 controller driven and drawn with the game's own font:
 
-- **GAME:** HOST or JOIN (Left/Right).
-- **YOUR ADDRESS** (host) / **HOST ADDRESS** (join, digit by digit with
-  Up/Down, A to edit).
-- **PLAYERS ON THIS PC:** everyone who joined in the main menu lobby (up to 4),
-  with their profile names listed under it. Each plays with the controller they
-  joined with and gets their own split-screen view. 8 players in all.
-- The input delay is set automatically. **PORT:** 27064.
-- Host: the panel lists who's in; **START RACE** (or START) when there are 2+.
-- Join: the panel lists **games found on this network** (UDP broadcast on the
-  same port); pick one and press A, or type the address and CONNECT. Z looks
-  again. B leaves.
+- **Player cards:** eight cards across the top, one per player, each with
+  their number, colour, profile name and which PC they're on (PC 1 is the
+  host; green tag: this PC). Everyone who joined in the main menu lobby is
+  already in (up to 4 per PC), and players on other PCs fill the next cards
+  as they connect. Empty cards say OPEN. Each plays with the controller they
+  joined with and gets their own split-screen view.
+- **HOST / JOIN:** two big buttons (Left/Right). Host: START (or A) races when
+  there are 2+ players. Join: the games found on this network (UDP broadcast
+  on the same port) are listed under the buttons; Down to pick one, A to join.
+  B leaves.
+- **Z SETTINGS:** your address (host), or the host's address to type in and
+  CONNECT to (join), and the **PORT** (27064). The input delay is always set
+  automatically.
 
 When the host starts, every PC goes to character select together; each player
 moves their own numbered cursor. Races run like Couch Party (VS: no CPUs,
