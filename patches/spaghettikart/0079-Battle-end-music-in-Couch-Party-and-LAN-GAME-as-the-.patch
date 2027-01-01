@@ -1,0 +1,153 @@
+From 5345519e496d6e503649c4140d11e0c3ef761b08 Mon Sep 17 00:00:00 2001
+From: T3chnobone <98963290+T3chnobone@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 19:30:24 +0000
+Subject: [PATCH] Battle end music in Couch Party and LAN GAME, as the stock
+ game
+
+Battles there run as a 1P game underneath, so when one was won there was no
+results music or winner's voice, and some sound effects cut out when the
+first player was knocked out. Now, as the stock 2-4 player Battle: the battle
+music carries on until the battle is won, then the VS/Battle results music
+and the winner's victory line play (heard from this PC's own player on LAN).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Qq7B1uqfWVWykYRDDMiuXa
+---
+ src/audio/external.c | 68 ++++++++++++++++++++++++++++++++++++++------
+ 1 file changed, 60 insertions(+), 8 deletions(-)
+
+diff --git a/src/audio/external.c b/src/audio/external.c
+index 5a63c53..de89720 100644
+--- a/src/audio/external.c
++++ b/src/audio/external.c
+@@ -622,6 +622,25 @@ static bool audio_couch_versus(void) {
+     return (gModeSelection == VERSUS) && (D_800EA1C0 == 0) && couch_race_active();
+ }
+ 
++// VS or Battle in Couch Party / LAN GAME.
++static bool audio_couch_race(void) {
++    return ((gModeSelection == VERSUS) || (gModeSelection == BATTLE)) && (D_800EA1C0 == 0) && couch_race_active();
++}
++
++// Every player has finished, retired, been knocked out or won: the race or
++// battle is over (stock: every screen's player).
++static bool audio_couch_all_in(void) {
++    s32 i;
++    for (i = 0; i < couch_player_count() && i < NUM_PLAYERS; i++) {
++        if (D_800EA0EC[i] == 0) {
++            return false;
++        }
++    }
++    return true;
++}
++
++static u8 sCouchBattleResults;
++
+ // This PC's own players (LAN GAME), or everyone (Couch Party).
+ static bool audio_couch_local(s32 playerId) {
+     s32 first = 0;
+@@ -642,6 +661,7 @@ void func_800C2474(void) {
+ 
+     sCouchVsMusicStep = 0;
+     sCouchVsResults = 0;
++    sCouchBattleResults = 0;
+     for (var_v0 = 0; var_v0 < NUM_PLAYERS; var_v0++) {
+         sCouchVsCounted[var_v0] = 0;
+     }
+@@ -2599,8 +2619,34 @@ static void audio_couch_versus_music(u8 playerId) {
+     sCouchVsMusicStep++;
+ }
+ 
++// Battle over (stock: once every screen's player is out or has won): the
++// results music and the winner's voice.
++static void audio_couch_battle_end(void) {
++    s32 voice = gPlayerWinningIndex;
++
++    if (sCouchBattleResults || !audio_couch_all_in()) {
++        return;
++    }
++    sCouchBattleResults = 1;
++    if (!audio_couch_local(voice)) {
++        voice = audio_couch_first_local(); // heard from this PC's player, as stock from each screen's
++    }
++    func_800C3448(0x100100FF); // battle music out
++    func_800C3448(0x110100FF);
++    func_800C5278(5U);
++    if (couch_player_count() <= 2) {
++        func_800C9018((u8) voice, SOUND_ARG_LOAD(0x01, 0x00, 0xF9, 0x26));
++    } else {
++        func_800C9018((u8) voice, SOUND_ARG_LOAD(0x01, 0x00, 0x80, 0x26));
++    }
++    play_sequence2(MUSIC_SEQ_VS_BATTLE_RESULTS);
++    D_800EA0EC[voice] = 2;
++    func_800C90F4((u8) voice,
++                  (gPlayers[gPlayerWinningIndex].characterId * 0x10) + SOUND_ARG_LOAD(0x29, 0x00, 0x80, 0x0D));
++}
++
+ // One player's finish, every frame after they cross the line (or the race
+-// ends for them): the music, and for this PC's own players their kart's
++// ends for them, or in Battle they're knocked out or win): the music, and for this PC's own players their kart's
+ // sounds, as the stock game does for each screen's player.
+ void audio_couch_versus_finish_tick(u8 playerId) {
+     bool local = audio_couch_local(playerId);
+@@ -2613,18 +2659,24 @@ void audio_couch_versus_finish_tick(u8 playerId) {
+     }
+     if (D_800E9EA4[playerId] == 2) {
+         if (local) {
+-            // Skids and surface sounds stop; the finish sound plays.
++            // Skids and surface sounds stop.
+             func_800C9018(playerId, SOUND_ARG_LOAD(0x01, 0x00, 0xFA, 0x28));
+             func_800C9018(playerId, SOUND_ARG_LOAD(0x01, 0x00, 0xFF, 0x2C));
+             func_800C9018(playerId, SOUND_ARG_LOAD(0x01, 0x00, 0xFA, 0x4C));
+             func_800C5578(&D_800E9F7C[playerId].pos, D_800E9E94[playerId]);
+             D_800E9E74[playerId] = 0;
++        }
++        if (gModeSelection == BATTLE) {
++            audio_couch_battle_end(); // knocked-out players: nothing else, as stock
++            return;
++        }
++        if (local) {
+             D_800EA0EC[playerId] = 2;
+-            func_800C9060(playerId, 0x1900F103U);
++            func_800C9060(playerId, 0x1900F103U); // the finish sound
+         }
+         audio_couch_versus_music(playerId);
+     }
+-    if (!local) {
++    if (!local || (gModeSelection == BATTLE)) {
+         return;
+     }
+     // The winner's victory line.
+@@ -2644,7 +2696,7 @@ void audio_couch_versus_finish_tick(u8 playerId) {
+ }
+ 
+ void func_800C76C0(u8 playerId) {
+-    if (audio_couch_versus()) {
++    if (audio_couch_race()) {
+         audio_couch_versus_finish_tick(playerId);
+         return;
+     }
+@@ -3110,7 +3162,7 @@ void func_800C8CCC() {
+         }
+     }
+     audio_update_view_kart_sounds();
+-    if (audio_couch_versus()) {
++    if (audio_couch_race()) {
+         // Player 1 had theirs in the loop above (func_800C76C0).
+         for (var_s0 = 1; var_s0 < NUM_PLAYERS && var_s0 < couch_player_count(); var_s0++) {
+             audio_couch_versus_finish_tick(var_s0);
+@@ -3585,9 +3637,9 @@ void func_800CA118(u8 arg0) {
+         HMAS_AddEffect(HMAS_MUSIC, HMAS_EFFECT_STOP,   HMAS_INSTANT, 1, 0);
+     }
+ 
+-    switch ((audio_couch_versus() && (gRaceState != RACE_FINISHED)) ? 0xFF : D_800EA1C0) { /* irregular */
++    switch ((audio_couch_race() && !audio_couch_all_in()) ? 0xFF : D_800EA1C0) { /* irregular */
+         case 0xFF:
+-            // Couch Party / LAN GAME VS: others are still racing (stock: once every screen's player is in).
++            // Couch Party / LAN GAME: others are still playing (stock: once every screen's player is in).
+             break;
+         case 0:
+             D_800EA0F0 = 1;
+-- 
+2.43.0
+
