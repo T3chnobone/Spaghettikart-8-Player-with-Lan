@@ -88,9 +88,9 @@
 
 ## Button prompts
 - Every on-screen "press" hint shows a button picture: the four face buttons as
-  a diamond with the one to press filled in red (bottom = A / confirm, right =
+  a diamond with the one to press filled in (bottom = A / confirm, right =
   B / back), a D-pad with the directions to use, a START pill and a Z trigger,
-  in Mario's colours (red, blue, yellow).
+  in gold on black to match the menu text.
 
 ## Options
 - The Options screen shows RETURN TO GAME SELECT, ERASE ALL DATA, PROFILES and
