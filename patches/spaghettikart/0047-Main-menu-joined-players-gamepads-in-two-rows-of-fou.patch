@@ -1,0 +1,39 @@
+From 51c4348cefb88293625eed93a4ac98f8796cdc9c Mon Sep 17 00:00:00 2001
+From: T3chnobone <98963290+T3chnobone@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 15:23:30 +0000
+Subject: [PATCH] Main menu: joined players' gamepads in two rows of four
+
+---
+ src/port/profiles/Profiles.cpp | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
+index 3e83549f0..f79ac5e03 100644
+--- a/src/port/profiles/Profiles.cpp
++++ b/src/port/profiles/Profiles.cpp
+@@ -1348,6 +1348,7 @@ extern "C" void roster_render_main_menu(void) {
+     }
+     const int kCellW = 38;
+     const int kPadW = 24, kPadH = 16;
++    const int kRowH = 36; // pad, name and the menu marker of the row below
+     int menu = MenuSlot();
+     int nextFree = -1;
+     for (int k = 0; k < kSlots; k++) {
+@@ -1358,9 +1359,11 @@ extern "C" void roster_render_main_menu(void) {
+     }
+     bool blink = (gGlobalTimer / 20) % 2 == 0;
+     for (int k = 0; k < kSlots; k++) {
+-        // One row along the bottom, player 1 on the right.
+-        int cellX = 318 - (k + 1) * kCellW;
+-        int padY = 202;
++        // Two rows of four in the bottom right: players 1-4 along the bottom,
++        // 5-8 above them, player 1 (and 5) on the right.
++        int col = k % 4, row = k / 4;
++        int cellX = 318 - (col + 1) * kCellW;
++        int padY = 202 - row * kRowH;
+         int cx = cellX + kCellW / 2;
+         const Slot& s = sSlots[k];
+         if (s.port < 0) {
+-- 
+2.43.0
+

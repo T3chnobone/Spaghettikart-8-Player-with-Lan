@@ -1,0 +1,82 @@
+From b87daf45391ed8968ef15a4182adb1626e057dd6 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 18:00:07 +0000
+Subject: [PATCH] Time Trials: TIME back in every split-screen view
+
+Split-screen views hid the race timer, which also hid it in a 2-8 player Time Trial. A Time Trial keeps TIME top right in every view, with the lap and item box in player 1's places, and a race positions layout kept from a Grand Prix no longer hides TIME in a 1-player Time Trial.
+---
+ src/code_80057C60.c                   | 4 +++-
+ src/code_8006E9C0.c                   | 8 ++++++++
+ src/port/localplay/localplay_render.c | 8 ++++++--
+ 3 files changed, 17 insertions(+), 3 deletions(-)
+
+diff --git a/src/code_80057C60.c b/src/code_80057C60.c
+index 11d6ad390..b7b172e38 100644
+--- a/src/code_80057C60.c
++++ b/src/code_80057C60.c
+@@ -1402,7 +1402,9 @@ void view_hud_begin(s32 playerId) {
+     {
+         s32 views = view_hud_local_count();
+         s32 mode = sViewHudMode[playerId];
+-        gViewHudNoTimer = (views > 1);   // split screen: no TIME, no speedometer
++        // Split screen: no TIME, no speedometer. A Time Trial keeps its TIME in
++        // every view (the race is against the clock, and there are no places).
++        gViewHudNoTimer = (views > 1) && (gModeSelection != TIME_TRIALS);
+         gViewHudNoRankBar = (views > 2); // 3+ players: no rank icons down the side either
+         if ((gModeSelection == TIME_TRIALS) && (mode == 2)) {
+             mode = 0; // Time Trial: no race positions layout
+diff --git a/src/code_8006E9C0.c b/src/code_8006E9C0.c
+index b5c2cecf1..c22aa3f01 100644
+--- a/src/code_8006E9C0.c
++++ b/src/code_8006E9C0.c
+@@ -278,6 +278,14 @@ void func_8006F8CC(void) {
+         func_8006F824(0);
+     } else {
+         gHUDModes = D_80165808;
++        // A Time Trial has no race positions layout (it hides TIME), so one kept
++        // from a Grand Prix or VS race comes back as the map layout.
++        if ((gModeSelection == TIME_TRIALS) && (gHUDModes == 2)) {
++            gHUDModes = 0;
++            D_80165810 = false;
++            D_80165820 = false;
++            D_80165818 = true;
++        }
+         D_801657E6 = D_80165810;
+         D_801657F0 = D_80165820;
+         D_801657E8 = D_80165818;
+diff --git a/src/port/localplay/localplay_render.c b/src/port/localplay/localplay_render.c
+index 43134d055..bcf002b9c 100644
+--- a/src/port/localplay/localplay_render.c
++++ b/src/port/localplay/localplay_render.c
+@@ -177,6 +177,8 @@ void localplay_capture_jumbotron(void* buffer) {
+ // 3+ players (small views): item box top left, lap top right, place bottom
+ //   left; no minimap, timer or rank icons (a spare part of the screen shows
+ //   the course map).
++// Time Trials, any number of views: player 1's layout with TIME top right
++//   (no speedometer in split screen).
+ // Every view uses player 1's layout, wherever it sits on the screen.
+ static s16 sSavedLapX, sSavedLap1X, sSavedLap2X, sSavedItemX, sSavedRankX;
+ 
+@@ -184,7 +186,8 @@ static void hud_split_begin(s32 p, s32 count) {
+     hud_player* hud;
+     s32 lapShift;
+ 
+-    if ((p < 0) || (p >= HUD_PLAYERS_SIZE) || (count < 3)) {
++    // Time Trial: TIME stays top right, so the lap and item box keep player 1's places.
++    if ((p < 0) || (p >= HUD_PLAYERS_SIZE) || (count < 3) || (gModeSelection == TIME_TRIALS)) {
+         return;
+     }
+     hud = &playerHUD[p];
+@@ -204,7 +207,8 @@ static void hud_split_begin(s32 p, s32 count) {
+ static void hud_split_end(s32 p, s32 count) {
+     hud_player* hud;
+ 
+-    if ((p < 0) || (p >= HUD_PLAYERS_SIZE) || (count < 3)) {
++    // Time Trial: TIME stays top right, so the lap and item box keep player 1's places.
++    if ((p < 0) || (p >= HUD_PLAYERS_SIZE) || (count < 3) || (gModeSelection == TIME_TRIALS)) {
+         return;
+     }
+     hud = &playerHUD[p];
+-- 
+2.43.0
+

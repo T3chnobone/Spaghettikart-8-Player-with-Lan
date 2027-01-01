@@ -1,0 +1,236 @@
+From 23ac40e990ad5b41e5abec1fe91bd002c85d5b88 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 10:16:09 +0000
+Subject: [PATCH] Profile screens look like the pause menu, with its spinning
+ cube
+
+SELECT PROFILE / PROFILES, CREATE PROFILE and REMOVE PROFILE: the menus darkened as the pause menu does (no framed panel), a yellow title, the choices in yellow with the chosen one in rainbow colours, 13 apart as the pause menu, and the pause menu's spinning cube beside the chosen row. The cube spins faster for a moment when the cursor moves, like the pause menu. menu_cube_cursor() in menu_items.c draws the cube for other menus.
+---
+ src/menu_items.c               |  18 +++++
+ src/menu_items.h               |   1 +
+ src/port/profiles/Profiles.cpp | 118 ++++++++++++++++++++++-----------
+ 3 files changed, 97 insertions(+), 40 deletions(-)
+
+diff --git a/src/menu_items.c b/src/menu_items.c
+index 76b95c2f4..c7f1b6bf6 100644
+--- a/src/menu_items.c
++++ b/src/menu_items.c
+@@ -9521,6 +9521,24 @@ void pause_menu_item_box_cursor(MenuItem* arg0, Unk_D_800E70A0* arg1) {
+     FrameInterpolation_RecordCloseChild();
+ }
+ 
++// The pause menu's spinning cube, for other menus (the profile page). Drawn
++// left of the text whose baseline is (column, row); moved is -1/1 the frame the
++// cursor moves up/down (the cube spins faster for a moment, like the pause).
++void menu_cube_cursor(s32 column, s32 row, s32 moved) {
++    static MenuItem sCube;
++    Unk_D_800E70A0 pos = { 0 };
++
++    if (moved != 0) {
++        if (sCube.paramf < 4.2) {
++            sCube.paramf += 4.0;
++        }
++        sCube.subState = moved;
++    }
++    pos.column = column - 8;
++    pos.row = row - 8;
++    pause_menu_item_box_cursor(&sCube, &pos);
++}
++
+ void func_800A69C8(UNUSED MenuItem* arg0) {
+     Unk_D_800E70A0* thing;
+     UNUSED s32 stackPadding1;
+diff --git a/src/menu_items.h b/src/menu_items.h
+index cde5e46ee..5e891ec15 100644
+--- a/src/menu_items.h
++++ b/src/menu_items.h
+@@ -551,6 +551,7 @@ void func_800A6034(MenuItem*);
+ void func_800A6154(MenuItem*);
+ void func_800A638C(MenuItem*);
+ void pause_menu_item_box_cursor(MenuItem*, Unk_D_800E70A0*);
++void menu_cube_cursor(s32 column, s32 row, s32 moved);
+ void func_800A69C8(MenuItem*);
+ void func_800A6BEC(MenuItem*);
+ void func_800A6CC0(MenuItem*);
+diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
+index 0e1debd9d..484ae0845 100644
+--- a/src/port/profiles/Profiles.cpp
++++ b/src/port/profiles/Profiles.cpp
+@@ -1663,12 +1663,42 @@ extern "C" void roster_render_options(void) {
+ 
+ namespace {
+ 
++// The profile screens are laid out like the pause menu: the race darkened,
++// a yellow title, the choices in yellow with the chosen one in rainbow colours,
++// and the pause menu's spinning cube beside it.
++constexpr int kPauseCol = 112;   // left edge of the choices
++constexpr int kPauseStep = 13;   // between rows, as the pause menu
++constexpr float kPauseScale = 0.75f;
++
++void PauseBackdrop(const char* title) {
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 140);
++    TextCentered(160, 56, title, TEXT_YELLOW, 1.0f);
++}
++
++// -1/1 when the cursor moved since the last frame (for the cube's spin).
++int CursorMoved(int& last, int cursor) {
++    int moved = (last >= 0 && cursor != last) ? (cursor > last ? 1 : -1) : 0;
++    last = cursor;
++    return moved;
++}
++
++// A small yellow mark: there are more rows above / below.
++void MoreMark(int y) {
++    for (int i = 0; i < 3; i++) {
++        Box(158 - i, y + i, 162 + i, y + i + 1, 255, 216, 0, 255);
++    }
++}
++
++void MoreMarkUp(int y) {
++    for (int i = 0; i < 3; i++) {
++        Box(158 - i, y - i, 162 + i, y - i + 1, 255, 216, 0, 255);
++    }
++}
++
+ void RenderKeyboard() {
+     // The keyboard, in the style of the game's own panels.
+-    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
+-    Panel(36, 46, 284, 206, 230);
+-    TextCentered(160, 70, "CREATE PROFILE", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.9f);
+-    TextCentered(160, 88, "ENTER YOUR NAME", TEXT_BLUE, 0.55f);
++    PauseBackdrop("CREATE PROFILE");
++    TextCentered(160, 82, "ENTER YOUR NAME", TEXT_GREEN, 0.55f);
+ 
+     const int slotW = 18, n = (int) Leaderboard::kMaxNameLength;
+     const int x0 = 160 - n * slotW / 2, baseY = 122;
+@@ -1700,83 +1730,91 @@ void RenderKeyboard() {
+     Prompt(160, 199, "{A} NEXT   {START} SAVE   {START}+{B} CANCEL", TEXT_YELLOW, 0.42f);
+ }
+ 
++int sRemoveLast = -1;
++
+ void RenderRemove() {
+-    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
+-    Panel(36, 46, 284, 206, 230);
+-    TextCentered(160, 70, "REMOVE PROFILE", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.9f);
++    PauseBackdrop("REMOVE PROFILE");
+     int n = ProfileCount();
++    int cubeY = -1;
+     for (int i = 0; i < kManageRows && sManage.top + i < n; i++) {
+         int index = sManage.top + i;
+-        int y = 94 + i * 13;
++        int y = 88 + i * kPauseStep;
+         bool cur = index == sManage.cursor;
+-        if (cur) {
+-            Box(60, y - 10, 260, y + 2, 255, 225, 74, (gGlobalTimer % 20) < 10 ? 120 : 80);
+-        }
+-        Text(70, y, ProfileName(index), cur ? TEXT_YELLOW : TEXT_GREEN, 0.6f);
++        Text(kPauseCol, y, ProfileName(index), cur ? TEXT_BLUE_GREEN_RED_CYCLE_2 : TEXT_YELLOW, kPauseScale);
+         if (index == 0) {
+-            TextRight(250, y, "DEFAULT", TEXT_BLUE, 0.45f);
++            TextRight(232, y, "DEFAULT", TEXT_GREEN, 0.45f);
++        }
++        if (cur) {
++            cubeY = y;
+         }
+     }
+     if (sManage.top > 0) {
+-        Box(158, 79, 162, 81, 255, 216, 0, 255);
++        MoreMarkUp(74);
+     }
+     if (sManage.top + kManageRows < n) {
+-        Box(158, 179, 162, 181, 255, 216, 0, 255);
++        MoreMark(88 + kManageRows * kPauseStep - 6);
+     }
+     if (sManage.confirm) {
+         TextCentered(160, 190, "REMOVE " + ProfileName(sManage.cursor) + "?", TEXT_RED, 0.55f);
+-        Prompt(160, 201, "{A} YES   {B} NO", TEXT_YELLOW, 0.42f);
++        Prompt(160, 203, "{A} YES   {B} NO", TEXT_YELLOW, 0.42f);
+     } else {
+-        Prompt(160, 192, "{UD} CHOOSE   {A} REMOVE   {B} BACK", TEXT_YELLOW, 0.42f);
++        Prompt(160, 203, "{UD} CHOOSE   {A} REMOVE   {B} BACK", TEXT_YELLOW, 0.42f);
++    }
++    int moved = CursorMoved(sRemoveLast, sManage.cursor);
++    if (cubeY >= 0) {
++        menu_cube_cursor(kPauseCol, cubeY, moved);
+     }
+ }
+ 
++int sPageLast = -1;
++
+ // The profile page: the profiles at the top (A picks one), then CREATE
+ // PROFILE and REMOVE PROFILE.
+ void RenderPage() {
+-    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
+-    Panel(36, 36, 284, 214, 230);
+-    TextCentered(160, 58, sPage.startup ? "SELECT PROFILE" : "PROFILES", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.9f);
++    PauseBackdrop(sPage.startup ? "SELECT PROFILE" : "PROFILES");
+     int n = ProfileCount();
+     int menu = MenuSlot();
+     int inUse = menu >= 0 ? sSlots[menu].profile : 0;
+-    bool flash = (gGlobalTimer % 20) < 10;
++    int cubeY = -1;
+     for (int i = 0; i < kPageRows && sPage.top + i < n; i++) {
+         int index = sPage.top + i;
+-        int y = 84 + i * 13;
++        int y = 86 + i * kPauseStep;
+         bool cur = index == sPage.cursor;
+-        if (cur) {
+-            Box(60, y - 10, 260, y + 2, 255, 225, 74, flash ? 120 : 80);
+-        }
+-        Text(70, y, ProfileName(index), cur ? TEXT_YELLOW : TEXT_GREEN, 0.6f);
++        Text(kPauseCol, y, ProfileName(index), cur ? TEXT_BLUE_GREEN_RED_CYCLE_2 : TEXT_YELLOW, kPauseScale);
+         if (index == inUse) {
+             const u8* c = kSlotColors[std::max(menu, 0)];
+-            Box(62, y - 6, 66, y - 2, c[0], c[1], c[2], 255);
+-            TextRight(250, y, "IN USE", TEXT_BLUE, 0.45f);
++            Box(194, y - 6, 198, y - 2, c[0], c[1], c[2], 255);
++            TextRight(232, y, "IN USE", TEXT_GREEN, 0.45f);
++        }
++        if (cur) {
++            cubeY = y;
+         }
+     }
+     if (sPage.top > 0) {
+-        Box(158, 69, 162, 71, 255, 216, 0, 255);
++        MoreMarkUp(72);
+     }
+     if (sPage.top + kPageRows < n) {
+-        Box(158, 152, 162, 154, 255, 216, 0, 255);
++        MoreMark(86 + kPageRows * kPauseStep - 6);
+     }
+-    Box(60, 158, 260, 159, 127, 216, 255, 255);
+     static const char* const kRows[2] = { "CREATE PROFILE", "REMOVE PROFILE" };
+     for (int i = 0; i < 2; i++) {
+-        int y = 174 + i * 14;
++        int y = 176 + i * kPauseStep;
+         bool cur = sPage.cursor == n + i;
+-        if (cur) {
+-            Box(60, y - 10, 260, y + 2, 255, 225, 74, flash ? 120 : 80);
+-        }
+-        int color = cur ? TEXT_YELLOW : TEXT_GREEN;
+-        if (i == 1 && n <= 1) {
++        int color = cur ? TEXT_BLUE_GREEN_RED_CYCLE_2 : TEXT_YELLOW;
++        if (i == 1 && n <= 1 && !cur) {
+             color = TEXT_BLUE; // nothing to remove yet
+         }
+-        TextCentered(160, y, kRows[i], color, 0.6f);
++        Text(kPauseCol, y, kRows[i], color, kPauseScale);
++        if (cur) {
++            cubeY = y;
++        }
++    }
++    Prompt(160, 212, sPage.startup ? "{UD} CHOOSE   {A} SELECT   {B} CONTINUE" : "{UD} CHOOSE   {A} SELECT   {B} BACK",
++           TEXT_YELLOW, 0.42f);
++    int moved = CursorMoved(sPageLast, sPage.cursor);
++    if (cubeY >= 0) {
++        menu_cube_cursor(kPauseCol, cubeY, moved);
+     }
+-    Prompt(160, 207, sPage.startup ? "{UD} CHOOSE   {A} SELECT   {B} CONTINUE" : "{UD} CHOOSE   {A} SELECT   {B} BACK",
+-                 TEXT_YELLOW, 0.42f);
+ }
+ 
+ void RenderExit() {
+-- 
+2.43.0
+
