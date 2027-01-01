@@ -1,0 +1,395 @@
+From 7d4c5103af96d83efe0b99b0f45047be27722d80 Mon Sep 17 00:00:00 2001
+From: c <c@x>
+Date: Sat, 5 Dec 2026 22:41:21 +0000
+Subject: [PATCH] Time Trial: save the fastest ghost by itself, 1 to 8 players
+
+After every Time Trial each driver's run is saved as their profile's ghost
+for the course when they have none there yet or the run is faster; a faster
+saved ghost is never replaced.
+
+- 1 player: the run and the finish time could arrive in either order, and
+  when the time came first the run was never saved (nor could SAVE GHOST
+  save it). Now it is saved once both are in.
+- 2-8 players: every player's inputs are recorded like the 1-player ghost
+  and saved under their profile when they cross the line (not on LAN).
+---
+ src/port/profiles/ProfileGhosts.cpp | 118 +++++++++++++++++-----------
+ src/port/profiles/profile_ghosts.h  |  17 ++--
+ src/racing/race_logic.c             |   2 +
+ src/replays.c                       |  94 +++++++++++++++++++++-
+ src/replays.h                       |   5 ++
+ 5 files changed, 185 insertions(+), 51 deletions(-)
+
+diff --git a/src/port/profiles/ProfileGhosts.cpp b/src/port/profiles/ProfileGhosts.cpp
+index 25414b602..0bfca35a7 100644
+--- a/src/port/profiles/ProfileGhosts.cpp
++++ b/src/port/profiles/ProfileGhosts.cpp
+@@ -1,6 +1,6 @@
+ // Time Trial ghosts kept per profile: each profile's fastest run on each
+-// course, saved by itself after every single-player Time Trial when it beats
+-// the profile's own best, and a choice
++// course, saved by itself after every Time Trial (1 to 8 players) when there
++// is no ghost of theirs there yet or it beats the saved one, and a choice
+ // on the course select of whose ghost to race. See profile_ghosts.h.
+ 
+ #include "profile_ghosts.h"
+@@ -133,47 +133,16 @@ std::string TimeText(uint32_t cs) {
+ 
+ } // namespace
+ 
+-extern "C" void profile_ghost_capture(const u32* inputs, s32 count, s32 character) {
+-    sCaptured.clear();
+-    sPendingTime = 0;
+-    if (inputs == nullptr || count <= 0 || !SinglePlayerTrial()) {
+-        return;
+-    }
+-    count = std::min<s32>(count, (s32) kMaxEntries);
+-    sCaptured.assign(inputs, inputs + count);
+-    sCapturedCharacter = (uint32_t) character & 7;
+-    sCapturedTrack = Leaderboard::CurrentTrack();
+-}
+-
+-static s32 SavePending(bool any);
+-
+-extern "C" void profile_ghost_commit(u32 timeCs) {
+-    // Saved at once: the profile's ghost for this course, unless its saved
+-    // one is faster. SAVE GHOST on the results menu can still save any run.
+-    if (sCaptured.empty() || timeCs == 0 || sCapturedTrack.empty()) {
+-        sCaptured.clear();
+-        sPendingTime = 0;
+-        return;
+-    }
+-    sPendingTime = timeCs;
+-    SavePending(false);
+-}
+-
+-extern "C" s32 profile_ghost_has_pending(void) {
+-    return (!sCaptured.empty() && sPendingTime != 0 && !sCapturedTrack.empty()) ? 1 : 0;
+-}
+-
+-extern "C" s32 profile_ghost_save_pending(void) {
+-    return SavePending(true); // SAVE GHOST: this run, even if slower
+-}
+-
+-static s32 SavePending(bool any) {
+-    if (!profile_ghost_has_pending()) {
++// Writes `inputs` as `profile`'s ghost for `track`. Unless `any`, a ghost
++// already saved there that is as fast or faster is kept. 1 = saved, 2 = a
++// faster ghost is already saved, 3 = this run is already saved, 0 = error.
++static s32 WriteGhost(const std::string& profile, const std::string& track, const uint32_t* inputs, size_t count,
++                      uint32_t character, uint32_t timeCs, bool any) {
++    if (inputs == nullptr || count == 0 || track.empty() || timeCs == 0) {
+         return 0;
+     }
+-    uint32_t timeCs = sPendingTime;
+-    std::string profile = Leaderboard::CleanName(roster_name(0));
+-    fs::path dir = TrackDir(sCapturedTrack);
++    count = std::min(count, kMaxEntries);
++    fs::path dir = TrackDir(track);
+     fs::path path = dir / (Safe(profile) + ".ghost");
+     Header old;
+     bool have = ReadHeader(path, old) && old.timeCs != 0;
+@@ -181,21 +150,21 @@ static s32 SavePending(bool any) {
+         return 3; // this run is already saved
+     }
+     if (have && old.timeCs < timeCs && !any) {
+-        return 2; // this profile already has a faster ghost here: keep it
++        return 2; // a faster ghost is already saved here: keep it
+     }
+     std::error_code ec;
+     fs::create_directories(dir, ec);
+     Header h;
+-    h.character = sCapturedCharacter;
++    h.character = character & 7;
+     h.timeCs = timeCs;
+-    h.count = (uint32_t) sCaptured.size();
++    h.count = (uint32_t) count;
+     std::strncpy(h.name, profile.c_str(), kNameBytes - 1);
+     fs::path tmp = path;
+     tmp += ".tmp";
+     {
+         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+         out.write(reinterpret_cast<const char*>(&h), sizeof(h));
+-        out.write(reinterpret_cast<const char*>(sCaptured.data()), sCaptured.size() * sizeof(uint32_t));
++        out.write(reinterpret_cast<const char*>(inputs), count * sizeof(uint32_t));
+         if (!out) {
+             SPDLOG_WARN("[Ghosts] Could not write {}", tmp.string());
+             return 0;
+@@ -206,13 +175,72 @@ static s32 SavePending(bool any) {
+         fs::remove(path, ec);
+         fs::rename(tmp, path, ec);
+         if (ec) {
++            SPDLOG_WARN("[Ghosts] Could not save {}", path.string());
+             return 0;
+         }
+     }
++    SPDLOG_INFO("[Ghosts] Saved {}'s ghost for {} ({})", profile, track, TimeText(timeCs));
+     sListTrack.clear(); // the course select reads the folder again
+     return 1;
+ }
+ 
++static s32 SavePending(bool any) {
++    if (!profile_ghost_has_pending()) {
++        return 0;
++    }
++    return WriteGhost(Leaderboard::CleanName(roster_name(0)), sCapturedTrack, sCaptured.data(), sCaptured.size(),
++                      sCapturedCharacter, sPendingTime, any);
++}
++
++// The run and its time arrive in either order (the time can be in a frame
++// before the run is captured): the ghost is saved once both are in.
++extern "C" void profile_ghost_capture(const u32* inputs, s32 count, s32 character) {
++    sCaptured.clear();
++    if (inputs == nullptr) {
++        sPendingTime = 0; // a new race
++        return;
++    }
++    if (count <= 0 || !SinglePlayerTrial()) {
++        return;
++    }
++    count = std::min<s32>(count, (s32) kMaxEntries);
++    sCaptured.assign(inputs, inputs + count);
++    sCapturedCharacter = (uint32_t) character & 7;
++    sCapturedTrack = Leaderboard::CurrentTrack();
++    if (sPendingTime != 0) {
++        SavePending(false);
++    }
++}
++
++extern "C" void profile_ghost_commit(u32 timeCs) {
++    // Saved at once: the profile's ghost for this course, unless its saved
++    // one is faster. SAVE GHOST on the results menu can still save any run.
++    if (timeCs == 0) {
++        return;
++    }
++    sPendingTime = timeCs;
++    if (!sCaptured.empty()) {
++        SavePending(false);
++    }
++}
++
++extern "C" s32 profile_ghost_has_pending(void) {
++    return (!sCaptured.empty() && sPendingTime != 0 && !sCapturedTrack.empty()) ? 1 : 0;
++}
++
++extern "C" s32 profile_ghost_save_pending(void) {
++    return SavePending(true); // SAVE GHOST: this run, even if slower
++}
++
++extern "C" void profile_ghost_save_run(const char* profile, const u32* inputs, s32 count, s32 character,
++                                       u32 timeCs) {
++    if (profile == nullptr || count <= 0) {
++        return;
++    }
++    WriteGhost(Leaderboard::CleanName(profile), Leaderboard::CurrentTrack(), inputs, (size_t) count,
++               (uint32_t) character, timeCs, false);
++}
++
+ extern "C" void profile_ghost_arm(void) {
+     sArmed = SinglePlayerTrial();
+ }
+diff --git a/src/port/profiles/profile_ghosts.h b/src/port/profiles/profile_ghosts.h
+index bab175f96..787308946 100644
+--- a/src/port/profiles/profile_ghosts.h
++++ b/src/port/profiles/profile_ghosts.h
+@@ -1,9 +1,12 @@
+ #ifndef SPAGHETTI_PROFILE_GHOSTS_H
+ #define SPAGHETTI_PROFILE_GHOSTS_H
+ 
+-// Time Trial ghosts per profile, one per course. After a single-player Time
+-// Trial, SAVE GHOST asks to confirm and keeps the run as the profile's ghost
+-// for that course unless the profile's old one is faster (ghosts/<course>/<profile>.ghost next to the game). On the course
++// Time Trial ghosts per profile, one per course (ghosts/<course>/<profile>.ghost
++// next to the game). After every Time Trial, 1 to 8 players, each run is saved
++// by itself as the driver's ghost for the course when they have none there yet
++// or it is faster; a faster saved ghost is never replaced. After a
++// single-player Time Trial, SAVE GHOST asks to confirm and keeps the run even
++// if it is slower. On the course
+ // select, Left/Right under the course picture picks whose ghost to race
+ // (your own by default, or NONE).
+ 
+@@ -17,8 +20,9 @@ extern "C" {
+ // The run just driven, taken when the last lap starts (inputs as recorded by
+ // replays.c), and the character driven.
+ void profile_ghost_capture(const u32* inputs, s32 count, s32 character);
+-// The final time is in (centiseconds): keep the captured run until SAVE
+-// GHOST is confirmed (or the next race starts).
++// The final time is in (centiseconds). Once the run and the time are both in
++// (either order), the run is saved if it is the profile's fastest here; it is
++// kept for SAVE GHOST until the next race starts.
+ void profile_ghost_commit(u32 timeCs);
+ // 1 = the run just finished can be saved.
+ s32 profile_ghost_has_pending(void);
+@@ -26,6 +30,9 @@ s32 profile_ghost_has_pending(void);
+ // course (even if slower than the old one), 3 = already saved, 0 = could not
+ // be saved. (Faster runs are saved by themselves when the time is in.)
+ s32 profile_ghost_save_pending(void);
++// TIME TRIAL, 2-8 players: a player finished. Their run is saved as
++// `profile`'s ghost for this course unless a faster one is already saved.
++void profile_ghost_save_run(const char* profile, const u32* inputs, s32 count, s32 character, u32 timeCs);
+ // The course select started a race: race the chosen ghost.
+ void profile_ghost_arm(void);
+ // At race start, once after the course select: 1 = `buffer` holds the chosen
+diff --git a/src/racing/race_logic.c b/src/racing/race_logic.c
+index 804d7f3d7..067588ec7 100644
+--- a/src/racing/race_logic.c
++++ b/src/racing/race_logic.c
+@@ -578,6 +578,8 @@ void func_8028EF28(void) {
+                         D_802BA048 = 1;
+                     }
+                     if (couch_ghost_race()) {
++                        // Their run is kept as their profile's ghost if it's their fastest here.
++                        replays_couch_finished(i, (u32) (gTimePlayerLastTouchedFinishLine[i] * 100.0f));
+                         // TIME TRIAL, 2-8 players: over once everyone is home.
+                         if (couch_timetrial_finished(i, (u32) (gTimePlayerLastTouchedFinishLine[i] * 100.0f))) {
+                             gRaceState = RACE_CALCULATE_RANKS;
+diff --git a/src/replays.c b/src/replays.c
+index 2a42cbb0a..fea58f5c1 100644
+--- a/src/replays.c
++++ b/src/replays.c
+@@ -18,6 +18,7 @@
+ #include "port/Game.h"
+ #include "courses/staff_ghost_data.h"
+ #include "port/profiles/profile_ghosts.h"
++#include "port/netplay/netrace.h"
+ 
+ u8* sReplayGhostBuffer;
+ size_t sReplayGhostBufferSize;
+@@ -44,6 +45,15 @@ static s16 sPlayerInputIdx;
+ static s32 sReplayOverflow;
+ static u32* sPlayerInputs;
+ 
++// TIME TRIAL with 2-8 players: every player's run is recorded the same way as
++// the 1-player one, and saved as their profile's ghost when they finish (if
++// they have no ghost on the course yet or it is faster than the saved one).
++#define COUCH_GHOST_PLAYERS 8
++#define COUCH_GHOST_ENTRIES 0x1000
++static u32 sCouchInputs[COUCH_GHOST_PLAYERS][COUCH_GHOST_ENTRIES];
++static s16 sCouchInputIdx[COUCH_GHOST_PLAYERS];
++static u8 sCouchRecState[COUCH_GHOST_PLAYERS]; // 0 recording, 1 too long, 2 done
++
+ uintptr_t staff_ghost_track_ptr;
+ StaffGhost* D_80162DC4;
+ s32 D_80162DC8;
+@@ -183,6 +193,7 @@ void func_80005310(void) {
+         staff_ghost_track_ptr = (uintptr_t) GetTrack();
+         profile_ghost_capture(NULL, 0, 0); // nothing captured for this race yet
+         sReplayOverflow = 0;
++        replays_couch_reset();
+         if (gActiveScreenMode == SCREEN_MODE_1P && D_8015F890 != 1) {
+             // The ghost picked on the course select (a profile's best run here).
+             s32 ghostCharacter;
+@@ -499,6 +510,84 @@ void save_player_replay(void) {
+     }
+ }
+ 
++void replays_couch_reset(void) {
++    s32 k;
++    for (k = 0; k < COUCH_GHOST_PLAYERS; k++) {
++        sCouchInputs[k][0] = (u32) -1;
++        sCouchInputIdx[k] = 0;
++        sCouchRecState[k] = 0;
++    }
++}
++
++// One frame of one player's inputs, packed like save_player_replay().
++static void couch_record_player(s32 k, struct Controller* controller) {
++    u32* buf = sCouchInputs[k];
++    u16 buttons;
++    u32 inputs = 0;
++    u32 prev;
++    if (sCouchInputIdx[k] >= COUCH_GHOST_ENTRIES - 1) {
++        sCouchRecState[k] = 1; // too long to keep
++        return;
++    }
++    buttons = controller->button;
++    if (buttons & A_BUTTON) {
++        inputs |= REPLAY_A_BUTTON;
++    }
++    if (buttons & B_BUTTON) {
++        inputs |= REPLAY_B_BUTTON;
++    }
++    if (buttons & Z_TRIG) {
++        inputs |= REPLAY_Z_TRIG;
++    }
++    if (buttons & R_TRIG) {
++        inputs |= REPLAY_R_TRIG;
++    }
++    inputs |= ((u32) controller->rawStickX) & 0xFF;
++    inputs |= (((u32) controller->rawStickY) & 0xFF) << 8;
++    prev = buf[sCouchInputIdx[k]];
++    if (buf[0] == (u32) -1) {
++        buf[sCouchInputIdx[k]] = inputs;
++    } else if ((prev & REPLAY_CLEAR_FRAME_COUNTER) == inputs) {
++        if ((prev & REPLAY_FRAME_COUNTER) == REPLAY_FRAME_COUNTER) {
++            sCouchInputIdx[k]++;
++            buf[sCouchInputIdx[k]] = inputs;
++        } else {
++            buf[sCouchInputIdx[k]] = prev + REPLAY_FRAME_INCREMENT;
++        }
++    } else {
++        sCouchInputIdx[k]++;
++        buf[sCouchInputIdx[k]] = inputs;
++    }
++}
++
++static void couch_record_frame(void) {
++    s32 k;
++    s32 count = couch_player_count();
++    if (netrace_active()) {
++        return; // LAN: no ghosts
++    }
++    for (k = 0; k < count && k < COUCH_GHOST_PLAYERS; k++) {
++        Player* player = &gPlayers[k];
++        if (sCouchRecState[k] != 0 || !(player->type & PLAYER_EXISTS) || !(player->type & PLAYER_HUMAN) ||
++            (player->type & PLAYER_CINEMATIC_MODE) || couch_player_retired(k)) {
++            continue;
++        }
++        couch_record_player(k, get_player_controller(k));
++    }
++}
++
++void replays_couch_finished(s32 playerId, u32 timeCs) {
++    if (playerId < 0 || playerId >= COUCH_GHOST_PLAYERS || sCouchRecState[playerId] != 0 || netrace_active()) {
++        return;
++    }
++    sCouchRecState[playerId] = 2;
++    if (sCouchInputs[playerId][0] == (u32) -1) {
++        return; // nothing recorded
++    }
++    profile_ghost_save_run(couch_player_name(playerId), sCouchInputs[playerId], sCouchInputIdx[playerId] + 1,
++                           gPlayers[playerId].characterId, timeCs);
++}
++
+ // sets player to AI? (unconfirmed)
+ void func_80005AE8(Player* ply) {
+     if (((ply->type & PLAYER_INVISIBLE_OR_BOMB) != 0) && (ply != gPlayerOne)) {
+@@ -508,7 +597,10 @@ void func_80005AE8(Player* ply) {
+ 
+ void func_80005B18(void) {
+     if (couch_ghost_race()) {
+-        return; // TIME TRIAL with 2-8 players: no ghost recording or playback
++        // TIME TRIAL with 2-8 players: no ghost playback; every player's run
++        // is recorded for their profile's ghost.
++        couch_record_frame();
++        return;
+     }
+     if (gModeSelection == TIME_TRIALS) {
+         if ((gLapCountByPlayerId[0] == 3) && (D_80162DDC == 0) && (gPostTimeTrialReplayCannotSave != 1)) {
+diff --git a/src/replays.h b/src/replays.h
+index 24de2fba9..f337f1616 100644
+--- a/src/replays.h
++++ b/src/replays.h
+@@ -43,4 +43,9 @@ extern u8* sReplayGhostBuffer;
+ extern size_t sReplayGhostBufferSize;
+ extern u32* sPlayerGhostReplay;
+ 
++// TIME TRIAL, 2-8 players: start recording every player's run; a player
++// finished (their run is saved as their profile's ghost if it's their fastest).
++void replays_couch_reset(void);
++void replays_couch_finished(s32 playerId, u32 timeCs);
++
+ #endif /* REPLAYS_H */
+-- 
+2.43.0
+

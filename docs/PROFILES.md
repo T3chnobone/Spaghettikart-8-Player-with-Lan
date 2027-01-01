@@ -35,14 +35,15 @@
   1 player no extra board is shown: the game's own BEST RECORDS panel is
   used, and the time is still saved under the profile. The boards use the
   game's records style: black background, yellow headings, green times.
-- TIME TRIAL ghosts (1 player): after every run the best race time and best
-  lap are saved, and the run is kept as the profile's ghost for that course
-  when it beats their own best. SAVE GHOST on the results menu asks "SAVE YOUR
+- TIME TRIAL ghosts: after every run, with 1 to 8 players, each driver's run
+  is saved by itself as their profile's ghost for that course when they have
+  no ghost there yet or the run beats it. A faster saved ghost is never
+  replaced. With 1 player, SAVE GHOST on the results menu asks "SAVE YOUR
   GHOST FOR <course>?" (QUIT / SAVE) and keeps that run as the profile's ghost
   there, even a slower one (one ghost per profile per course, every course). On the course
   select, Left/Right under the course picture picks whose ghost to race: any
   profile's best, or NONE. Ghosts are kept in the ghosts folder next to
-  Spaghettify.exe.
+  Spaghettify.exe. (Ghosts are not saved in a LAN game.)
 - After a Time Trial the game's records panel shows only the course record
   and the best lap, each with the profile name of who set it.
 - The course select's BEST RECORDS and BEST LAP show the profile name of who
