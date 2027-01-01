@@ -1,0 +1,98 @@
+From c5c2b4a79e58766a3a3b130aa303b6a7fd7e78ea Mon Sep 17 00:00:00 2001
+From: T3chnobone <98963290+T3chnobone@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 22:51:35 +0000
+Subject: [PATCH] DATA screen: show the left neighbour's picture on widescreen
+ windows
+
+The DATA carousel dimmed and cropped its neighbour pictures with
+draw_box_wide, which stretches x = 0 and x = 320 to the window's edges.
+Its 'black out x < 0' box therefore ran from the window's left edge to
+x = 53 on a 16:9 window and hid all but a sliver of the left picture,
+while the matching right box (x >= 320) was skipped altogether.
+
+Dim each neighbour over its own rectangle with a new draw_box_screen,
+which fills in plain 320x240 units and may reach past the 4:3 edges.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Qq7B1vSEdHhtJgef6fKfXi
+---
+ src/menu_items.c                         | 21 +++++++++++++++++++++
+ src/menu_items.h                         |  1 +
+ src/port/leaderboard/LeaderboardGame.cpp | 16 +++++++++-------
+ 3 files changed, 31 insertions(+), 7 deletions(-)
+
+diff --git a/src/menu_items.c b/src/menu_items.c
+index 366757a06..0be246e39 100644
+--- a/src/menu_items.c
++++ b/src/menu_items.c
+@@ -3601,6 +3601,27 @@ Gfx* draw_box_wide(Gfx* displayListHead, s32 ulx, s32 uly, s32 lrx, s32 lry, u32
+ }
+ 
+ // Time trials race data cannot be saved for ghost box and time trials replay box
++// A box in plain 320x240 screen units that may reach past the 4:3 edges
++// (x < 0 or x > 320) on a widescreen window, unlike draw_box (clamped to
++// 0-320) and draw_box_wide (0 and 320 stretched to the window's edges).
++Gfx* draw_box_screen(Gfx* displayListHead, s32 ulx, s32 uly, s32 lrx, s32 lry, u32 red, u32 green, u32 blue,
++                     u32 alpha) {
++    if (lrx < ulx) {
++        swap_values(&ulx, &lrx);
++    }
++    if (lry < uly) {
++        swap_values(&uly, &lry);
++    }
++    if (ulx == lrx || uly == lry) {
++        return displayListHead;
++    }
++    gSPDisplayList(displayListHead++, D_02008008);
++    gDPSetPrimColor(displayListHead++, 0, 0, red & 0xFF, green & 0xFF, blue & 0xFF, alpha & 0xFF);
++    gDPFillWideRectangle(displayListHead++, ulx, uly, lrx, lry);
++    gDPPipeSync(displayListHead++);
++    return displayListHead;
++}
++
+ Gfx* draw_box_wide_right(Gfx* displayListHead, s32 ulx, s32 uly, s32 lrx, s32 lry, u32 red, u32 green, u32 blue,
+                          u32 alpha) {
+     red &= 0xFF;
+diff --git a/src/menu_items.h b/src/menu_items.h
+index a8f98df2d..cde5e46ee 100644
+--- a/src/menu_items.h
++++ b/src/menu_items.h
+@@ -424,6 +424,7 @@ Gfx* func_800987D0(Gfx*, u32, u32, u32, u32, s32, s32, u8*, u32, s32);
+ Gfx* draw_box_fill(Gfx*, s32, s32, s32, s32, s32, s32, s32, s32);
+ Gfx* draw_box(Gfx*, s32, s32, s32, s32, u32, u32, u32, u32);
+ Gfx* draw_box_wide(Gfx*, s32, s32, s32, s32, u32, u32, u32, u32);
++Gfx* draw_box_screen(Gfx*, s32, s32, s32, s32, u32, u32, u32, u32);
+ Gfx* func_80098FC8(Gfx*, s32, s32, s32, s32);
+ void clear_menu_textures(void);
+ void load_menu_img(MenuTexture*);
+diff --git a/src/port/leaderboard/LeaderboardGame.cpp b/src/port/leaderboard/LeaderboardGame.cpp
+index 761863b1d..93a05218d 100644
+--- a/src/port/leaderboard/LeaderboardGame.cpp
++++ b/src/port/leaderboard/LeaderboardGame.cpp
+@@ -674,14 +674,16 @@ static void RenderDataMenu() {
+     const Board* board = GetStore().Get(track);
+     gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 320, 240, 0, 0, 0, 255);
+ 
+-    // The neighbours, dimmed, at the edges.
++    // The neighbours, dimmed, at the edges: half of each on a 4:3 screen,
++    // more of both on a widescreen one. The dimming is drawn in plain screen
++    // units (draw_box_wide stretches x = 0 to the window's left edge, so its
++    // "black out x < 0" box covered most of the left picture).
+     const int nw = 112, nh = nw * 78 / 128, ny = 46;
+-    render_data_track_picture_scaled((cur + 15) % 16, -56, ny, nw);
+-    render_data_track_picture_scaled((cur + 1) % 16, 264, ny, nw);
+-    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, ny, 74, ny + nh, 0, 0, 0, 175);
+-    gDisplayListHead = draw_box_wide(gDisplayListHead, 246, ny, 320, ny + nh, 0, 0, 0, 175);
+-    gDisplayListHead = draw_box_wide(gDisplayListHead, -200, ny, 0, ny + nh, 0, 0, 0, 255);
+-    gDisplayListHead = draw_box_wide(gDisplayListHead, 320, ny, 520, ny + nh, 0, 0, 0, 255);
++    const int lx = -56, rx = 264;
++    render_data_track_picture_scaled((cur + 15) % 16, lx, ny, nw);
++    render_data_track_picture_scaled((cur + 1) % 16, rx, ny, nw);
++    gDisplayListHead = draw_box_screen(gDisplayListHead, lx, ny, lx + nw, ny + nh, 0, 0, 0, 175);
++    gDisplayListHead = draw_box_screen(gDisplayListHead, rx, ny, rx + nw, ny + nh, 0, 0, 0, 175);
+ 
+     // The card.
+     const int cx0 = 75, cw = 170, ch = cw * 78 / 128, top = 22;
+-- 
+2.43.0
+

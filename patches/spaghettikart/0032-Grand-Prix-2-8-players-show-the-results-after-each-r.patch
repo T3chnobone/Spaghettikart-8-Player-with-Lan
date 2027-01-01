@@ -1,0 +1,115 @@
+From f1f71d3129bfe2b2d029f48dc7f7994b6b1b8a30 Mon Sep 17 00:00:00 2001
+From: T3chnobone <98963290+T3chnobone@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 21:11:02 +0000
+Subject: [PATCH] Grand Prix, 2-8 players: show the results after each race
+
+After a Grand Prix race with two or more joined players nothing came up:
+the karts drove on by themselves and the game never moved on.
+
+The stock results start by shrinking screen 1 a couple of pixels per game
+tick until it is half height. With 2-8 players every player's view is
+drawn full size into its own framebuffer each frame, which put screen 1
+back to full size every frame, so the shrink never finished and the
+results, points and next-race steps never started.
+
+When the Grand Prix results begin, the per-player views now hand over to
+the one 1P screen (as in a 1P Grand Prix), and come back when the next
+race is set up. The wait for the last finishers (45 s at most) also
+starts afresh each race; it was never reset, so from the second race on
+it could cut a slower player's race short.
+
+1P Grand Prix, VS, Battle and Time Trial don't take this path.
+---
+ src/code_800029B0.c                   | 4 ++++
+ src/port/localplay/localplay.h        | 5 +++++
+ src/port/localplay/localplay_render.c | 9 +++++++++
+ src/racing/race_logic.c               | 9 +++++++++
+ 4 files changed, 27 insertions(+)
+
+diff --git a/src/code_800029B0.c b/src/code_800029B0.c
+index 3cc9b8708..7f9830bbc 100644
+--- a/src/code_800029B0.c
++++ b/src/code_800029B0.c
+@@ -1,4 +1,6 @@
+ #include "port/couch/couch.h"
++#include "port/localplay/localplay.h"
++#include "port/netplay/netrace.h"
+ #include <libultraship.h>
+ #include <macros.h>
+ #include <mk64.h>
+@@ -196,6 +198,8 @@ void setup_race(void) {
+ 
+     gPlayerCountSelection1 = gPlayerCount;
+     couch_on_setup_race(); // Couch Party: an all-human 1P-screen VS race or Battle
++    localplay_suspend_views(false); // every player's view again (see race_logic.c)
++    netrace_reset_finish_timer();   // the wait for the last finishers starts afresh
+     // One player always races on one full screen. The split-screen mode can be
+     // left over from a Couch Party / multi-player menu (for example after the
+     // others left on the main menu and OK was pressed again), which drew a
+diff --git a/src/port/localplay/localplay.h b/src/port/localplay/localplay.h
+index a646d550b..febcb35be 100644
+--- a/src/port/localplay/localplay.h
++++ b/src/port/localplay/localplay.h
+@@ -20,6 +20,11 @@ extern float gLocalViewAspectOverride;
+ 
+ // True while a local multi-view race is on screen.
+ bool localplay_views_active(void);
++// Grand Prix with 2-8 players: the stock end-of-race results resize screen 1,
++// which the per-player views would put back to full size every frame, so the
++// results never came up. While suspended the race is drawn on the one 1P
++// screen. Cleared when the next race is set up.
++void localplay_suspend_views(bool suspend);
+ // Battles: where the one shared minimap goes, per display (fractions of the window).
+ int localplay_map_spots(int count, float* fx, float* fy, int max);
+ // Only spare grid cells (no view there), one per display at most.
+diff --git a/src/port/localplay/localplay_render.c b/src/port/localplay/localplay_render.c
+index e1fe5e599..9df5fe68e 100644
+--- a/src/port/localplay/localplay_render.c
++++ b/src/port/localplay/localplay_render.c
+@@ -33,7 +33,16 @@ static s32 sViewFb[NETRACE_MAX_HUMANS] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+ static u32 sViewFbW[NETRACE_MAX_HUMANS];
+ static u32 sViewFbH[NETRACE_MAX_HUMANS];
+ 
++static bool sViewsSuspended = false;
++
++void localplay_suspend_views(bool suspend) {
++    sViewsSuspended = suspend;
++}
++
+ bool localplay_views_active(void) {
++    if (sViewsSuspended) {
++        return false;
++    }
+     return gNetLocalViews && netrace_active() && (gGamestate == RACING) && (gNetHumanCount > 1);
+ }
+ 
+diff --git a/src/racing/race_logic.c b/src/racing/race_logic.c
+index c9f27c6a9..804d7f3d7 100644
+--- a/src/racing/race_logic.c
++++ b/src/racing/race_logic.c
+@@ -1,6 +1,7 @@
+ #include "port/couch/couch.h"
+ #include <libultraship.h>
+ #include "port/netplay/netrace.h"
++#include "port/localplay/localplay.h"
+ #include "port/leaderboard/leaderboard_game.h"
+ #include <stdio.h>
+ #include <macros.h>
+@@ -1103,6 +1104,14 @@ void func_8028FCBC(void) {
+             } else {
+                 switch (gModeSelection) {
+                     case GRAND_PRIX:
++                        if (localplay_views_active()) {
++                            // GRAND PRIX, 2-8 players: the results below shrink
++                            // screen 1 step by step, but every player's view is
++                            // redrawn full size each frame, so they never got
++                            // past the first step and nothing came up. Show the
++                            // results on the 1P screen, as in a 1P Grand Prix.
++                            localplay_suspend_views(true);
++                        }
+                         if (D_80150120 != 0) {
+                             func_8028E678();
+                         } else if (gScreenModeSelection == SCREEN_MODE_1P) {
+-- 
+2.43.0
+
