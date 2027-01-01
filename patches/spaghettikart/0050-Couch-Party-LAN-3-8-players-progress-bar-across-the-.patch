@@ -1,0 +1,283 @@
+From aca930e388f6d54b6a185c77a49ac9abce976599 Mon Sep 17 00:00:00 2001
+From: x <x@x>
+Date: Tue, 15 Dec 2026 23:46:01 +0000
+Subject: [PATCH] Couch Party / LAN / 3-8 players: progress bar across the
+ whole width of each display
+
+Instead of the spare cell, the race progress bar runs across the whole
+width of the window again, on the split between the rows, for 3-8 views
+(5 players too). When the views span several monitors, each display gets
+its own bar across its width, on the split between that display's rows.
+The course map stays in the spare cell. localplay_display_areas() gives
+the displays as parts of the window.
+---
+ src/port/localplay/localplay.cpp      |  28 ++++-
+ src/port/localplay/localplay.h        |   2 +
+ src/port/localplay/localplay_render.c | 150 +++++++++++++-------------
+ 3 files changed, 101 insertions(+), 79 deletions(-)
+
+diff --git a/src/port/localplay/localplay.cpp b/src/port/localplay/localplay.cpp
+index 921c9293c..76180daef 100644
+--- a/src/port/localplay/localplay.cpp
++++ b/src/port/localplay/localplay.cpp
+@@ -298,9 +298,10 @@ extern "C" int localplay_get_layout(int count, LPRect* out) {
+ // end of the line between them, so it covers as little of anyone as it can.
+ static bool sEmptyCellsOnly = false;
+ 
+-extern "C" int localplay_map_spots(int count, float* fx, float* fy, int max) {
++// The displays the views are spread over, as parts of the window (0-1); the
++// whole window when it isn't spanning several monitors.
++static std::vector<LocalPlay::Rect> DisplayAreas() {
+     using namespace LocalPlay;
+-    std::vector<Rect> views = CurrentLayout(count);
+     std::vector<Rect> areas;
+     if (sSpan.applied && sSpan.window.Width() > 0 && sSpan.window.Height() > 0) {
+         float ww = (float) sSpan.window.Width(), wh = (float) sSpan.window.Height();
+@@ -321,6 +322,29 @@ extern "C" int localplay_map_spots(int count, float* fx, float* fy, int max) {
+     if (areas.empty()) {
+         areas.push_back({ 0.0f, 0.0f, 1.0f, 1.0f });
+     }
++    return areas;
++}
++
++extern "C" int localplay_display_areas(float* x, float* y, float* w, float* h, int max) {
++    std::vector<LocalPlay::Rect> areas = DisplayAreas();
++    int n = 0;
++    for (const LocalPlay::Rect& a : areas) {
++        if (n >= max) {
++            break;
++        }
++        x[n] = a.x;
++        y[n] = a.y;
++        w[n] = a.w;
++        h[n] = a.h;
++        n++;
++    }
++    return n;
++}
++
++extern "C" int localplay_map_spots(int count, float* fx, float* fy, int max) {
++    using namespace LocalPlay;
++    std::vector<Rect> views = CurrentLayout(count);
++    std::vector<Rect> areas = DisplayAreas();
+     auto inside = [](const Rect& r, float x, float y) {
+         return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+     };
+diff --git a/src/port/localplay/localplay.h b/src/port/localplay/localplay.h
+index febcb35be..7642444c4 100644
+--- a/src/port/localplay/localplay.h
++++ b/src/port/localplay/localplay.h
+@@ -29,6 +29,8 @@ void localplay_suspend_views(bool suspend);
+ int localplay_map_spots(int count, float* fx, float* fy, int max);
+ // Only spare grid cells (no view there), one per display at most.
+ int localplay_empty_cells(int count, float* fx, float* fy, int max);
++// The displays the views are spread over, as parts of the window (0-1).
++int localplay_display_areas(float* x, float* y, float* w, float* h, int max);
+ void localplay_capture_jumbotron(void* buffer); // TV screens: first player's view only
+ 
+ // Once per frame, before the game frame: applies settings, assigns gamepads,
+diff --git a/src/port/localplay/localplay_render.c b/src/port/localplay/localplay_render.c
+index 69c355089..f7fda4117 100644
+--- a/src/port/localplay/localplay_render.c
++++ b/src/port/localplay/localplay_render.c
+@@ -222,28 +222,6 @@ static bool spare_cell_map(s32 count) {
+     return (count > 2) && (gModeSelection != BATTLE) && (gHUDDisable == 0) && (gIsHUDVisible != 0) && !gDemoMode;
+ }
+ 
+-// The first spare grid cell (3, 5, 7 or 8-in-3-rows views), in N64 screen
+-// units that may reach past the 4:3 edges. False if every cell has a view.
+-static bool spare_cell_box(s32 count, const LPRect* view, s32* left, s32* top, s32* right, s32* bottom) {
+-    float fx[8], fy[8];
+-    float wide = SCREEN_HEIGHT * OTRGetAspectRatio();
+-    float x0 = (SCREEN_WIDTH - wide) * 0.5f;
+-
+-    if (localplay_empty_cells(count, fx, fy, 8) <= 0) {
+-        return false;
+-    }
+-    *left = (s32) (x0 + (fx[0] - view->w * 0.5f) * wide + 0.5f);
+-    *right = (s32) (x0 + (fx[0] + view->w * 0.5f) * wide + 0.5f);
+-    *top = (s32) ((fy[0] - view->h * 0.5f) * SCREEN_HEIGHT + 0.5f);
+-    *bottom = (s32) ((fy[0] + view->h * 0.5f) * SCREEN_HEIGHT + 0.5f);
+-    return (*right - *left) > 32;
+-}
+-
+-// With the progress bar in the spare cell, the course map sits at the cell's
+-// right end and the bar runs along the rest.
+-static bool sMapAtCellRight = false;
+-static float sCellHalfW = 0.0f;
+-
+ static void render_spare_cell_map(s32 count) {
+     float fx[8], fy[8];
+     s32 n = localplay_empty_cells(count, fx, fy, 8);
+@@ -258,12 +236,7 @@ static void render_spare_cell_map(s32 count) {
+     gSPDisplayList(gDisplayListHead++, D_0D0076F8);
+     gSPClearGeometryMode(gDisplayListHead++, G_ZBUFFER);
+     for (i = 0; i < n; i++) {
+-        float x = fx[i];
+-        if (sMapAtCellRight && (i == 0)) {
+-            // The cell's right end, minus half the map and a small margin.
+-            x = fx[i] + sCellHalfW - (CM_GetProps()->Minimap.Width * 0.5f + 6.0f) / wide;
+-        }
+-        CM_GetProps()->Minimap.Pos[0].X = (s32) (SCREEN_WIDTH - wide + x * wide);
++        CM_GetProps()->Minimap.Pos[0].X = (s32) (SCREEN_WIDTH - wide + fx[i] * wide);
+         CM_GetProps()->Minimap.Pos[0].Y = (s32) (fy[i] * SCREEN_HEIGHT);
+         func_8004EE54(0);
+         set_minimap_finishline_position(0);
+@@ -307,75 +280,99 @@ static bool split_progress_bar(s32 count) {
+            !gDemoMode;
+ }
+ 
+-static void render_split_progress(s32 count, const LPRect* rects) {
++// One bar: the thin dark line with a light core, then the portraits on it.
++static void draw_progress_line(s32 y, s32 left, s32 length) {
++    gDisplayListHead = draw_box_screen(gDisplayListHead, left, y - 2, left + length, y + 2, 0, 0, 0, 160);
++    gDisplayListHead = draw_box_screen(gDisplayListHead, left, y - 1, left + length, y + 1, 230, 230, 230, 220);
++    render_split_progress_bar_span(y, left, length);
++}
++
++// The horizontal split between views closest to the middle of the part of the
++// window from `top` to `top + height` (0-1), among views whose centre is in
++// the part from `left` to `left + width`; -1 if there is none.
++static float middle_split(s32 count, const LPRect* rects, float left, float top, float width, float height) {
+     float best = -1.0f;
+     float bestGap = 2.0f;
++    float mid = top + height * 0.5f;
+     s32 v;
+-    s32 y;
+ 
+-    // The horizontal split closest to the middle of the screen.
+     for (v = 0; v < count; v++) {
++        float cx = rects[v].x + rects[v].w * 0.5f;
++        float cy = rects[v].y + rects[v].h * 0.5f;
+         float edge = rects[v].y + rects[v].h;
+-        if ((edge > 0.05f) && (edge < 0.95f)) {
+-            float gap = fabsf(edge - 0.5f);
++        if ((cx < left) || (cx >= left + width) || (cy < top) || (cy >= top + height)) {
++            continue;
++        }
++        if ((edge > top + height * 0.05f) && (edge < top + height * 0.95f)) {
++            float gap = fabsf(edge - mid);
+             if (gap < bestGap) {
+                 bestGap = gap;
+                 best = edge;
+             }
+         }
+     }
+-    if (best < 0.0f) {
+-        best = 0.9f; // side by side only: along the bottom
++    return best;
++}
++
++static bool has_view_in(s32 count, const LPRect* rects, float left, float top, float width, float height) {
++    s32 v;
++    for (v = 0; v < count; v++) {
++        float cx = rects[v].x + rects[v].w * 0.5f;
++        float cy = rects[v].y + rects[v].h * 0.5f;
++        if ((cx >= left) && (cx < left + width) && (cy >= top) && (cy < top + height)) {
++            return true;
++        }
+     }
+-    y = (s32) (best * SCREEN_HEIGHT + 0.5f);
++    return false;
++}
++
++static void render_split_progress(s32 count, const LPRect* rects) {
++    float best;
++    s32 y;
++
+     func_80057C60();
+     gSPDisplayList(gDisplayListHead++, D_0D0076F8);
+     gSPClearGeometryMode(gDisplayListHead++, G_ZBUFFER);
+-    sMapAtCellRight = false;
+-    if (count >= 3) {
+-        s32 cl, ct, cr, cb;
+-        if (spare_cell_box(count, &rects[0], &cl, &ct, &cr, &cb)) {
+-            // A spare cell: the bar goes there (not along the middle line),
+-            // across the cell's middle, left of the course map.
+-            s32 mapW = spare_cell_map(count) ? CM_GetProps()->Minimap.Width : 0;
+-            s32 left = cl + 12;
+-            s32 length = (cr - 12 - (mapW > 0 ? mapW + 10 : 0)) - left;
+-
+-            if (length >= 48) {
+-                sMapAtCellRight = (mapW > 0);
+-                sCellHalfW = rects[0].w * 0.5f;
+-            } else {
+-                length = (cr - 12) - left; // too narrow beside the map: the whole cell
+-            }
+-            y = (ct + cb) / 2;
+-            gDisplayListHead = draw_box_screen(gDisplayListHead, left, y - 2, left + length, y + 2, 0, 0, 0, 160);
+-            gDisplayListHead =
+-                draw_box_screen(gDisplayListHead, left, y - 1, left + length, y + 1, 230, 230, 230, 220);
+-            render_split_progress_bar_span(y, left, length);
+-            return;
+-        }
+-    }
+     if (count == 2) {
+-        // The track: a thin dark line with a light core, start to finish.
++        // The stock 2-player bar on the split closest to the middle.
++        best = middle_split(count, rects, 0.0f, 0.0f, 1.0f, 1.0f);
++        if (best < 0.0f) {
++            best = 0.9f; // side by side only: along the bottom
++        }
++        y = (s32) (best * SCREEN_HEIGHT + 0.5f);
+         gDisplayListHead = draw_box(gDisplayListHead, 0x20, y - 2, 0x20 + 260, y + 2, 0, 0, 0, 160);
+         gDisplayListHead = draw_box(gDisplayListHead, 0x20, y - 1, 0x20 + 260, y + 1, 230, 230, 230, 220);
+         render_split_progress_bar(y);
+-    } else {
+-        // Edge to edge of the window (past the 4:3 area on a wide screen), with
+-        // room for half a portrait at each end, as the stock bar's ends are the
+-        // portraits' centres.
+-        s32 left = (s32) OTRGetDimensionFromLeftEdge(0.0f) + 12;
+-        s32 right = (s32) OTRGetDimensionFromRightEdge((f32) SCREEN_WIDTH) - 12;
+-        s32 length = right - left;
+-
+-        if (length < 64) {
+-            left = 0x20;
+-            length = 260;
++        return;
++    }
++    // 3-8 views: one bar across the whole width of each display the views are
++    // on (the whole window on one display), on the split between its rows of
++    // views. The ends leave room for half a portrait, as the stock bar's ends
++    // are the portraits' centres.
++    {
++        float ax[8], ay[8], aw[8], ah[8];
++        s32 n = localplay_display_areas(ax, ay, aw, ah, 8);
++        float wide = SCREEN_HEIGHT * OTRGetAspectRatio();
++        float x0 = (SCREEN_WIDTH - wide) * 0.5f; // the window's left edge, in N64 columns
++        s32 i;
++
++        for (i = 0; i < n; i++) {
++            s32 left, right;
++            if (!has_view_in(count, rects, ax[i], ay[i], aw[i], ah[i])) {
++                continue;
++            }
++            best = middle_split(count, rects, ax[i], ay[i], aw[i], ah[i]);
++            if (best < 0.0f) {
++                best = ay[i] + ah[i] * 0.9f; // one row only: along the bottom
++            }
++            y = (s32) (best * SCREEN_HEIGHT + 0.5f);
++            left = (s32) (x0 + ax[i] * wide + 0.5f) + 12;
++            right = (s32) (x0 + (ax[i] + aw[i]) * wide + 0.5f) - 12;
++            if (right - left < 64) {
++                continue;
++            }
++            draw_progress_line(y, left, right - left);
+         }
+-        gDisplayListHead = draw_box_screen(gDisplayListHead, left, y - 2, left + length, y + 2, 0, 0, 0, 160);
+-        gDisplayListHead =
+-            draw_box_screen(gDisplayListHead, left, y - 1, left + length, y + 1, 230, 230, 230, 220);
+-        render_split_progress_bar_span(y, left, length);
+     }
+ }
+ 
+@@ -622,6 +619,5 @@ void localplay_render_views(void) {
+     if (spare_cell_map(count)) {
+         render_spare_cell_map(count);
+     }
+-    sMapAtCellRight = false;
+     player_test_render();
+ }
+-- 
+2.43.0
+
