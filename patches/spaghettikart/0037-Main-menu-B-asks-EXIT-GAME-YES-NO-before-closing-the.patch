@@ -1,0 +1,144 @@
+From e4a6b9e700a199a61e864dafec6f91280af33d0f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 7 Dec 2026 16:14:35 +0000
+Subject: [PATCH] Main menu: B asks EXIT GAME? YES/NO before closing the game
+
+On the game select (the top of the main menu) B, the pad's right face
+button, used to log player 1 out. It now opens an EXIT GAME? panel:
+Left/Right picks YES or NO (the cursor starts on NO), A or START answers,
+B is NO. YES saves the settings and profiles and closes the game.
+---
+ src/port/profiles/Profiles.cpp | 70 +++++++++++++++++++++++++++++++++-
+ 1 file changed, 68 insertions(+), 2 deletions(-)
+
+diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
+index b8473594f..e56906811 100644
+--- a/src/port/profiles/Profiles.cpp
++++ b/src/port/profiles/Profiles.cpp
+@@ -209,6 +209,11 @@ struct VideoPanel {
+     bool waitRelease = false;
+ } sVideo;
+ constexpr int kVideoRows = 7;
++// EXIT GAME?: B on the game select asks before the game closes.
++struct ExitPrompt {
++    bool open = false;
++    bool yes = false; // the cursor starts on NO
++} sExit;
+ const float kResolutions[] = { 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f };
+ const int kMsaa[] = { 1, 2, 4, 8 };
+ 
+@@ -952,6 +957,32 @@ bool OptionsInput(OSContPad& pad, const PadEdge& e) {
+     return false;
+ }
+ 
++// EXIT GAME?: Left/Right (or Up/Down) picks YES or NO, A or START answers,
++// B is NO.
++void ExitInput(Slot& m, const PadEdge& e) {
++    if (e.stepX != 0 || e.stepY != 0) {
++        sExit.yes = !sExit.yes;
++        play_sound2(SOUND_MENU_CURSOR_MOVE);
++    }
++    if ((e.pressed & (A_BUTTON | START_BUTTON)) && sExit.yes) {
++        play_sound2(SOUND_MENU_OK_CLICKED);
++        sExit.open = false;
++        CVarSave();
++        SaveProfiles();
++        auto window = GameWindow();
++        if (window) {
++            window->Close();
++        }
++        m.waitRelease = true;
++        return;
++    }
++    if ((e.pressed & B_BUTTON) || (e.pressed & (A_BUTTON | START_BUTTON))) {
++        sExit.open = false;
++        m.waitRelease = true; // the A / B that answered doesn't reach the menu
++        play_sound2(SOUND_MENU_GO_BACK);
++    }
++}
++
+ // Joining, leaving and profiles on the main menu. Leaves the menu player's
+ // controller in port 1 and mutes the rest.
+ void MainMenuInput(OSContPad* pads) {
+@@ -993,7 +1024,7 @@ void MainMenuInput(OSContPad* pads) {
+         }
+     }
+     // New players.
+-    if (!faded && !sKb.open && !sPage.open) {
++    if (!faded && !sKb.open && !sPage.open && !sExit.open) {
+         const uint16_t kJoinButtons = A_BUTTON | START_BUTTON | Z_TRIG | L_TRIG | R_TRIG | U_CBUTTONS | D_CBUTTONS |
+                                       L_CBUTTONS | R_CBUTTONS;
+         for (int port = 0; port < MAXCONTROLLERS; port++) {
+@@ -1010,6 +1041,10 @@ void MainMenuInput(OSContPad* pads) {
+         if (s.port < 0 || k == menu) {
+             continue;
+         }
++        if (sExit.open) {
++            s.waitRelease = true; // EXIT GAME? is up: only the menu player answers it
++            continue;
++        }
+         const PadEdge& e = sEdges[s.port];
+         if (s.waitRelease) {
+             if (Idle(raw[s.port])) {
+@@ -1042,6 +1077,14 @@ void MainMenuInput(OSContPad* pads) {
+     Slot& m = sSlots[menu];
+     OSContPad pad = raw[m.port];
+     const PadEdge& e = sEdges[m.port];
++    if (sExit.open) {
++        if (!topLevel || faded) {
++            sExit.open = false;
++        } else {
++            ExitInput(m, e);
++            return;
++        }
++    }
+     if (ProfileScreensInput(pad, e)) {
+         return;
+     }
+@@ -1068,7 +1111,10 @@ void MainMenuInput(OSContPad* pads) {
+         return;
+     }
+     if (!faded && topLevel && (e.pressed & B_BUTTON)) {
+-        Leave(menu); // B on the game select: player 1 logs out
++        // B on the game select: EXIT GAME? (YES closes the game, NO stays).
++        sExit = ExitPrompt{};
++        sExit.open = true;
++        play_sound2(SOUND_MENU_SELECT);
+         return;
+     }
+     // C-Left / C-Right: player 1 picks another profile (START settles it).
+@@ -1455,6 +1501,23 @@ void RenderPage() {
+                  TEXT_YELLOW, 0.42f);
+ }
+ 
++void RenderExit() {
++    gDisplayListHead = draw_box_wide(gDisplayListHead, 0, 0, 319, 239, 0, 0, 0, 170);
++    Panel(80, 78, 240, 168, 230);
++    TextCentered(160, 104, "EXIT GAME?", TEXT_BLUE_GREEN_RED_CYCLE_1, 0.9f);
++    bool flash = (gGlobalTimer % 20) < 10;
++    static const char* const kAnswers[2] = { "YES", "NO" };
++    for (int i = 0; i < 2; i++) {
++        int cx = i == 0 ? 125 : 195;
++        bool cur = (i == 0) == sExit.yes;
++        if (cur) {
++            Box(cx - 24, 120, cx + 24, 134, 255, 225, 74, flash ? 120 : 80);
++        }
++        TextCentered(cx, 132, kAnswers[i], cur ? TEXT_YELLOW : TEXT_GREEN, 0.7f);
++    }
++    Prompt(160, 156, "{LR} CHOOSE   {A} OK   {B} NO", TEXT_YELLOW, 0.42f);
++}
++
+ } // namespace
+ 
+ // The profile page and its screens, over the game select or the options.
+@@ -1475,4 +1538,7 @@ extern "C" void roster_render_overlay(void) {
+     if (sKb.doneTimer > 0 && !sKb.open) {
+         TextCentered(160, sPage.open ? 228 : 40, sKb.doneText, TEXT_GREEN, 0.6f);
+     }
++    if (sExit.open && OnGameSelect()) {
++        RenderExit();
++    }
+ }
+-- 
+2.43.0
+
