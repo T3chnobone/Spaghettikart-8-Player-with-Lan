@@ -1,0 +1,307 @@
+From 59eef72796ef0863b84e36282257daeded7e6a1a Mon Sep 17 00:00:00 2001
+From: T3chnobone <98963290+T3chnobone@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 16:34:55 +0000
+Subject: [PATCH] No texture pack: added pictures drawn low-res like the game's
+ own
+
+The pictures this build adds (main menu pictures, menu arrows and DATA
+chevrons, Pad-Hub controller pictures, button prompt icons) are made in HD.
+With no texture pack they are now drawn from a copy shrunk to the size they
+are drawn at (one pixel per 320x240 menu pixel, RGBA16 colours and on/off
+transparency), so they match the N64 pictures around them. With the LITE
+pack they are shrunk to 2x that size; with HD and 4K they are unchanged.
+The copies are made once per picture and size.
+
+TexturePackActive() is the pack actually loaded: NONE when the chosen
+pack's file isn't in mods.
+---
+ src/engine/mods/ModManager.cpp       |   8 ++
+ src/engine/mods/ModManager.h         |   2 +
+ src/port/textures/CustomTextures.cpp | 127 +++++++++++++++++++++++++--
+ src/port/textures/custom_textures.h  |  10 +++
+ src/port/ui/ButtonIcons.cpp          |  20 ++++-
+ 5 files changed, 158 insertions(+), 9 deletions(-)
+
+diff --git a/src/engine/mods/ModManager.cpp b/src/engine/mods/ModManager.cpp
+index dc02d6f7d..ae7334314 100644
+--- a/src/engine/mods/ModManager.cpp
++++ b/src/engine/mods/ModManager.cpp
+@@ -80,11 +80,16 @@ void GenerateAssetsMods() {
+ }
+ 
+ static int sLoadedPack = TEXTURE_PACK_NONE;
++static int sActivePack = TEXTURE_PACK_NONE;
+ 
+ int TexturePackLoaded() {
+     return sLoadedPack;
+ }
+ 
++int TexturePackActive() {
++    return sActivePack;
++}
++
+ int TexturePackKind(const std::string& fileName) {
+     std::string n = fileName;
+     for (auto& c : n) {
+@@ -162,6 +167,9 @@ std::vector<std::string> ListMods() {
+                     SPDLOG_INFO("Texture pack {} not loaded (GRAPHICS setting)", p.path().filename().string());
+                     continue;
+                 }
++                if (kind != TEXTURE_PACK_NONE) {
++                    sActivePack = kind;
++                }
+                 archiveFiles.push_back(p.path().generic_string());
+             }
+         }
+diff --git a/src/engine/mods/ModManager.h b/src/engine/mods/ModManager.h
+index 8d96af501..b7a1badd8 100644
+--- a/src/engine/mods/ModManager.h
++++ b/src/engine/mods/ModManager.h
+@@ -12,3 +12,5 @@ int TexturePackKind(const std::string& fileName);
+ int TexturePackSetting(); // the saved choice (gLan8.TexturePack), HD by default
+ bool TexturePackInstalled(int kind);
+ int TexturePackLoaded(); // the choice the game started with (a change needs a restart)
++// The pack actually loaded at start: NONE when the chosen pack's file isn't in mods\.
++int TexturePackActive();
+diff --git a/src/port/textures/CustomTextures.cpp b/src/port/textures/CustomTextures.cpp
+index dba6e60ea..5638bb9e8 100644
+--- a/src/port/textures/CustomTextures.cpp
++++ b/src/port/textures/CustomTextures.cpp
+@@ -1,6 +1,8 @@
+ #include "custom_textures.h"
+ 
+ #include <cstdio>
++#include <algorithm>
++#include <cmath>
+ #include <cstring>
+ #include <fstream>
+ #include <iterator>
+@@ -11,6 +13,7 @@
+ #include <stb_image.h>
+ #include "ship/Context.h"
+ #include "spdlog/spdlog.h"
++#include "engine/mods/ModManager.h"
+ 
+ namespace {
+ 
+@@ -68,6 +71,106 @@ bool Embedded(const char* file, std::vector<unsigned char>& bytes) {
+     return false;
+ }
+ 
++// ------------------------------------------------------------ low resolution
++// The pictures this build adds (menu pictures, arrows, controllers, button
++// prompts) are made in HD. With no texture pack the game's own pictures are
++// drawn at their N64 size, so ours are drawn from a copy shrunk to the size
++// they are drawn at, like the game's: one pixel per pixel of the 320x240 menu
++// space, 5 bits per colour and on/off transparency (the N64's RGBA16). With
++// the LITE pack (the HD pack at half size) they are shrunk to 2x that size.
++// With the HD and 4K packs they are drawn as they are.
++
++// The shrunk copies, made once for each picture and size, live in the exe's
++// own memory too (see sPixels below).
++constexpr size_t kLowResArena = 6 * 1024 * 1024;
++alignas(16) uint8_t sLowResPixels[kLowResArena];
++size_t sLowResUsed = 0;
++
++struct LowResCopy {
++    const void* key;
++    int w, h;
++    uint8_t* pixels;
++};
++constexpr int kMaxLowResCopies = 512;
++LowResCopy sLowResCopies[kMaxLowResCopies];
++int sLowResCount = 0;
++
++// Area average of the source pixels under each target pixel, with the colours
++// weighted by their alpha so the see-through edges don't darken.
++void Shrink(const uint8_t* src, int sw, int sh, uint8_t* dst, int tw, int th, bool n64) {
++    const double fx = (double) sw / tw, fy = (double) sh / th;
++    for (int ty = 0; ty < th; ty++) {
++        const double y0 = ty * fy, y1 = y0 + fy;
++        for (int tx = 0; tx < tw; tx++) {
++            const double x0 = tx * fx, x1 = x0 + fx;
++            double r = 0, g = 0, b = 0, a = 0, area = 0;
++            for (int sy = (int) y0; sy < sh && sy < y1; sy++) {
++                const double wy = std::min(y1, sy + 1.0) - std::max(y0, (double) sy);
++                for (int sx = (int) x0; sx < sw && sx < x1; sx++) {
++                    const double wgt = wy * (std::min(x1, sx + 1.0) - std::max(x0, (double) sx));
++                    const uint8_t* p = &src[((size_t) sy * sw + sx) * 4];
++                    const double pa = p[3] * wgt;
++                    r += p[0] * pa;
++                    g += p[1] * pa;
++                    b += p[2] * pa;
++                    a += pa;
++                    area += wgt;
++                }
++            }
++            uint8_t* o = &dst[((size_t) ty * tw + tx) * 4];
++            double rr = a > 0 ? r / a : 0, gg = a > 0 ? g / a : 0, bb = a > 0 ? b / a : 0;
++            double aa = area > 0 ? a / area : 0;
++            if (n64) {
++                // RGBA16: 5 bits per colour, 1 bit of alpha.
++                rr = std::round(rr * 31.0 / 255.0) * 255.0 / 31.0;
++                gg = std::round(gg * 31.0 / 255.0) * 255.0 / 31.0;
++                bb = std::round(bb * 31.0 / 255.0) * 255.0 / 31.0;
++                aa = aa >= 128.0 ? 255.0 : 0.0;
++            }
++            o[0] = (uint8_t) std::clamp(rr + 0.5, 0.0, 255.0);
++            o[1] = (uint8_t) std::clamp(gg + 0.5, 0.0, 255.0);
++            o[2] = (uint8_t) std::clamp(bb + 0.5, 0.0, 255.0);
++            o[3] = (uint8_t) std::clamp(aa + 0.5, 0.0, 255.0);
++        }
++    }
++}
++
++} // namespace
++
++extern "C" s32 custom_texture_lowres_scale(void) {
++    switch (TexturePackActive()) {
++        case TEXTURE_PACK_NONE:
++            return 1;
++        case TEXTURE_PACK_LITE:
++            return 2;
++        default:
++            return 0;
++    }
++}
++
++extern "C" const u8* custom_texture_lowres(const void* key, const u8* rgba, s32 sw, s32 sh, s32 tw, s32 th) {
++    if ((rgba == nullptr) || (tw <= 0) || (th <= 0) || (tw >= sw) || (th >= sh)) {
++        return nullptr;
++    }
++    for (int i = 0; i < sLowResCount; i++) {
++        const LowResCopy& c = sLowResCopies[i];
++        if ((c.key == key) && (c.w == tw) && (c.h == th)) {
++            return c.pixels;
++        }
++    }
++    const size_t bytes = ((size_t) tw * th * 4 + 15) & ~(size_t) 15;
++    if ((sLowResCount >= kMaxLowResCopies) || (sLowResUsed + bytes > kLowResArena)) {
++        return nullptr; // out of room: the HD picture is drawn
++    }
++    uint8_t* dst = &sLowResPixels[sLowResUsed];
++    sLowResUsed += bytes;
++    Shrink(rgba, sw, sh, dst, tw, th, custom_texture_lowres_scale() == 1);
++    sLowResCopies[sLowResCount++] = { key, tw, th, dst };
++    return dst;
++}
++
++namespace {
++
+ // The pixels live inside the exe's own memory, not on the heap: on Windows the
+ // renderer only accepts low texture addresses that belong to a loaded module.
+ alignas(16) uint8_t sPixels[CUSTOM_TEX_COUNT][kMaxSide * kMaxSide * 4];
+@@ -140,7 +243,19 @@ extern "C" Gfx* custom_texture_draw(Gfx* dl, CustomTextureId id, s32 x, s32 y, s
+         return dl;
+     }
+     const CustomTexture& t = sTextures[id];
+-    const bool scaled = (t.width != w) || (t.height != h);
++    // No texture pack (or LITE): a copy shrunk to the size it is drawn at.
++    const u8* pixels = sPixels[id];
++    s32 tw = t.width, th = t.height;
++    const s32 lowres = custom_texture_lowres_scale();
++    if ((lowres > 0) && ((t.width > w * lowres) || (t.height > h * lowres))) {
++        const u8* small = custom_texture_lowres(&sTextures[id], sPixels[id], t.width, t.height, w * lowres, h * lowres);
++        if (small != nullptr) {
++            pixels = small;
++            tw = w * lowres;
++            th = h * lowres;
++        }
++    }
++    const bool scaled = (tw != w) || (th != h);
+ 
+     gDPPipeSync(dl++);
+     gDPSetCycleType(dl++, G_CYC_1CYCLE);
+@@ -153,11 +268,11 @@ extern "C" Gfx* custom_texture_draw(Gfx* dl, CustomTextureId id, s32 x, s32 y, s
+     gDPSetRenderMode(dl++, G_RM_XLU_SURF, G_RM_XLU_SURF2);
+     gDPSetCombineMode(dl++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
+     gDPSetPrimColor(dl++, 0, 0, r, g, b, a);
+-    gDPLoadTextureTile(dl++, sPixels[id], G_IM_FMT_RGBA, G_IM_SIZ_32b, t.width, t.height, 0, 0, t.width - 1,
+-                       t.height - 1, 0, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK,
+-                       G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+-    gSPWideTextureRectangle(dl++, x << 2, y << 2, (x + w) << 2, (y + h) << 2, G_TX_RENDERTILE, 0, 0,
+-                            (t.width << 10) / w, (t.height << 10) / h);
++    gDPLoadTextureTile(dl++, pixels, G_IM_FMT_RGBA, G_IM_SIZ_32b, tw, th, 0, 0, tw - 1, th - 1, 0,
++                       G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD,
++                       G_TX_NOLOD);
++    gSPWideTextureRectangle(dl++, x << 2, y << 2, (x + w) << 2, (y + h) << 2, G_TX_RENDERTILE, 0, 0, (tw << 10) / w,
++                            (th << 10) / h);
+     gDPPipeSync(dl++);
+     gDPSetTextureFilter(dl++, G_TF_BILERP);
+     return dl;
+diff --git a/src/port/textures/custom_textures.h b/src/port/textures/custom_textures.h
+index 8e56f39ee..cbb498d06 100644
+--- a/src/port/textures/custom_textures.h
++++ b/src/port/textures/custom_textures.h
+@@ -59,6 +59,16 @@ Gfx* custom_texture_draw(Gfx* dl, CustomTextureId id, s32 x, s32 y, s32 w, s32 h
+ s32 custom_texture_width(CustomTextureId id);
+ s32 custom_texture_height(CustomTextureId id);
+ 
++// Low-resolution copies, so the pictures this build adds match the game's own:
++// 1 with no texture pack (N64 size), 2 with the LITE pack, 0 with HD or 4K
++// (drawn as they are).
++s32 custom_texture_lowres_scale(void);
++
++// The RGBA picture (sw x sh) shrunk to tw x th, made the first time it is asked
++// for and kept (key names the picture). NULL if it isn't smaller, or there is
++// no room left; then draw the picture as it is.
++const u8* custom_texture_lowres(const void* key, const u8* rgba, s32 sw, s32 sh, s32 tw, s32 th);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/port/ui/ButtonIcons.cpp b/src/port/ui/ButtonIcons.cpp
+index 2f2dceffb..65e1b35ab 100644
+--- a/src/port/ui/ButtonIcons.cpp
++++ b/src/port/ui/ButtonIcons.cpp
+@@ -2,6 +2,7 @@
+ // (4x4 samples per pixel, so the edges are smooth) and then drawn scaled.
+ 
+ #include "button_icons.h"
++#include "port/textures/custom_textures.h"
+ 
+ #include <algorithm>
+ #include <cmath>
+@@ -153,23 +154,36 @@ extern "C" Gfx* button_icon_draw(Gfx* dl, ButtonIcon icon, s32 x, s32 y, s32 siz
+         return dl;
+     }
+     Make();
++    // No texture pack (or LITE): drawn from a copy shrunk to its size on
++    // screen, like the game's own pictures (see custom_textures.h).
++    const u8* pixels = sPixels[icon];
++    s32 side = kSide;
++    const s32 lowres = custom_texture_lowres_scale();
++    if ((lowres > 0) && (size * lowres < kSide)) {
++        const u8* small = custom_texture_lowres(sPixels[icon], sPixels[icon], kSide, kSide, size * lowres, size * lowres);
++        if (small != nullptr) {
++            pixels = small;
++            side = size * lowres;
++        }
++    }
+     gDPPipeSync(dl++);
+     gDPSetCycleType(dl++, G_CYC_1CYCLE);
+     gDPSetTexturePersp(dl++, G_TP_NONE);
+     gDPSetTextureLOD(dl++, G_TL_TILE);
+     gDPSetTextureLUT(dl++, G_TT_NONE);
+     gDPSetTextureConvert(dl++, G_TC_FILT);
+-    gDPSetTextureFilter(dl++, G_TF_BILERP);
++    gDPSetTextureFilter(dl++, side == size ? G_TF_POINT : G_TF_BILERP);
+     gDPSetAlphaCompare(dl++, G_AC_NONE);
+     gDPSetRenderMode(dl++, G_RM_XLU_SURF, G_RM_XLU_SURF2);
+     gDPSetCombineMode(dl++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
+     gDPSetPrimColor(dl++, 0, 0, 255, 255, 255, alpha);
+-    gDPLoadTextureTile(dl++, sPixels[icon], G_IM_FMT_RGBA, G_IM_SIZ_32b, kSide, kSide, 0, 0, kSide - 1, kSide - 1, 0,
++    gDPLoadTextureTile(dl++, pixels, G_IM_FMT_RGBA, G_IM_SIZ_32b, side, side, 0, 0, side - 1, side - 1, 0,
+                        G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD,
+                        G_TX_NOLOD);
+     gSPWideTextureRectangle(dl++, x << 2, y << 2, (x + size) << 2, (y + size) << 2, G_TX_RENDERTILE, 0, 0,
+-                            (kSide << 10) / size, (kSide << 10) / size);
++                            (side << 10) / size, (side << 10) / size);
+     gDPPipeSync(dl++);
++    gDPSetTextureFilter(dl++, G_TF_BILERP);
+     return dl;
+ }
+ 
+-- 
+2.43.0
+
