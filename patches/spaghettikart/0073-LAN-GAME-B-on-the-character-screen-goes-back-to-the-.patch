@@ -1,0 +1,29 @@
+From 4c012c7474f6f2b837c9b3ae5ee18c8fd1cf7e36 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 16:08:38 +0000
+Subject: [PATCH] LAN GAME: B on the character screen goes back to the main
+ menu (every PC)
+
+---
+ src/port/couch/CouchParty.cpp | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/src/port/couch/CouchParty.cpp b/src/port/couch/CouchParty.cpp
+index 7670e0449..664182c01 100644
+--- a/src/port/couch/CouchParty.cpp
++++ b/src/port/couch/CouchParty.cpp
+@@ -779,7 +779,10 @@ extern "C" bool couch_portrait_spot(s32 playerIdx, s32* column, s32* row) {
+ }
+ 
+ extern "C" bool couch_allow_back(void) {
+-    return !(sLanMode && couch_select_active()); // LAN: leaving is from the results/pause menu
++    // LAN GAME too: B (or the right face button) on the character screen goes
++    // back to the main menu like everywhere else. Every PC runs the same press
++    // on the same frame, so the match ends for everyone and all PCs go back.
++    return true;
+ }
+ 
+ extern "C" bool couch_may_drive_menus(s32 playerIdx) {
+-- 
+2.43.0
+
