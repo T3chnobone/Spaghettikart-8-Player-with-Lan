@@ -13,7 +13,7 @@ Unicode true
 !define APPNAME "SpaghettiKart LAN8"
 !define APPID   "SpaghettiKart-LAN8"
 !define REPO    "T3chnobone/Spaghettikart-8-Player-with-Lan"
-!define SETUPVER "2.0.0"
+!define SETUPVER "2.0.1"
 !define PACKBASE "https://github.com/GhostlyDark/MK64-Reloaded/releases/download/v2026.04.03"
 !define UNKEY   "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPID}"
 
@@ -63,7 +63,14 @@ Section "Game (newest build from GitHub)" SecGame
     MessageBox MB_ICONEXCLAMATION "SpaghettiKart is running. Close the game, then run the setup again." /SD IDOK
     Abort "The game is running."
   ${ElseIf} $0 != "0"
-    MessageBox MB_ICONSTOP "Couldn't download or install the game (code $0).$\r$\nCheck your internet connection and try again. The details are in the setup window." /SD IDOK
+    StrCpy $3 ""
+    ClearErrors
+    FileOpen $1 "$PLUGINSDIR\sk-lan8-error.txt" r
+    ${IfNot} ${Errors}
+      FileRead $1 $3
+      FileClose $1
+    ${EndIf}
+    MessageBox MB_ICONSTOP "Couldn't download or install the game (code $0).$\r$\n$\r$\n$3$\r$\nCheck your internet connection and try again. If it keeps failing, click Show details, copy the text (right-click > Copy Details To Clipboard) and send it to us." /SD IDOK
     Abort "Download or install failed."
   ${EndIf}
 

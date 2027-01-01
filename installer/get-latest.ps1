@@ -23,6 +23,10 @@ New-Item -ItemType Directory -Force -Path $work | Out-Null
 
 function Done($code, $msg) {
     if ($msg) { Write-Output $msg }
+    if ($code -ne 0 -and $msg) {
+        # The setup shows this in its error box.
+        try { Set-Content -LiteralPath (Join-Path $WorkDir "sk-lan8-error.txt") -Value $msg -Encoding ASCII } catch { }
+    }
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $work
     exit $code
 }
@@ -33,17 +37,42 @@ $running = Get-Process -Name "Spaghettify" -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -and ($_.Path -ieq $exe) }
 if ($running) { Done 4 "The game is running. Close SpaghettiKart and try again." }
 
-# --- download ---
+# --- download (3 tries each on raw.githubusercontent.com and github.com) ---
+$mirrors = @($base, "https://github.com/$Repo/raw/$Branch")
+function Get-File([string]$name, [string]$outFile) {
+    $last = $null
+    foreach ($m in $mirrors) {
+        for ($try = 1; $try -le 3; $try++) {
+            try {
+                if ($outFile) {
+                    Invoke-WebRequest -UseBasicParsing -TimeoutSec 300 -Uri "$m/$name" -OutFile $outFile
+                    if ((Get-Item -LiteralPath $outFile).Length -gt 0) { return $true }
+                    throw "empty file"
+                } else {
+                    return (Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Uri "$m/$name").Content
+                }
+            } catch {
+                $last = $_.Exception.Message
+                Write-Host "  try $try from $m failed: $last"
+                Start-Sleep -Seconds (2 * $try)
+            }
+        }
+    }
+    throw $last
+}
+
 $version = "unknown"
 try {
-    $version = (Invoke-WebRequest -UseBasicParsing -Uri "$base/version.txt").Content.Trim()
+    $v = Get-File "version.txt" $null
+    if ($v -is [byte[]]) { $v = [Text.Encoding]::ASCII.GetString($v) }
+    $version = ([string]$v).Trim()
 } catch { }
 Write-Output "Newest build: $version"
 
 $zip = Join-Path $work "game.zip"
 try {
     Write-Output "Downloading $base/SpaghettiKart-LAN8-Windows.zip ..."
-    Invoke-WebRequest -UseBasicParsing -Uri "$base/SpaghettiKart-LAN8-Windows.zip" -OutFile $zip
+    Get-File "SpaghettiKart-LAN8-Windows.zip" $zip | Out-Null
 } catch {
     Done 2 ("Download failed: " + $_.Exception.Message)
 }
