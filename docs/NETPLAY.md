@@ -20,6 +20,10 @@ controller driven and drawn with the game's own font:
   already in (up to 4 per PC), and players on other PCs fill the next cards
   as they connect. Empty cards say OPEN. Each plays with the controller they
   joined with and gets their own split-screen view.
+- **Joining works like the main menu lobby:** another controller presses A to
+  join (up to 4 per PC), B leaves, and Left/Right picks a profile. The first
+  player in drives the screen. It's the same lobby, so whoever is in is still
+  there back on the main menu.
 - **HOST / JOIN:** two big buttons (Left/Right). Host: START (or A) races when
   there are 2+ players. Join: the games found on this network (UDP broadcast
   on the same port) are listed under the buttons; Down to pick one, A to join.
