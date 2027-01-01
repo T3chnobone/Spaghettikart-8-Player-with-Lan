@@ -1,0 +1,129 @@
+From da1640ce53a296e1d771923aafc18f8381805a80 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 13 Dec 2026 14:56:46 +0000
+Subject: [PATCH] Couch Party / LAN, 2-8 players: skid, drift and surface
+ sounds for every player
+
+The race runs as a 1P race, so the kart sound update only ever ran for
+player 1: players 2-8 had no tyre squeal, drift, grass, dirt, sand, snow or
+spin-out sounds. Run that part of the kart sounds for every player on this PC
+(on LAN, only this PC's players). The 1P sound session's 2 channels for these
+sounds still cap how many play at once.
+---
+ src/audio/external.c | 67 ++++++++++++++++++++++++++++++++++++++++++++
+ src/audio/external.h |  2 ++
+ 2 files changed, 69 insertions(+)
+
+diff --git a/src/audio/external.c b/src/audio/external.c
+index 3548f6a13..759b6ba68 100644
+--- a/src/audio/external.c
++++ b/src/audio/external.c
+@@ -18,6 +18,9 @@
+ #include "port/Game.h"
+ #include "port/audio/HMAS.h"
+ #include "engine/TrackBrowser.h"
++#include "port/localplay/localplay.h"
++#include "port/netplay/netrace.h"
++#include "port/couch/couch.h"
+ 
+ s8 D_8018EF10;
+ UnkStruct8018EF18 D_8018EF18[16];
+@@ -651,6 +654,16 @@ void func_800C2474(void) {
+         D_800E9F74[var_v0] = 0;
+         D_800E9F78[var_v0] = 0;
+     }
++    for (var_v0 = 4; var_v0 < NUM_PLAYERS; var_v0++) {
++        // Players 5-8: their skid sounds (audio_update_view_kart_skids) start afresh.
++        D_800EA0EC[var_v0] = 0;
++        D_800E9E74[var_v0] = 0;
++        D_800E9E84[var_v0] = 0;
++        D_800E9E94[var_v0] = 0;
++        D_800E9F74[var_v0] = 0;
++        D_800E9F78[var_v0] = 0;
++        D_800E9F7C[var_v0].unk_14 = 0;
++    }
+     for (var_v0 = 0; var_v0 < NUM_PLAYERS; var_v0++) {
+         D_800E9F24[var_v0] = 0;
+         D_800E9F2C[var_v0] = 0;
+@@ -2915,11 +2928,65 @@ void func_800C8CCC() {
+             func_800C8C7C(var_s0);
+         }
+     }
++    audio_update_view_kart_skids();
+     func_800C8920();
+     func_800C89E4();
+     func_800C8AE4();
+ }
+ 
++// Couch Party / LAN / 2-8 player GP and Time Trial: the race runs as a 1P race
++// (the sound session too), so the loop above only gave player 1's kart its
++// skid, drift and surface sounds (tyre squeal, drift, grass, dirt, sand, snow,
++// spin out...). Every other player on this PC drove in silence. Run that part
++// of the kart sounds for each of them as well. The engine and the other
++// per-kart sounds stay player 1's, as before.
++// The 1P sound session keeps 2 channels for these sounds and plays the most
++// important ones, so 8 karts skidding at once still can't flood the mix.
++static u8 sViewSkidActive[NUM_PLAYERS];
++
++static void audio_stop_view_kart_skid(u8 playerId) {
++    func_800C5578(&D_800E9F7C[playerId].pos, D_800E9E94[playerId]);
++    D_800E9E74[playerId] = 0;
++    D_800E9E84[playerId] = 0;
++    D_800E9E94[playerId] = 0;
++    sViewSkidActive[playerId] = 0;
++}
++
++void audio_update_view_kart_skids(void) {
++    s32 first = 0;
++    s32 count = 0;
++    s32 p;
++    bool active = localplay_views_active();
++
++    if (active) {
++        count = gNetHumanCount;
++        // LAN GAME: only this PC's own players.
++        if (!couch_local_players(&first, &count)) {
++            first = 0;
++            count = gNetHumanCount;
++        }
++    }
++    for (p = 1; p < NUM_PLAYERS; p++) {
++        Player* player = &gPlayers[p];
++        bool wanted = active && (p >= first) && (p < first + count) && (p < gNetHumanCount) &&
++                      (player->type & PLAYER_EXISTS) && !(player->type & PLAYER_CINEMATIC_MODE);
++
++        if (!wanted) {
++            if (sViewSkidActive[p]) {
++                audio_stop_view_kart_skid((u8) p);
++            }
++            continue;
++        }
++        sViewSkidActive[p] = 1;
++        // How hard the kart is turning (func_800C6108 does this for player 1).
++        D_800E9E54[p] = (player->unk_0C0 > 0) ? (f32) player->unk_0C0 : (f32) -player->unk_0C0;
++        func_800C64A0((u8) p); // volume
++        func_800C6758((u8) p); // pitch
++        func_800C683C((u8) p); // start / switch the sound
++        func_800C70A8((u8) p); // which sound this frame (skid, drift, surface)
++    }
++}
++
+ void play_sound2(s32 soundBits) {
+     if ((soundBits == SOUND_ACTION_REV_ENGINE) && (IsDkJungle())) {
+         soundBits = SOUND_ARG_LOAD(0x49, 0x00, 0x80, 0x27);
+diff --git a/src/audio/external.h b/src/audio/external.h
+index 341270407..90e1468a0 100644
+--- a/src/audio/external.h
++++ b/src/audio/external.h
+@@ -274,6 +274,8 @@ void func_800C8AE4(void);
+ void func_800C8C7C(u8);
+ void func_800C8CCC(void);
+ void play_sound2(s32);
++// Skid, drift and surface sounds for players 2-8 in multi-view races.
++void audio_update_view_kart_skids(void);
+ void play_sequence(u16);
+ void play_sequence2(u16);
+ void func_800C8F44(u8);
+-- 
+2.43.0
+
