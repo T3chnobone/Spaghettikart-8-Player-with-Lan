@@ -17,9 +17,10 @@ controller driven and drawn with the game's own font:
 - **GAME:** HOST or JOIN (Left/Right).
 - **YOUR ADDRESS** (host) / **HOST ADDRESS** (join, digit by digit with
   Up/Down, A to edit).
-- **YOUR NAME:** A to edit, Up/Down letter, Left/Right move, B delete, START done.
-- **PLAYERS ON THIS PC:** 1–4, each with their own controller (ports 1..n on
-  that PC) and their own split-screen view. 8 players in all.
+- **YOUR NAME:** the profile name of each player who joined on the main menu
+  (pick or change profiles there). Every PC shows each player's own name.
+- **PLAYERS ON THIS PC:** 1–4, each with their own controller (the one they
+  joined with on the main menu) and their own split-screen view. 8 players in all.
 - **INPUT DELAY** (host): AUTO or 0–8 frames. **PORT:** 27064.
 - Host: the panel lists who's in; **START RACE** (or START) when there are 2+.
 - Join: the panel lists **games found on this network** (UDP broadcast on the
