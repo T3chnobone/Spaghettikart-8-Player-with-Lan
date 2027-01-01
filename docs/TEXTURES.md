@@ -62,3 +62,17 @@ The default pictures are in this repository's `textures` folder.
 | `menu_versus.png` | VERSUS column picture | 64 x 54 | no |
 | `menu_local_lan.png` | LOCAL LAN column picture | 64 x 54 | no |
 | `menu_gamepad.png` | The small pad for each joined player | 24 x 16 | yes, in each player's colour |
+
+## Low resolution with no texture pack
+
+The pictures this build adds (the main menu pictures, the menu arrows and
+DATA page chevrons, the Pad-Hub controller pictures, the button prompt icons
+and any picture above from the `textures` folder) are made in HD. How they are
+drawn follows **Options > VIDEO SETTINGS > GRAPHICS**:
+
+- **REGULAR** (no texture pack, or the chosen pack's file isn't in `mods`):
+  each picture is shrunk to the size it is drawn at in the game's 320 x 240
+  menu space, with the N64's 5-bit colours and on/off transparency, so it
+  looks like the game's own pictures around it.
+- **LITE**: shrunk to twice that size, like the LITE pack.
+- **HD** and **4K**: drawn in full HD, as before.
