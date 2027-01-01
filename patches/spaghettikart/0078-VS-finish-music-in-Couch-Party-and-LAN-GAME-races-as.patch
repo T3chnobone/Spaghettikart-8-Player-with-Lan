@@ -1,0 +1,251 @@
+From f5c4d49014af6493c93e0f61e1f1db50b0f38255 Mon Sep 17 00:00:00 2001
+From: T3chnobone <98963290+T3chnobone@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 18:33:38 +0000
+Subject: [PATCH] VS finish music in Couch Party and LAN GAME races, as the
+ stock 2-4 player VS
+
+Those races run as a 1P race underneath, and the stock finish code goes by
+the number of screens, so they got no finish fanfare, no results music, only
+player 1's victory voice and engine fade, and the sound effects cut when the
+first player finished. Now:
+- 2 players: the 1st place fanfare, then the VS results music, when the race ends.
+- 3 or more: the first finisher's fanfare replaces the course music, later
+  finishers get the 2nd-4th fanfare, and the results music follows at the end
+  (3 players: queued after the first fanfare, as stock).
+- Every player's engine fades out when they finish, the winner's victory line
+  plays whoever wins, and on LAN these follow this PC's own players.
+- Final lap with 3 or more players: the stock 3-4 player jingle.
+- Players 5-8's engine state array was only 4 long (D_800E9DB4): now 8.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Qq7B1uqfWVWykYRDDMiuXa
+---
+ src/audio/external.c | 160 ++++++++++++++++++++++++++++++++++++++++++-
+ src/audio/external.h |   1 +
+ 2 files changed, 158 insertions(+), 3 deletions(-)
+
+diff --git a/src/audio/external.c b/src/audio/external.c
+index 0dd618b..5a63c53 100644
+--- a/src/audio/external.c
++++ b/src/audio/external.c
+@@ -49,7 +49,7 @@ struct_D_801930D0_entry D_801930D0[3];
+ 
+ u8 D_800E9DA0 = 0;
+ UNUSED s32 D_800E9DA4[] = { 0, 0, 0, 0 };
+-s32 D_800E9DB4[] = { 0, 0, 0, 0 };
++s32 D_800E9DB4[NUM_PLAYERS] = { 0, 0, 0, 0, 0, 0, 0, 0 }; // was 4: reset for players 5-8 too
+ f32 D_800E9DC4[NUM_PLAYERS] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+ f32 D_800E9DD4[] = { 0.0f, 0.0f, 0.0f, 0.0f };
+ f32 D_800E9DE4[] = { 0.0f, 0.0f, 0.0f, 0.0f };
+@@ -610,9 +610,42 @@ void func_800C2274(u8 player) {
+     }
+ }
+ 
++// ---- Couch Party / LAN GAME VS finish music ----
++// Those races run as a 1P race underneath, so the stock finish code (which
++// goes by the number of screens, D_800EA1C0) played no finish fanfare and no
++// results music. These follow the stock 2, 3 and 4 player VS rules instead.
++static u8 sCouchVsMusicStep;     // finishers the music has reacted to
++static u8 sCouchVsResults;       // results music started or queued
++static u8 sCouchVsCounted[NUM_PLAYERS];
++
++static bool audio_couch_versus(void) {
++    return (gModeSelection == VERSUS) && (D_800EA1C0 == 0) && couch_race_active();
++}
++
++// This PC's own players (LAN GAME), or everyone (Couch Party).
++static bool audio_couch_local(s32 playerId) {
++    s32 first = 0;
++    s32 count = couch_player_count();
++    couch_local_players(&first, &count);
++    return (playerId >= first) && (playerId < first + count);
++}
++
++static s32 audio_couch_first_local(void) {
++    s32 first = 0;
++    s32 count = couch_player_count();
++    couch_local_players(&first, &count);
++    return first;
++}
++
+ void func_800C2474(void) {
+     u8 var_v0;
+ 
++    sCouchVsMusicStep = 0;
++    sCouchVsResults = 0;
++    for (var_v0 = 0; var_v0 < NUM_PLAYERS; var_v0++) {
++        sCouchVsCounted[var_v0] = 0;
++    }
++
+     D_8018EF10 = 0;
+     gCopyCamera[0] = camera1;
+     gCopyCamera[1] = camera2;
+@@ -2508,7 +2541,113 @@ void func_800C70A8(u8 playerId) {
+     }
+ }
+ 
++// The music's part of a player finishing (every PC hears the same). Stock
++// rules: 2 players, the 1st place fanfare then the results music when the
++// race ends. 3-4 players: the first finisher's fanfare replaces the course
++// music, later finishers get the 2nd-4th fanfare, and the results music
++// follows when the race ends. 5-8 players follow the 4 player rules.
++static void audio_couch_versus_music(u8 playerId) {
++    s32 players = couch_player_count();
++    bool raceOver = (gRaceState == RACE_FINISHED) || (gRaceState == RACE_EXIT);
++    u16 current;
++
++    if (sCouchVsCounted[playerId] || sCouchVsResults) {
++        return;
++    }
++    // Someone who retired isn't a finisher: only the end of the race counts.
++    if (couch_player_retired(playerId) && !raceOver) {
++        return;
++    }
++    sCouchVsCounted[playerId] = 1;
++
++    if (sCouchVsMusicStep == 0) {
++        func_800C3448(0x100100FF); // course music out
++        func_800C3448(0x110100FF);
++        D_800EA104 = 0;
++        if ((players <= 3) || raceOver) {
++            play_sequences(MUSIC_SEQ_FINISH_1ST_PLACE, MUSIC_SEQ_VS_BATTLE_RESULTS);
++            sCouchVsResults = raceOver || (players <= 2);
++        } else {
++            play_sequence2(MUSIC_SEQ_FINISH_1ST_PLACE);
++        }
++        D_800EA104 = 1;
++        sCouchVsMusicStep = 1;
++        return;
++    }
++
++    current = func_800C3508(1);
++    if (raceOver) {
++        func_800C5278(5U);
++        if (players == 3) {
++            // The results music is already queued after the 1st place fanfare.
++            if (current != MUSIC_SEQ_FINISH_1ST_PLACE) {
++                D_800EA104 = 0;
++                play_sequences(MUSIC_SEQ_FINISH_2ND_4TH_PLACE, MUSIC_SEQ_VS_BATTLE_RESULTS);
++            }
++        } else if ((current == MUSIC_SEQ_FINISH_1ST_PLACE) || (current == MUSIC_SEQ_FINISH_2ND_4TH_PLACE)) {
++            // A fanfare is still playing: the results music follows it.
++            func_800C3448(MUSIC_SEQ_VS_BATTLE_RESULTS | 0xC1510000);
++        } else {
++            D_800EA104 = 0;
++            play_sequences(MUSIC_SEQ_FINISH_2ND_4TH_PLACE, MUSIC_SEQ_VS_BATTLE_RESULTS);
++        }
++        D_800EA104 = 1;
++        sCouchVsResults = 1;
++    } else if ((current != MUSIC_SEQ_FINISH_1ST_PLACE) && (current != MUSIC_SEQ_FINISH_2ND_4TH_PLACE)) {
++        play_sequence2(MUSIC_SEQ_FINISH_2ND_4TH_PLACE);
++    }
++    sCouchVsMusicStep++;
++}
++
++// One player's finish, every frame after they cross the line (or the race
++// ends for them): the music, and for this PC's own players their kart's
++// sounds, as the stock game does for each screen's player.
++void audio_couch_versus_finish_tick(u8 playerId) {
++    bool local = audio_couch_local(playerId);
++
++    if (D_800E9EA4[playerId] == 0) {
++        return;
++    }
++    if (D_800E9EA4[playerId] < 0x2BC) {
++        D_800E9EA4[playerId]++;
++    }
++    if (D_800E9EA4[playerId] == 2) {
++        if (local) {
++            // Skids and surface sounds stop; the finish sound plays.
++            func_800C9018(playerId, SOUND_ARG_LOAD(0x01, 0x00, 0xFA, 0x28));
++            func_800C9018(playerId, SOUND_ARG_LOAD(0x01, 0x00, 0xFF, 0x2C));
++            func_800C9018(playerId, SOUND_ARG_LOAD(0x01, 0x00, 0xFA, 0x4C));
++            func_800C5578(&D_800E9F7C[playerId].pos, D_800E9E94[playerId]);
++            D_800E9E74[playerId] = 0;
++            D_800EA0EC[playerId] = 2;
++            func_800C9060(playerId, 0x1900F103U);
++        }
++        audio_couch_versus_music(playerId);
++    }
++    if (!local) {
++        return;
++    }
++    // The winner's victory line.
++    if ((D_800E9EA4[playerId] == 0x1E) && (gPlayers[playerId].currentRank == 0) &&
++        !couch_player_retired(playerId)) {
++        D_800EA0EC[playerId] = 2;
++        func_800C90F4(playerId, (gPlayers[playerId].characterId * 0x10) + SOUND_ARG_LOAD(0x29, 0x00, 0x80, 0x0D));
++    }
++    // The engine fades out, then stops.
++    if (D_800E9EA4[playerId] >= 0x65) {
++        if (D_800E9EA4[playerId] == 0x65) {
++            func_800C97C4(playerId);
++        }
++    } else {
++        D_800EA130[playerId] = (f32) D_800E9EA4[playerId] / 120.0f;
++    }
++}
++
+ void func_800C76C0(u8 playerId) {
++    if (audio_couch_versus()) {
++        audio_couch_versus_finish_tick(playerId);
++        return;
++    }
+     if (D_800E9EA4[playerId] != 0) {
+         if (D_800E9EA4[playerId] < 0x2BC) {
+             D_800E9EA4[playerId]++;
+@@ -2971,6 +3110,12 @@ void func_800C8CCC() {
+         }
+     }
+     audio_update_view_kart_sounds();
++    if (audio_couch_versus()) {
++        // Player 1 had theirs in the loop above (func_800C76C0).
++        for (var_s0 = 1; var_s0 < NUM_PLAYERS && var_s0 < couch_player_count(); var_s0++) {
++            audio_couch_versus_finish_tick(var_s0);
++        }
++    }
+     func_800C8920();
+     func_800C89E4();
+     func_800C8AE4();
+@@ -3440,7 +3585,10 @@ void func_800CA118(u8 arg0) {
+         HMAS_AddEffect(HMAS_MUSIC, HMAS_EFFECT_STOP,   HMAS_INSTANT, 1, 0);
+     }
+ 
+-    switch (D_800EA1C0) { /* irregular */
++    switch ((audio_couch_versus() && (gRaceState != RACE_FINISHED)) ? 0xFF : D_800EA1C0) { /* irregular */
++        case 0xFF:
++            // Couch Party / LAN GAME VS: others are still racing (stock: once every screen's player is in).
++            break;
+         case 0:
+             D_800EA0F0 = 1;
+             func_800CA0E4();
+@@ -3526,7 +3674,13 @@ void audio_stop_race_music(void) {
+ 
+ void func_800CA49C(u8 arg0) {
+     if (D_800EA108 == 0) {
+-        if (D_800EA1C0 >= 2) {
++        if (audio_couch_versus() && (couch_player_count() >= 3)) {
++            // As the stock 3-4 player VS: a jingle, the course music carries on.
++            if (!audio_couch_local(arg0)) {
++                arg0 = (u8) audio_couch_first_local();
++            }
++            func_800C9060(arg0, 0x1900FF3A);
++        } else if (D_800EA1C0 >= 2) {
+             func_800C9060(arg0, 0x1900FF3A);
+         } else if (D_800EA164 != 0) {
+             func_800C3448(0x100100FF); // 0x19000000
+diff --git a/src/audio/external.h b/src/audio/external.h
+index d6e6ceb..0b5c6ee 100644
+--- a/src/audio/external.h
++++ b/src/audio/external.h
+@@ -276,6 +276,7 @@ void func_800C8CCC(void);
+ void play_sound2(s32);
+ // Engine, skid, drift and surface sounds for players 2-8 in multi-view races.
+ void audio_update_view_kart_sounds(void);
++void audio_couch_versus_finish_tick(u8 playerId);
+ void play_sequence(u16);
+ void play_sequence2(u16);
+ void func_800C8F44(u8);
+-- 
+2.43.0
+
