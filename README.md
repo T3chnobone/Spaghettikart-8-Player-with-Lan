@@ -28,7 +28,7 @@ The full guide to the profiles, menus and settings is in [docs/PROFILES.md](docs
 
 ## Download
 
-**[⬇ Download SpaghettiKart-LAN8-Setup.exe (V2)](https://github.com/T3chnobone/Spaghettikart-8-Player-with-Lan/raw/latest-build/SpaghettiKart-LAN8-Setup.exe)** · **HD textures:** [MK64 Reloaded (sk files)](https://github.com/GhostlyDark/MK64-Reloaded/releases/tag/v2026.04.03), see [HD textures](#hd-textures-optional) below.
+**[⬇ Download SpaghettiKart-LAN8-Setup.exe (V2)](https://github.com/T3chnobone/Spaghettikart-8-Player-with-Lan/releases/latest/download/SpaghettiKart-LAN8-Setup.exe)** ([all releases](../../releases)) · **HD textures:** [MK64 Reloaded (sk files)](https://github.com/GhostlyDark/MK64-Reloaded/releases/tag/v2026.04.03), see [HD textures](#hd-textures-optional) below.
 
 The setup is small: when it runs it **downloads the newest build from this repo**, so the same setup always installs the latest version. To update later, run it again or use **Start menu > SpaghettiKart LAN8 > Check for updates**. You need an internet connection while it installs.
 
