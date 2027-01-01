@@ -1,0 +1,45 @@
+From 1479cda2699bbbcb5bd5499875f271caab99d6b6 Mon Sep 17 00:00:00 2001
+From: T3chnobone <98963290+T3chnobone@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 21:24:28 +0000
+Subject: [PATCH] Couch Party / LAN / 2-8 players: karts out of view are hidden
+ again, at twice the distance
+
+Patch 0019 drew every kart at any distance in multi-view races. Karts out
+of view are skipped again, as in the stock game, but at twice the stock
+draw distance, and with the wider 2-player angle so karts at the sides of
+a wide view stay drawn. 1P races keep the stock limits.
+---
+ src/render_player.c | 13 +++++++------
+ 1 file changed, 7 insertions(+), 6 deletions(-)
+
+diff --git a/src/render_player.c b/src/render_player.c
+index 6eacc3e43..6b6a9c376 100644
+--- a/src/render_player.c
++++ b/src/render_player.c
+@@ -119,16 +119,17 @@ u16 check_player_camera_collision(Player* player, Camera* camera, f32 arg2, f32
+     if (CVarGetInteger("gNoCulling", 0) == 1) {
+         return true;
+     }
+-    // Couch Party / LAN races: draw every kart at any distance. The stock limits
+-    // were tuned for the N64 (a kart vanished a few hundred units ahead), which is
+-    // very visible in big, sharp split-screen views. Drawing 8 karts costs nothing
+-    // on a PC, and karts behind the camera are clipped by the GPU anyway.
++    // Couch Party / LAN / 2-8 player races: karts out of view are skipped again,
++    // as in the stock game, but with twice the stock draw distance (the N64's
++    // limits made karts vanish a few hundred units ahead in big split-screen
++    // views), and the wide 2P angle so karts at the sides of a wide view stay.
+     if (netrace_active()) {
+-        return true;
++        arg2 *= 2.0f;
++        arg3 *= 2.0f;
+     }
+ 
+     ret = false;
+-    switch (gActiveScreenMode) { /* irregular */
++    switch (netrace_active() ? SCREEN_MODE_2P_SPLITSCREEN_HORIZONTAL : gActiveScreenMode) { /* irregular */
+         case SCREEN_MODE_1P:
+             var_v0 = 0x293C;
+             break;
+-- 
+2.43.0
+
