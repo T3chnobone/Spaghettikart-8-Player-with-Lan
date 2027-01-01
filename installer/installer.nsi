@@ -33,7 +33,7 @@ VIAddVersionKey "LegalCopyright" "Unofficial fan build. Contains no Nintendo gam
 !define MUI_ICON "${NSISDIR}\Contrib\Graphics\Icons\modern-install.ico"
 !define MUI_UNICON "${NSISDIR}\Contrib\Graphics\Icons\modern-uninstall.ico"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TEXT "This installs or updates ${APPNAME} V2: SpaghettiKart with COUCH PARTY (up to 8 players on one PC), LAN netplay for up to 8 PCs, and Time Trial leaderboards with player names.$\r$\n$\r$\nThe setup downloads the newest build from GitHub (about 10 MB), and the HD and 4K texture packs if you leave them ticked (about 1.6 GB), so you need an internet connection. Running it again later updates the game and keeps your settings, leaderboards and mods.$\r$\n$\r$\nIt contains no Nintendo game data. You need your own Mario Kart 64 ROM (US version, .z64)."
+!define MUI_WELCOMEPAGE_TEXT "This installs or updates ${APPNAME} V2: SpaghettiKart with COUCH PARTY (up to 8 players on one PC), LAN netplay for up to 8 PCs, and Time Trial leaderboards with player names.$\r$\n$\r$\nThe setup downloads the newest build from GitHub (about 10 MB), and the LITE, HD and 4K texture packs if you leave them ticked (about 1.6 GB), so you need an internet connection. Running it again later updates the game and keeps your settings, leaderboards and mods.$\r$\n$\r$\nIt contains no Nintendo game data. You need your own Mario Kart 64 ROM (US version, .z64)."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Spaghettify.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Start ${APPNAME} now"
 !define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\READ ME FIRST.txt"
@@ -105,6 +105,35 @@ Section "HD textures 1080p (MK64 Reloaded, 424 MB)" SecHD
   ${EndIf}
 SectionEnd
 
+Section "LITE textures (HD at half size, for 4+ players)" SecLite
+  SetDetailsView show
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File "get-pack.ps1"
+  File "make-lite-pack.ps1"
+  ; LITE is made on this PC from the HD pack, so get HD first if needed.
+  ; If HD itself wasn't ticked, it is deleted again afterwards.
+  StrCpy $3 "0"
+  ${IfNot} ${SectionIsSelected} ${SecHD}
+    ${IfNot} ${FileExists} "$INSTDIR\mods\*sk-lite*.o2r"
+    ${AndIfNot} ${FileExists} "$INSTDIR\mods\*sk-hd*.o2r"
+      StrCpy $3 "1"
+      DetailPrint "Getting the HD texture pack (424 MB) to make LITE from ..."
+      nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\get-pack.ps1" -InstallDir "$INSTDIR" -Kind hd -Url "${PACKBASE}/mk64-reloaded-v2026.04.03-sk-hd.o2r"'
+      Pop $0
+    ${EndIf}
+  ${EndIf}
+  DetailPrint "Making the LITE texture pack (a few minutes) ..."
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\make-lite-pack.ps1" -InstallDir "$INSTDIR"'
+  Pop $0
+  ${If} $3 == "1"
+    Delete "$INSTDIR\mods\mk64-reloaded-v2026.04.03-sk-hd.o2r"
+  ${EndIf}
+  ${If} $0 != "0"
+    MessageBox MB_ICONEXCLAMATION "Couldn't make the LITE texture pack (code $0). The game still works; run the setup again later to retry." /SD IDOK
+  ${EndIf}
+SectionEnd
+
 Section "4K textures (MK64 Reloaded, 1.15 GB)" Sec4K
   SetDetailsView show
   InitPluginsDir
@@ -134,6 +163,7 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecGame} "Downloads the newest game build from GitHub. No Nintendo data."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecHD} "GhostlyDark's MK64 Reloaded HD (1080p) texture pack, into the mods folder. Pick it in Options > VIDEO SETTINGS > GRAPHICS: HD."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecLite} "The HD pack shrunk to half size on this PC (about 180 MB, a quarter of the memory), so 4 or more players don't slow down. Pick it in Options > VIDEO SETTINGS > GRAPHICS: LITE."
   !insertmacro MUI_DESCRIPTION_TEXT ${Sec4K} "GhostlyDark's MK64 Reloaded 4K texture pack, into the mods folder. Pick it in Options > VIDEO SETTINGS > GRAPHICS: 4K."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecStart} "Start menu folder with the game, Check for updates, the readme and the uninstaller."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesk} "A shortcut on your desktop."

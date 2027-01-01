@@ -1,0 +1,95 @@
+From ec7e0004a5bea2b51e9ec38b49c3cafaa930b4fb Mon Sep 17 00:00:00 2001
+From: T3chnobone <98963290+T3chnobone@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 13:01:41 +0000
+Subject: [PATCH] Options GRAPHICS: LITE texture pack (HD at half size)
+
+REGULAR, LITE, HD, 4K, smallest to biggest. LITE loads a
+mods\...-sk-lite.o2r, made by the setup from the HD pack with every
+picture at half size: a quarter of HD's texture memory, for split
+screen with 4 or more players. Saved as 3 so older settings keep
+their meaning.
+---
+ src/engine/mods/ModManager.cpp |  5 ++++-
+ src/engine/mods/ModManager.h   |  4 +++-
+ src/port/profiles/Profiles.cpp | 20 ++++++++++++++++----
+ 3 files changed, 23 insertions(+), 6 deletions(-)
+
+diff --git a/src/engine/mods/ModManager.cpp b/src/engine/mods/ModManager.cpp
+index d341cf539..dc02d6f7d 100644
+--- a/src/engine/mods/ModManager.cpp
++++ b/src/engine/mods/ModManager.cpp
+@@ -91,6 +91,9 @@ int TexturePackKind(const std::string& fileName) {
+         c = (char) std::tolower((unsigned char) c);
+     }
+     bool reloaded = n.find("reloaded") != std::string::npos;
++    if (n.find("sk-lite") != std::string::npos || (reloaded && n.find("lite") != std::string::npos)) {
++        return TEXTURE_PACK_LITE;
++    }
+     if (n.find("sk-4k") != std::string::npos || (reloaded && n.find("4k") != std::string::npos)) {
+         return TEXTURE_PACK_4K;
+     }
+@@ -102,7 +105,7 @@ int TexturePackKind(const std::string& fileName) {
+ 
+ int TexturePackSetting() {
+     return std::clamp(CVarGetInteger("gLan8.TexturePack", TEXTURE_PACK_HD), (int) TEXTURE_PACK_NONE,
+-                      (int) TEXTURE_PACK_4K);
++                      (int) TEXTURE_PACK_LITE);
+ }
+ 
+ bool TexturePackInstalled(int kind) {
+diff --git a/src/engine/mods/ModManager.h b/src/engine/mods/ModManager.h
+index 9d601da64..8d96af501 100644
+--- a/src/engine/mods/ModManager.h
++++ b/src/engine/mods/ModManager.h
+@@ -5,7 +5,9 @@ void UnloadMods();
+ #include <string>
+ 
+ // GRAPHICS setting: which GhostlyDark MK64 Reloaded pack in mods\ is loaded.
+-enum { TEXTURE_PACK_NONE = 0, TEXTURE_PACK_HD = 1, TEXTURE_PACK_4K = 2 };
++// LITE is the HD pack shrunk to half size (2x the N64 textures) by the setup's
++// make-lite-pack.ps1; it is 3 so older saved settings keep their meaning.
++enum { TEXTURE_PACK_NONE = 0, TEXTURE_PACK_HD = 1, TEXTURE_PACK_4K = 2, TEXTURE_PACK_LITE = 3 };
+ int TexturePackKind(const std::string& fileName);
+ int TexturePackSetting(); // the saved choice (gLan8.TexturePack), HD by default
+ bool TexturePackInstalled(int kind);
+diff --git a/src/port/profiles/Profiles.cpp b/src/port/profiles/Profiles.cpp
+index b8473594f..5b8f216e4 100644
+--- a/src/port/profiles/Profiles.cpp
++++ b/src/port/profiles/Profiles.cpp
+@@ -726,9 +726,18 @@ void VideoChange(int row, int step) {
+             break;
+         }
+         case 1: {
+-            // REGULAR (no pack), HD (MK64 Reloaded 1080p), 4K (MK64 Reloaded
+-            // 4K). The pack is chosen when the game starts: A restarts it.
+-            int pack = ((TexturePackSetting() + step) % 3 + 3) % 3;
++            // REGULAR (no pack), LITE (HD shrunk to half size), HD (MK64
++            // Reloaded 1080p), 4K (MK64 Reloaded 4K), smallest to biggest. The
++            // pack is chosen when the game starts: A restarts it.
++            static const int kOrder[] = { TEXTURE_PACK_NONE, TEXTURE_PACK_LITE, TEXTURE_PACK_HD, TEXTURE_PACK_4K };
++            const int n = (int) std::size(kOrder);
++            int at = 0;
++            for (int i = 0; i < n; i++) {
++                if (kOrder[i] == TexturePackSetting()) {
++                    at = i;
++                }
++            }
++            int pack = kOrder[((at + step) % n + n) % n];
+             CVarSetInteger("gLan8.TexturePack", pack);
+             CVarSetInteger("gEnhancements.Mods.AlternateAssets", pack != TEXTURE_PACK_NONE ? 1 : 0);
+             break;
+@@ -801,7 +810,10 @@ std::string VideoValue(int row) {
+         }
+         case 1: {
+             int pack = TexturePackSetting();
+-            std::string name = pack == TEXTURE_PACK_4K ? "4K" : pack == TEXTURE_PACK_HD ? "HD" : "REGULAR";
++            std::string name = pack == TEXTURE_PACK_4K    ? "4K"
++                               : pack == TEXTURE_PACK_HD  ? "HD"
++                               : pack == TEXTURE_PACK_LITE ? "LITE"
++                                                           : "REGULAR";
+             if (!TexturePackInstalled(pack)) {
+                 name += " MISSING";
+             }
+-- 
+2.43.0
+
